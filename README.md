@@ -219,25 +219,29 @@ Merge this **non-secret example** into `src\Auth.Api\appsettings.Development.jso
     "TenantMfaClaimNamespace": "https://claims.example.com/auth/",
     "TenantMfaAllowedClients": ["YOUR_BROWSER_CLIENT_ID"],
     "InvitationsEnabled": false
-  },
-  "ConnectionStrings": {
-    "Auth": "Server=127.0.0.1,14333;Database=auth;User ID=auth_api_local;Encrypt=True;TrustServerCertificate=True"
   }
 }
 ```
 
-The JSON connection deliberately omits its password; override the complete connection string through user secrets. Set sensitive development values separately using the restricted `auth_api_local` login created earlier:
+This example leaves `ConnectionStrings:Auth` unchanged. The development appsettings already points to Windows-authenticated LocalDB. If a user secret or environment variable overrides that connection, update or remove the override to use LocalDB. The LocalDB owner account does not verify restricted runtime permissions.
+
+For a separate SQL Server connection, such as the restricted `auth_api_local` login created earlier, store the complete connection string in user secrets:
 
 ```powershell
-dotnet user-secrets set 'Iam:Auth0ClientSecret' (Read-Host -MaskInput 'Auth0 Management client secret') --project .\src\Auth.Api\Auth.Api.csproj
 dotnet user-secrets set 'ConnectionStrings:Auth' (Read-Host -MaskInput 'Full API SQL connection string') --project .\src\Auth.Api\Auth.Api.csproj
-dotnet run --project .\src\Auth.Api\Auth.Api.csproj --launch-profile https
 ```
 
-The local API connection has this shape:
+For the Compose SQL Server accessed from a Windows-hosted API, that connection has this shape:
 
 ```text
 Server=127.0.0.1,14333;Database=auth;User ID=auth_api_local;Password=<api-password>;Encrypt=True;TrustServerCertificate=True
+```
+
+For either database option, set the Auth0 secret and start the API:
+
+```powershell
+dotnet user-secrets set 'Iam:Auth0ClientSecret' (Read-Host -MaskInput 'Auth0 Management client secret') --project .\src\Auth.Api\Auth.Api.csproj
+dotnet run --project .\src\Auth.Api\Auth.Api.csproj --launch-profile https
 ```
 
 Outside Development, require verified SQL TLS and a separate management listener. For example, configure `Health__ManagementPort=8081` and `ASPNETCORE_URLS=http://+:8080;http://+:8081` **behind a controlled TLS-terminating edge**. Restrict port 8081 to platform probes, configure only the actual trusted proxy networks, and do not expose it to clients. A management port alone is not authentication. `/health` readiness and `/alive` liveness are available only there; application routes are unavailable there. The [Azure workload example](infra/azure/api-workload.bicep) has not been verified live.
