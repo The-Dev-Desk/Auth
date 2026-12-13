@@ -13,14 +13,18 @@ function Assert-Names($actual, $expected, [string] $description) {
 }
 
 Assert-Names @($model.services.PSObject.Properties.Name) @('api', 'database', 'migrate', 'worker') 'Compose services'
+if ($model.name -cne 'identity' -or $model.services.api.image -cne 'identity-api' -or
+	$model.services.worker.image -cne 'identity-worker' -or $model.services.migrate.image -cne 'identity-migrate') {
+	throw 'Compose project and image names must use Identity resource names.'
+}
 Assert-Names @($model.services.api.environment.PSObject.Properties.Name) @(
-	'ASPNETCORE_ENVIRONMENT', 'ConnectionStrings__Auth', 'Iam__Audience', 'Iam__Auth0ClientId',
+	'ASPNETCORE_ENVIRONMENT', 'ConnectionStrings__Identity', 'Iam__Audience', 'Iam__Auth0ClientId',
 	'Iam__Auth0ClientSecret', 'Iam__Enabled', 'Iam__InvitationsEnabled', 'Iam__Issuer',
 	'Iam__KeyVaultInvitationKeySecretName', 'Iam__KeyVaultUri', 'Iam__TenantMfaAllowedClients__0',
 	'Iam__TenantMfaClaimNamespace'
 ) 'API environment settings'
 Assert-Names @($model.services.worker.environment.PSObject.Properties.Name) @(
-	'ConnectionStrings__Auth', 'ConnectionStrings__AuthProviderLogs', 'DOTNET_ENVIRONMENT',
+	'ConnectionStrings__Identity', 'ConnectionStrings__IdentityProviderLogs', 'DOTNET_ENVIRONMENT',
 	'Worker__AcceptanceUri', 'Worker__Auth0ClientId', 'Worker__Auth0ClientSecret', 'Worker__Auth0InitialLogId',
 	'Worker__Auth0Issuer', 'Worker__InvitationDeliveryEnabled', 'Worker__InvitationKeySecretName',
 	'Worker__KeyVaultUri', 'Worker__MaintenanceEnabled', 'Worker__MonitorProviderCheckpoints',
@@ -28,6 +32,18 @@ Assert-Names @($model.services.worker.environment.PSObject.Properties.Name) @(
 	'Worker__ProviderLogAgeWarningSeconds', 'Worker__ProviderLogPollSeconds', 'Worker__ProviderLogsEnabled',
 	'Worker__SendGridApiKey', 'Worker__SendGridSenderEmail'
 ) 'worker environment settings'
-Assert-Names @($model.services.migrate.environment.PSObject.Properties.Name) @('AUTH_MIGRATION_CONNECTION') 'migration environment settings'
+Assert-Names @($model.services.migrate.environment.PSObject.Properties.Name) @('IDENTITY_MIGRATION_CONNECTION') 'migration environment settings'
 Assert-Names @($model.services.database.environment.PSObject.Properties.Name) @('ACCEPT_EULA', 'MSSQL_SA_PASSWORD') 'Database environment settings'
+$connections = @(
+	@($model.services.api.environment.ConnectionStrings__Identity, '${IDENTITY_API_CONNECTION:-}'),
+	@($model.services.worker.environment.ConnectionStrings__Identity, '${IDENTITY_WORKER_CONNECTION:-}'),
+	@($model.services.worker.environment.ConnectionStrings__IdentityProviderLogs, '${IDENTITY_PROVIDER_LOG_CONNECTION:-}'),
+	@($model.services.migrate.environment.IDENTITY_MIGRATION_CONNECTION, '${IDENTITY_MIGRATION_CONNECTION:?Set a local migration connection string}')
+)
+foreach ($pair in $connections) {
+	if ($pair[0] -cne $pair[1]) { throw "Unexpected Compose connection interpolation: $($pair[0])" }
+}
+$appsettings = Get-Content -Raw (Join-Path $root 'src\Identity.Api\appsettings.Development.json') | ConvertFrom-Json
+Assert-Names @($appsettings.ConnectionStrings.PSObject.Properties.Name) @('Identity') 'development connection strings'
+if ($appsettings.ConnectionStrings.Identity -notmatch '(?i)(?:^|;)Database=identity(?:;|$)') { throw 'Development database must be identity.' }
 Write-Output 'Compose services and environment settings match the first-release baseline.'

@@ -1,18 +1,18 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 RUN dotnet tool install dotnet-ef --tool-path /tools --version 10.0.16
-COPY ["Auth.Contracts/Auth.Contracts.csproj", "Auth.Contracts/"]
-COPY ["Auth.Domain/Auth.Domain.csproj", "Auth.Domain/"]
-COPY ["Auth.Application/Auth.Application.csproj", "Auth.Application/"]
-COPY ["Auth.Infrastructure/Auth.Infrastructure.csproj", "Auth.Infrastructure/"]
-RUN dotnet restore Auth.Infrastructure/Auth.Infrastructure.csproj
-COPY Auth.Contracts/ Auth.Contracts/
-COPY Auth.Domain/ Auth.Domain/
-COPY Auth.Application/ Auth.Application/
-COPY Auth.Infrastructure/ Auth.Infrastructure/
-RUN dotnet build Auth.Infrastructure/Auth.Infrastructure.csproj -c Release --no-restore
-RUN AUTH_MIGRATION_CONNECTION='Server=localhost;Database=auth;Integrated Security=True;TrustServerCertificate=True' \
-	/tools/dotnet-ef migrations bundle --project Auth.Infrastructure/Auth.Infrastructure.csproj --context Auth.Infrastructure.Persistence.Database.AuthDbContext --configuration Release --no-build --output /app/efbundle
+COPY ["src/Identity.Contracts/Identity.Contracts.csproj", "src/Identity.Contracts/"]
+COPY ["src/Identity.Domain/Identity.Domain.csproj", "src/Identity.Domain/"]
+COPY ["src/Identity.Application/Identity.Application.csproj", "src/Identity.Application/"]
+COPY ["src/Identity.Infrastructure/Identity.Infrastructure.csproj", "src/Identity.Infrastructure/"]
+RUN dotnet restore src/Identity.Infrastructure/Identity.Infrastructure.csproj
+COPY src/Identity.Contracts/ src/Identity.Contracts/
+COPY src/Identity.Domain/ src/Identity.Domain/
+COPY src/Identity.Application/ src/Identity.Application/
+COPY src/Identity.Infrastructure/ src/Identity.Infrastructure/
+RUN dotnet build src/Identity.Infrastructure/Identity.Infrastructure.csproj -c Release --no-restore
+RUN IDENTITY_MIGRATION_CONNECTION='Server=localhost;Database=identity;Integrated Security=True;TrustServerCertificate=True' \
+	/tools/dotnet-ef migrations bundle --project src/Identity.Infrastructure/Identity.Infrastructure.csproj --context Identity.Infrastructure.Persistence.Database.IdentityDbContext --configuration Release --no-build --output /app/efbundle
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS migration
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*

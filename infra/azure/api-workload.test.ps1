@@ -24,7 +24,7 @@ foreach ($pair in @(@('database', 'apiDatabaseSecretVersion'), @('auth0-client',
 	$matching = @($config.secrets | Where-Object { $_.name -eq $pair[0] -and $_.identity -match "parameters\('apiIdentityName'\)" -and $_.keyVaultUrl -match "parameters\('$($pair[1])'\)" -and -not $_.value })
 	Require ($matching.Count -eq 1 -and $template.parameters.($pair[1]).minLength -eq 32 -and $template.parameters.($pair[1]).maxLength -eq 32) "Expected versioned Key Vault reference for $($pair[0])."
 }
-Require ($containers.Count -eq 1 -and $containers[0].image -match '/auth-api@sha256:' -and
+Require ($containers.Count -eq 1 -and $containers[0].image -match '/identity-api@sha256:' -and
 	$template.parameters.imageDigest.minLength -eq 64 -and $template.parameters.imageDigest.maxLength -eq 64) 'Expected one digest-pinned API image.'
 $env = $containers[0].env
 Require ($env.Contains("createObject('name', 'ASPNETCORE_URLS', 'value', 'http://+:8080;http://+:8081')") -and
@@ -35,7 +35,7 @@ foreach ($pair in @(@('Liveness', '/alive'), @('Readiness', '/health'))) {
 	$matching = @($probes | Where-Object { $_.type -ceq $pair[0] -and $_.httpGet.path -ceq $pair[1] -and $_.httpGet.port -eq 8081 -and $_.timeoutSeconds -eq 5 })
 	Require ($matching.Count -eq 1) "Expected $($pair[0]) HTTP probe on the management port."
 }
-foreach ($pair in @(@('ConnectionStrings__Auth', 'database'), @('Iam__Auth0ClientSecret', 'auth0-client'))) {
+foreach ($pair in @(@('ConnectionStrings__Identity', 'database'), @('Iam__Auth0ClientSecret', 'auth0-client'))) {
 	Require ($env.Contains("createObject('name', '$($pair[0])', 'secretRef', '$($pair[1])')")) "Expected secret reference for $($pair[0])."
 }
 Require ($template.parameters.invitationsEnabled.defaultValue -eq $false -and

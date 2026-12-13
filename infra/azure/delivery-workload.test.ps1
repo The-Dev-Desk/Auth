@@ -22,7 +22,7 @@ $config = $app.properties.configuration
 $containers = @($app.properties.template.containers)
 Require ($app.identity.type -eq 'UserAssigned' -and $app.identity.userAssignedIdentities -match "union\(.*parameters\('workerIdentityName'\).*if\(parameters\('providerLogsEnabled'\).*parameters\('providerIdentityName'\)" -and
 	-not $config.ingress -and @($config.registries).Count -eq 1 -and $config.registries[0].identity -match "parameters\('workerIdentityName'\)") 'Delivery worker must have no ingress and use its dedicated identity.'
-Require ($containers.Count -eq 1 -and $containers[0].image -match '/auth-worker@sha256:' -and
+Require ($containers.Count -eq 1 -and $containers[0].image -match '/identity-worker@sha256:' -and
 	$template.parameters.imageDigest.minLength -eq 64 -and $template.parameters.imageDigest.maxLength -eq 64 -and
 	$app.properties.template.scale.minReplicas -eq 1 -and $app.properties.template.scale.maxReplicas -eq 1) 'Expected one digest-pinned delivery worker replica.'
 Require ($config.secrets -match "if\(parameters\('invitationDeliveryEnabled'\).*'name', 'sendgrid'" -and
@@ -34,11 +34,11 @@ Require ($config.secrets -match "if\(parameters\('invitationDeliveryEnabled'\).*
 	$template.parameters.workerDatabaseSecretVersion.minLength -eq 32 -and $template.parameters.workerDatabaseSecretVersion.maxLength -eq 32 -and
 	$template.parameters.sendGridSecretVersion.minLength -eq 32 -and $template.parameters.sendGridSecretVersion.maxLength -eq 32) 'Expected a versioned database reference and conditional versioned SendGrid reference.'
 $env = $containers[0].env
-Require ($env -match "'ConnectionStrings__Auth', 'secretRef', 'database'" -and
+Require ($env -match "'ConnectionStrings__Identity', 'secretRef', 'database'" -and
 	$env -match "'Worker__InvitationDeliveryEnabled', 'value', string\(parameters\('invitationDeliveryEnabled'\)\)" -and
 	$env -notmatch 'Worker__WebhookDeliveryEnabled' -and
 	$env -match "'Worker__ProviderLogsEnabled', 'value', string\(parameters\('providerLogsEnabled'\)\)" -and
-	$env -match "if\(parameters\('providerLogsEnabled'\).*'ConnectionStrings__AuthProviderLogs', 'secretRef', 'provider-database'.*'Worker__Auth0ClientSecret', 'secretRef', 'auth0-log-client'" -and
+	$env -match "if\(parameters\('providerLogsEnabled'\).*'ConnectionStrings__IdentityProviderLogs', 'secretRef', 'provider-database'.*'Worker__Auth0ClientSecret', 'secretRef', 'auth0-log-client'" -and
 	$env -match "'Worker__SendGridApiKey', 'secretRef', 'sendgrid'" -and
 	$env -match "'Worker__KeyVaultManagedIdentityClientId'.*parameters\('workerIdentityName'\).*\.clientId" -and
 	$env -match "if\(parameters\('invitationDeliveryEnabled'\).*'Worker__InvitationKeySecretName'" -and

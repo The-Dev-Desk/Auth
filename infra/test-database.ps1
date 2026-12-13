@@ -2,7 +2,7 @@ $script:TestDatabaseContainer = $null
 $script:TestDatabasePassword = 'Test-A1!' + [guid]::NewGuid().ToString('N')
 $script:TestDatabaseConnection = $null
 
-function Invoke-TestDatabase([string] $sql, [string] $database = 'authcheck') {
+function Invoke-TestDatabase([string] $sql, [string] $database = 'identitycheck') {
 	$result = @(docker exec $script:TestDatabaseContainer /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P $script:TestDatabasePassword -C -b -d $database -h -1 -W -Q $sql)
 	if ($LASTEXITCODE -ne 0) { throw 'Test database operation failed.' }
 	return $result
@@ -22,16 +22,16 @@ function Start-TestDatabase {
 	$binding = (docker port $script:TestDatabaseContainer '1433/tcp' | Select-Object -First 1).Trim()
 	if ($LASTEXITCODE -ne 0 -or $binding -notmatch ':(\d+)$') { throw 'Could not determine the test database port.' }
 	$script:TestDatabasePort = [int]$Matches[1]
-	$script:TestDatabaseConnection = "Server=127.0.0.1,$script:TestDatabasePort;Database=authcheck;User ID=sa;Password=$script:TestDatabasePassword;Encrypt=True;TrustServerCertificate=True;Connect Timeout=3"
-	Invoke-TestDatabase 'CREATE DATABASE authcheck;' 'master' | Out-Null
+	$script:TestDatabaseConnection = "Server=127.0.0.1,$script:TestDatabasePort;Database=identitycheck;User ID=sa;Password=$script:TestDatabasePassword;Encrypt=True;TrustServerCertificate=True;Connect Timeout=3"
+	Invoke-TestDatabase 'CREATE DATABASE identitycheck;' 'master' | Out-Null
 }
 
 function Update-TestDatabase([string] $root, [string] $configuration) {
-	$env:AUTH_MIGRATION_CONNECTION = $script:TestDatabaseConnection
-	$env:AUTH_MIGRATION_REQUIRE_VERIFY_FULL = 'false'
+	$env:IDENTITY_MIGRATION_CONNECTION = $script:TestDatabaseConnection
+	$env:IDENTITY_MIGRATION_REQUIRE_VERIFY_FULL = 'false'
 	Push-Location $root
 	try {
-		& dotnet ef database update --project (Join-Path $root 'Auth.Infrastructure\Auth.Infrastructure.csproj') --context Auth.Infrastructure.Persistence.Database.AuthDbContext --configuration $configuration --no-build
+		& dotnet ef database update --project (Join-Path $root 'src\Identity.Infrastructure\Identity.Infrastructure.csproj') --context Identity.Infrastructure.Persistence.Database.IdentityDbContext --configuration $configuration --no-build
 		if ($LASTEXITCODE -ne 0) { throw 'Test database migration failed.' }
 	}
 	finally { Pop-Location }

@@ -1,0 +1,136 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Identity.Application.Identity;
+using Identity.Auth0;
+using Xunit;
+
+namespace Identity.UnitTests.Auth0;
+
+/// <summary>Verifies Auth0 management-token use and identity profile retrieval.</summary>
+public sealed class Auth0IdentityProviderTests
+{
+    private const string Issuer = "https://identity.example.invalid/";
+
+    /// <summary>Checks token reuse and invalidation after an unauthorized profile response.</summary>
+    [Fact]
+    public async Task ReusesManagementTokenAndInvalidatesItAfterUnauthorizedResponse()
+    {
+        var tokenCalls = 0;
+        var profileCalls = 0;
+        var handler = new Handler(request =>
+        {
+            if (request.Method == HttpMethod.Post)
+                return Task.FromResult(Json(HttpStatusCode.OK, $"{{\"access_token\":\"token-{++tokenCalls}\",\"token_type\":\"Bearer\",\"expires_in\":3600}}"));
+
+            profileCalls++;
+            Assert.Equal(profileCalls < 3 ? "token-1" : "token-2", request.Headers.Authorization!.Parameter);
+            return Task.FromResult(profileCalls == 2 ? Json(HttpStatusCode.Unauthorized, "private") :
+                Json(HttpStatusCode.OK, """{"user_id":"subject","email":"user@example.invalid","email_verified":true}"""));
+        });
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
+        await provider.GetProfileAsync(Issuer, "subject", CancellationToken.None);
+        await Assert.ThrowsAsync<IdentityProviderUnavailableException>(() => provider.GetProfileAsync(Issuer, "subject", CancellationToken.None));
+        await provider.GetProfileAsync(Issuer, "subject", CancellationToken.None);
+        Assert.Equal(2, tokenCalls);
+        Assert.Equal(3, profileCalls);
+    }
+
+    /// <summary>Checks management credentials, protected requests, and verified profile mapping.</summary>
+    [Fact]
+    public async Task FetchesManagementTokenAndVerifiedProfileWithoutFollowingClientClaims()
+    {
+        var handler = new Handler(async request =>
+        {
+            Assert.True(request.Options.TryGetValue(Auth0IdentityProvider.SensitiveRequestKey, out var sensitive) && sensitive);
+            if (request.RequestUri!.AbsolutePath == "/oauth/token")
+            {
+                Assert.Equal(HttpMethod.Post, request.Method);
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+                Assert.Equal("client_credentials", body.RootElement.GetProperty("grant_type").GetString());
+                Assert.Equal(Issuer + "api/v2/", body.RootElement.GetProperty("audience").GetString());
+                return Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""");
+            }
+
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("/api/v2/users/auth0%7Csubject", request.RequestUri.AbsolutePath);
+            Assert.Equal("Bearer", request.Headers.Authorization!.Scheme);
+            Assert.Equal("test-token", request.Headers.Authorization.Parameter);
+            return Json(HttpStatusCode.OK, """{"user_id":"auth0|subject","email":"user@example.invalid","email_verified":true,"name":"Example"}""");
+        });
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
+        var profile = await provider.GetProfileAsync(Issuer, "auth0|subject", CancellationToken.None);
+
+        Assert.Equal(new IdentityProfile(Issuer, "auth0|subject", "user@example.invalid", true, "Example"), profile);
+        Assert.Equal(2, handler.Calls);
+    }
+
+    /// <summary>Checks missing verification defaults to false and display name falls back to email.</summary>
+    [Fact]
+    public async Task MissingVerificationFailsClosedAndNameFallbackIsExplicit()
+    {
+        var handler = new Handler(request => Task.FromResult(request.Method == HttpMethod.Post
+            ? Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""")
+            : Json(HttpStatusCode.OK, """{"user_id":"subject","email":"user@example.invalid"}""")));
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
+
+        var profile = await provider.GetProfileAsync(Issuer, "subject", CancellationToken.None);
+        Assert.False(profile.EmailVerified);
+        Assert.Equal("user@example.invalid", profile.DisplayName);
+    }
+
+    /// <summary>Checks mismatched identities are rejected without exposing provider details.</summary>
+    [Fact]
+    public async Task RejectsUnexpectedIdentityAndDoesNotExposeProviderResponse()
+    {
+        var handler = new Handler(request => Task.FromResult(request.Method == HttpMethod.Post
+            ? Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""")
+            : Json(HttpStatusCode.OK, """{"user_id":"other","email":"private@example.invalid","email_verified":true}""")));
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
+
+        var error = await Assert.ThrowsAsync<IdentityProviderUnavailableException>(() => provider.GetProfileAsync(Issuer, "subject", CancellationToken.None));
+        Assert.DoesNotContain("private@example.invalid", error.Message);
+        Assert.DoesNotContain("test-secret", error.Message);
+    }
+
+    /// <summary>Checks issuer and subject validation and sanitized provider errors.</summary>
+    [Fact]
+    public async Task RejectsIssuerMismatchUnsafeSubjectAndProviderFailures()
+    {
+        var handler = new Handler(_ => Task.FromResult(Json(HttpStatusCode.ServiceUnavailable, "secret provider details")));
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetProfileAsync("https://other.example.invalid/", "subject", CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetProfileAsync(Issuer, "../admin", CancellationToken.None));
+        Assert.Equal(0, handler.Calls);
+
+        var error = await Assert.ThrowsAsync<IdentityProviderUnavailableException>(() => provider.GetProfileAsync(Issuer, "subject", CancellationToken.None));
+        Assert.Contains("503", error.Message);
+        Assert.DoesNotContain("secret provider details", error.Message);
+    }
+
+    /// <summary>Checks unsafe issuers are rejected and settings formatting hides secrets.</summary>
+    [Fact]
+    public void SettingsRejectUnsafeIssuerAndDoNotFormatTheSecret()
+    {
+        Assert.Throws<ArgumentException>(() => new Auth0Settings("http://identity.example.invalid/", "client", "test-secret"));
+        Assert.Throws<ArgumentException>(() => new Auth0Settings("https://identity.example.invalid/path", "client", "test-secret"));
+        Assert.DoesNotContain("test-secret", new Auth0Settings(Issuer, "client", "test-secret").ToString());
+    }
+
+    private static HttpResponseMessage Json(HttpStatusCode status, string content) => new(status)
+    {
+        Content = new StringContent(content, Encoding.UTF8, "application/json")
+    };
+
+    private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        /// <summary>Gets the number of HTTP requests handled.</summary>
+        public int Calls { get; private set; }
+        /// <inheritdoc />
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return send(request);
+        }
+    }
+}

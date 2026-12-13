@@ -6,11 +6,11 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'test-database.ps1')
 $worker = $null
-$prefix = Join-Path ([System.IO.Path]::GetTempPath()) ("auth-monitor-" + [guid]::NewGuid().ToString('N'))
+$prefix = Join-Path ([System.IO.Path]::GetTempPath()) ("identity-monitor-" + [guid]::NewGuid().ToString('N'))
 $stdout = $prefix + '.out'
 $stderr = $prefix + '.err'
 $root = Split-Path $PSScriptRoot -Parent
-$workerPath = Join-Path $root "Auth.Worker\bin\$Configuration\net10.0\Auth.Worker.dll"
+$workerPath = Join-Path $root "src\Identity.Worker\bin\$Configuration\net10.0\Identity.Worker.dll"
 
 try {
 	if (!(Test-Path $workerPath)) { throw 'Build the worker before running this test.' }
@@ -23,7 +23,7 @@ try {
 	$env:Worker__ProviderLogsEnabled = 'false'
 	$env:Worker__InvitationDeliveryEnabled = 'false'
 	$env:Worker__MaintenanceEnabled = 'false'
-	$env:ConnectionStrings__Auth = $script:TestDatabaseConnection
+	$env:ConnectionStrings__Identity = $script:TestDatabaseConnection
 	$worker = Start-Process dotnet -ArgumentList @("`"$workerPath`"") -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
 	$checked = $false
 	for ($i = 0; $i -lt 30; $i++) {

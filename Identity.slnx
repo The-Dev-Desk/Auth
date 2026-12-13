@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Identity.Application/Identity.Application.csproj" Id="c47a3b27-e25f-4f21-898d-6535c343d857" />
+    <Project Path="src/Identity.Auth0/Identity.Auth0.csproj" Id="a51997f2-ddcc-493d-a0e5-475b9eb5d79d" />
+    <Project Path="src/Identity.Contracts/Identity.Contracts.csproj" Id="eb02ae61-dff6-4ca9-aa0e-2abd5e5d2a4f" />
+    <Project Path="src/Identity.Domain/Identity.Domain.csproj" Id="14ca59f8-f720-4d81-81e1-a19f7a23a94e" />
+    <Project Path="src/Identity.Infrastructure/Identity.Infrastructure.csproj" Id="db4804c0-2288-41e6-a4be-866f0153c868" />
+    <Project Path="src/Identity.Worker/Identity.Worker.csproj" Id="8824a591-33c7-49ab-b782-896c2ff5f30c" />
+    <Project Path="src/Identity.Api/Identity.Api.csproj" />
+    <Project Path="src/Identity.AppHost/Identity.AppHost.csproj" />
+    <Project Path="src/Identity.ServiceDefaults/Identity.ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Identity.IntegrationTests/Identity.IntegrationTests.csproj" Id="7343bb53-7377-4c0e-a608-1cdc44af1ab3" />
+    <Project Path="tests/Identity.UnitTests/Identity.UnitTests.csproj" Id="3c26635e-fcf0-4abf-960e-5cdfd89a6cc5" />
+  </Folder>
+</Solution>

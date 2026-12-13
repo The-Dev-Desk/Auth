@@ -6,11 +6,11 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'test-database.ps1')
 $worker = $null
-$prefix = Join-Path ([System.IO.Path]::GetTempPath()) ("auth-single-worker-" + [guid]::NewGuid().ToString('N'))
+$prefix = Join-Path ([System.IO.Path]::GetTempPath()) ("identity-single-worker-" + [guid]::NewGuid().ToString('N'))
 $stdout = $prefix + '.out'
 $stderr = $prefix + '.err'
 $root = Split-Path $PSScriptRoot -Parent
-$workerPath = Join-Path $root "Auth.Worker\bin\$Configuration\net10.0\Auth.Worker.dll"
+$workerPath = Join-Path $root "src\Identity.Worker\bin\$Configuration\net10.0\Identity.Worker.dll"
 
 try {
 	if (!(Test-Path $workerPath)) { throw 'Build the worker before running this test.' }
@@ -36,8 +36,8 @@ try {
 	$env:Worker__AcceptanceUri = 'https://example.com/invitations/accept'
 	$env:Worker__SendGridApiKey = 'local-test-key'
 	$env:Worker__SendGridSenderEmail = 'sender@example.com'
-	$env:ConnectionStrings__Auth = "Server=127.0.0.1,$script:TestDatabasePort;Database=authcheck;User ID=worker_test;Password=$workerPassword;Encrypt=True;TrustServerCertificate=True"
-	$env:ConnectionStrings__AuthProviderLogs = "Server=127.0.0.1,$script:TestDatabasePort;Database=authcheck;User ID=provider_test;Password=$providerPassword;Encrypt=True;TrustServerCertificate=True"
+	$env:ConnectionStrings__Identity = "Server=127.0.0.1,$script:TestDatabasePort;Database=identitycheck;User ID=worker_test;Password=$workerPassword;Encrypt=True;TrustServerCertificate=True"
+	$env:ConnectionStrings__IdentityProviderLogs = "Server=127.0.0.1,$script:TestDatabasePort;Database=identitycheck;User ID=provider_test;Password=$providerPassword;Encrypt=True;TrustServerCertificate=True"
 	$worker = Start-Process dotnet -ArgumentList @("`"$workerPath`"") -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
 	$checked = $false
 	for ($i = 0; $i -lt 30; $i++) {

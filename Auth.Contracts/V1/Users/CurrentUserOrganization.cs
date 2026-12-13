@@ -1,8 +1,0 @@
-namespace Auth.Contracts.V1.Users;
-
-/// <summary>Contains an organization available to the current user.</summary>
-/// <param name="Id">The organization identifier.</param>
-/// <param name="Name">The organization name.</param>
-/// <param name="MembershipId">The user's membership identifier.</param>
-/// <param name="Role">The user's role code in the organization.</param>
-public sealed record CurrentUserOrganization(Guid Id, string Name, Guid MembershipId, string Role);

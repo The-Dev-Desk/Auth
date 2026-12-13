@@ -14,7 +14,7 @@ param actionGroupResourceId string
 @minValue(1)
 param failureThreshold int = 20
 
-param alertName string = 'auth-api-security-failures'
+param alertName string = 'identity-api-security-failures'
 param location string = resourceGroup().location
 
 resource securityFailureAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
@@ -22,7 +22,7 @@ resource securityFailureAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01
   location: location
   kind: 'LogAlert'
   properties: {
-	displayName: 'Auth API security failures'
+	displayName: 'Identity API security failures'
 	description: 'API authentication, forbidden response, or inaccessible tenant failure threshold reached.'
 	enabled: true
 	severity: 2
@@ -40,7 +40,7 @@ ContainerAppConsoleLogs
 | where ContainerAppName == base64_decode_tostring('{1}')
 | extend Lines = split(Log, '\n')
 | mv-expand Line = Lines to typeof(string)
-| where trim(' +', trim_end('\r', Line)) in ('AUTH_SECURITY_FAILURE authentication', 'AUTH_SECURITY_FAILURE forbidden', 'AUTH_SECURITY_FAILURE tenant_inaccessible')
+| where trim(' +', trim_end('\r', Line)) in ('IDENTITY_SECURITY_FAILURE authentication', 'IDENTITY_SECURITY_FAILURE forbidden', 'IDENTITY_SECURITY_FAILURE tenant_inaccessible')
 ''', base64(environmentResourceId), base64(apiAppName))
 		  timeAggregation: 'Count'
 		  operator: 'GreaterThanOrEqual'
