@@ -114,6 +114,10 @@ jobs:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
       - name: Build image
         run: docker build --file "${{ matrix.dockerfile }}" --tag "auth-ci:${{ matrix.name }}" .
+      - name: Verify migration image
+        if: matrix.name == 'migrate'
+        shell: pwsh
+        run: ./infra/migration-image.test.ps1 -Image auth-ci:migrate
       - name: Report all high and critical vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

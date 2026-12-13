@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS migration
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 RUN dotnet tool install dotnet-ef --tool-path /tools --version 10.0.16
 COPY ["Auth.Contracts/Auth.Contracts.csproj", "Auth.Contracts/"]
@@ -11,4 +11,12 @@ COPY Auth.Domain/ Auth.Domain/
 COPY Auth.Application/ Auth.Application/
 COPY Auth.Infrastructure/ Auth.Infrastructure/
 RUN dotnet build Auth.Infrastructure/Auth.Infrastructure.csproj -c Release --no-restore
-ENTRYPOINT ["/tools/dotnet-ef", "database", "update", "--project", "Auth.Infrastructure/Auth.Infrastructure.csproj", "--context", "Auth.Infrastructure.Persistence.Database.AuthDbContext", "--configuration", "Release", "--no-build"]
+RUN AUTH_MIGRATION_CONNECTION='Server=localhost;Database=auth;Integrated Security=True;TrustServerCertificate=True' \
+	/tools/dotnet-ef migrations bundle --project Auth.Infrastructure/Auth.Infrastructure.csproj --context Auth.Infrastructure.Persistence.Database.AuthDbContext --configuration Release --no-build --output /app/efbundle
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS migration
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
+USER $APP_UID
+WORKDIR /app
+COPY --from=build /app/efbundle .
+ENTRYPOINT ["./efbundle"]
