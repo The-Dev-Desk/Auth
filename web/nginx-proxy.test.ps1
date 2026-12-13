@@ -22,6 +22,11 @@ server {
 '@
     Set-Content -LiteralPath $templateFile -Value ($template + $backend) -NoNewline
     Set-Content -LiteralPath $envFile -Value 'API_FORWARDED_FOR_HEADER=""'
+    if (!$IsWindows) {
+        [System.IO.File]::SetUnixFileMode($templateFile, (
+            [System.IO.UnixFileMode]::UserRead -bor [System.IO.UnixFileMode]::UserWrite -bor
+            [System.IO.UnixFileMode]::GroupRead -bor [System.IO.UnixFileMode]::OtherRead))
+    }
 
     foreach ($mode in @('standard', 'container-apps')) {
         $arguments = @(
@@ -41,6 +46,7 @@ server {
         try {
             $binding = docker port $container '8080/tcp'
             if ($LASTEXITCODE -ne 0 -or $binding -notmatch ':(\d+)$') {
+                docker logs $container
                 throw "Could not find the $mode proxy test port."
             }
             $uri = "http://127.0.0.1:$($Matches[1])/v1/probe"
