@@ -29,6 +29,8 @@ Two optional development hosts are provided. Both use a SQL Server container, no
 - **Aspire:** select `src\Identity.AppHost` as the startup project. It models SQL Server, migration, API, and worker resources. A full AppHost launch has not been verified.
 - **Compose:** [compose.yml](../compose.yml) models the same baseline. `docker compose up --build` requires `MSSQL_SA_PASSWORD` and `IDENTITY_MIGRATION_CONNECTION` from an untracked secret source. The migration connection uses server `database`, database `Identity`, and local migration credentials. API and database ports are bound to localhost; IAM and worker processing are off by default. The HTTP-only API container requires a separately configured TLS edge before using `/v1` routes.
 
+For an existing development setup, the old `Auth` configuration keys and `AUTH_MIGRATION_*` variables have no automatic fallback: use the `Identity` keys and `IDENTITY_MIGRATION_*` variables documented below. Changing the database or Compose project name does not migrate existing data. Verify the target database and volume and preserve migration history and catalog seed IDs before changing them.
+
 ## SQL Database setup
 
 ### 1. Start a development SQL Server

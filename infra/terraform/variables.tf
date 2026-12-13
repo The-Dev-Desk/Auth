@@ -101,7 +101,7 @@ variable "development_vault_ip_rules" {
 }
 
 variable "app_images" {
-  description = "Immutable application and migration image references. Null leaves workloads unmanaged."
+  description = "Immutable application and migration image references. Null omits workloads and plans deletion of any already managed workloads."
   type = object({
     api       = string
     web       = string

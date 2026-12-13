@@ -52,6 +52,9 @@ image references. Development additionally requires `development_registry`
 with a registry username and a **versioned Key Vault secret reference**, not
 the password itself. Production images must be in the private registry; image
 publishing requires a runner with network access to that registry.
+Setting `app_images` to null omits workloads from the configuration. If they
+are already managed in state, Terraform will plan to delete them; null does not
+relinquish management while preserving them.
 
 IAM defaults off. Configure `iam` only after verifying the actual immediate
 Container Apps proxy trust boundary; do not substitute a broad client network.
@@ -67,6 +70,10 @@ Create secrets in Key Vault through a secure channel, outside Terraform. The
 configuration uses secret names and explicit versions rather than values for
 Container Apps secret references. The invitation encryption key is accessed
 by name so the application can use the appropriate key version.
+After changing a Container App's versioned secret references, deploy a new
+revision or restart its active revisions so running replicas pick up the
+updated values. Verify the affected API, web, or worker before revoking old
+credentials. Changing a secret reference alone does not restart replicas.
 Provision the SQL migration and restricted runtime identities and role
 memberships separately. Verify actual delivery, monitoring and alert routing;
 an alert cannot fire on logs that are not being ingested.
@@ -100,7 +107,8 @@ safely adopted.
 
 ## Checks
 
-These commands use mock providers and do not authenticate to Azure:
+These commands require Terraform 1.11 or later, use mock providers, and do not
+authenticate to Azure:
 
 ```powershell
 terraform -chdir=infra\terraform init -backend=false -lockfile=readonly
