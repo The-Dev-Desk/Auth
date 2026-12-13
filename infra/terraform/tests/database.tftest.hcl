@@ -84,6 +84,7 @@ run "development_database_uses_free_limit" {
       azurerm_mssql_server.database.azuread_administrator[0].azuread_authentication_only &&
       azurerm_key_vault.main.network_acls[0].default_action == "Deny" &&
       contains(azurerm_key_vault.main.network_acls[0].virtual_network_subnet_ids, var.container_apps_subnet_id) &&
+      azurerm_log_analytics_workspace.main.retention_in_days == 30 &&
       length(azurerm_mssql_virtual_network_rule.development) == 1 &&
       length(azurerm_private_endpoint.production) == 0
     )
@@ -124,6 +125,7 @@ run "production_database_uses_provisioned_compute" {
       azurerm_container_app_environment.main.public_network_access == "Enabled" &&
       azurerm_container_app_environment.main.logs_destination == "azure-monitor" &&
       !azurerm_log_analytics_workspace.main.local_authentication_enabled &&
+      azurerm_log_analytics_workspace.main.retention_in_days == 90 &&
       !azurerm_application_insights.main.local_authentication_enabled &&
       azurerm_monitor_diagnostic_setting.environment.log_analytics_destination_type == "Dedicated" &&
       length(azurerm_private_endpoint.production) == 3 &&

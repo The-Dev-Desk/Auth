@@ -28,7 +28,7 @@ resource "azurerm_log_analytics_workspace" "main" {
   location                        = var.location
   resource_group_name             = var.resource_group_name
   sku                             = "PerGB2018"
-  retention_in_days               = 90
+  retention_in_days               = local.development ? 30 : 90
   local_authentication_enabled    = false
   allow_resource_only_permissions = true
 }
