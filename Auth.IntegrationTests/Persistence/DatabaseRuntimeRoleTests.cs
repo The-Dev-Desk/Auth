@@ -30,9 +30,8 @@ using Xunit;
 namespace Auth.IntegrationTests.Persistence;
 
 /// <summary>Integration tests for restricted API, worker, and provider database roles.</summary>
-/// <param name="fixture">The shared database fixture used by the tests.</param>
-[Collection(DatabaseCollection.Name)]
-public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
+/// <param name="fixture">The class-specific database fixture used by the tests.</param>
+public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture) : IClassFixture<DatabaseFixture>
 {
     /// <summary>Processes invitation creation, acceptance, delivery, retry, completion, and expiry under restricted roles.</summary>
     [Fact]

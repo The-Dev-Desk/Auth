@@ -57,8 +57,8 @@ public sealed class OnboardingTests(DatabaseFixture fixture) : IClassFixture<Dat
     {
         var profile = Profile();
         var attempts = await Task.WhenAll(
-            Record.ExceptionAsync(() => Create(profile, "First", "race-one")),
-            Record.ExceptionAsync(() => Create(profile, "Second", "race-two")));
+            Record.ExceptionAsync(() => Create(profile, "First", "race-one")).AsTask(),
+            Record.ExceptionAsync(() => Create(profile, "Second", "race-two")).AsTask());
 
         Assert.Single(attempts, error => error is null);
         Assert.Single(attempts, error => error is IdentityAlreadyRegisteredException);
