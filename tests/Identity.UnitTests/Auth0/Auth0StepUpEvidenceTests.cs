@@ -68,6 +68,30 @@ public sealed class Auth0StepUpEvidenceTests
         Assert.False(Verifier.HasRecentStrongAuthentication(new ClaimsPrincipal(new ClaimsIdentity(Principal(Now, "otp").Claims))));
     }
 
+    /// <summary>Allows only trusted human clients when MFA enforcement is optional.</summary>
+    [Fact]
+    public void AllowedHumanDoesNotRequireMfaButRejectsUntrustedCallers()
+    {
+        var human = Principal(Now, "otp");
+        var identity = (ClaimsIdentity)human.Identity!;
+        identity.RemoveClaim(identity.FindFirst(Namespace + "mfa_at")!);
+        identity.RemoveClaim(identity.FindFirst(Namespace + "mfa_factor")!);
+        Assert.True(Verifier.IsAllowedHuman(human));
+        Assert.False(Verifier.HasRecentStrongAuthentication(human));
+
+        foreach (var (type, value) in new[] { ("sub", "client@clients"), ("azp", "other-client"), ("iss", "https://other.example.invalid/") })
+        {
+            var principal = Principal(Now, "otp");
+            var claims = (ClaimsIdentity)principal.Identity!;
+            claims.RemoveClaim(claims.FindFirst(type)!);
+            claims.AddClaim(new Claim(type, value));
+            Assert.False(Verifier.IsAllowedHuman(principal));
+        }
+
+        identity.AddClaim(new Claim("act", "{}"));
+        Assert.False(Verifier.IsAllowedHuman(human));
+    }
+
     /// <summary>Checks unsafe issuers, namespaces, clients, and freshness windows are rejected.</summary>
     [Fact]
     public void RejectsUnsafeConfiguration()

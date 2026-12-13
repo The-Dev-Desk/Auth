@@ -8,6 +8,7 @@ using Identity.Api.Hosting;
 using Identity.Contracts.V1.Organizations;
 using Identity.Domain;
 using Identity.Infrastructure.Persistence.Entities;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.RateLimiting;
@@ -25,6 +26,38 @@ namespace Identity.IntegrationTests.Http;
 [Collection(DatabaseCollection.Name)]
 public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
+    /// <summary>Allows a trusted human without MFA while retaining tenant isolation and authentication.</summary>
+    [Fact]
+    public async Task OptionalMfaAllowsOnboardingAndTenantAccessWithoutBypassingAuthorization()
+    {
+        using var key = RSA.Create(2048);
+        var identity = new FakeIdentityProvider();
+        using var factory = CreateFactory(key, identity, mfaRequired: null);
+        using var client = CreateClient(factory);
+        var token = Token(key, Guid.NewGuid().ToString("N"), includeMfa: false);
+        using var created = await Send(client, token, "optional-mfa-onboarding", "Optional MFA");
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var organization = (await created.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+
+        using var read = await GetTenant(client, $"/v1/organizations/{organization.OrganizationId:D}", "Bearer", token, organization.OrganizationId);
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        using var additional = await Mutate(client, HttpMethod.Post, "/v1/organizations", token, null, null,
+            new Identity.Contracts.V1.Organizations.CreateOrganizationRequest("Additional"), "optional-mfa-additional");
+        Assert.Equal(HttpStatusCode.Created, additional.StatusCode);
+        using var outsider = await GetTenant(client, $"/v1/organizations/{organization.OrganizationId:D}", "Bearer",
+            Token(key, Guid.NewGuid().ToString("N"), includeMfa: false), organization.OrganizationId);
+        Assert.Equal(HttpStatusCode.NotFound, outsider.StatusCode);
+        using var machine = await Send(client, Token(key, "client@clients", includeMfa: false), "optional-mfa-machine", "Machine");
+        Assert.Equal(HttpStatusCode.Forbidden, machine.StatusCode);
+        using var untrusted = await Send(client, Token(key, Guid.NewGuid().ToString("N"), includeMfa: false, clientId: "other-client"),
+            "optional-mfa-client", "Untrusted");
+        Assert.Equal(HttpStatusCode.Forbidden, untrusted.StatusCode);
+        identity.Verified = false;
+        using var unverified = await Send(client, Token(key, Guid.NewGuid().ToString("N"), includeMfa: false), "optional-mfa-unverified", "Unverified");
+        Assert.Equal(HttpStatusCode.Forbidden, unverified.StatusCode);
+        Assert.Contains("identity-not-verified", await unverified.Content.ReadAsStringAsync());
+    }
+
     private static readonly string[] sourceArray =
         [
             "* /alive",
@@ -222,7 +255,8 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
     [Fact]
     public async Task IamRoutesAreDisabledWithoutConfiguration()
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.UseEnvironment("Testing"));
         using var client = CreateClient(factory);
         using var response = await Send(client, null, "key", "Name");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);

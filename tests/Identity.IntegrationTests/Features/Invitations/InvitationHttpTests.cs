@@ -132,13 +132,16 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    /// <summary>Verifies administrator invitation acceptance and replay require trusted MFA evidence.</summary>
-    [Fact]
-    public async Task AdministratorInvitationAcceptanceAndReplayRequireMfa()
+    /// <summary>Verifies administrator invitation acceptance follows the configured MFA policy.</summary>
+    /// <param name="mfaRequired">Whether the API requires MFA.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AdministratorInvitationAcceptanceAndReplayFollowMfaPolicy(bool mfaRequired)
     {
         using var key = RSA.Create(2048);
         var keys = new FakeInvitationKeys();
-        using var factory = CreateFactory(key, new FakeIdentityProvider(), invitationKeys: keys);
+        using var factory = CreateFactory(key, new FakeIdentityProvider(), invitationKeys: keys, mfaRequired: mfaRequired);
         using var client = CreateClient(factory);
         var ownerToken = Token(key, Guid.NewGuid().ToString("N"));
         using var ownerResponse = await Send(client, ownerToken, "admin-invite-owner", "Owner");
@@ -159,13 +162,16 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
         var body = new AcceptInvitationRequest(email.Link!.Fragment[1..]);
         var withoutMfa = Token(key, subject, includeMfa: false);
         using var denied = await Mutate(client, HttpMethod.Post, "/v1/invitations/accept", withoutMfa, null, null, body);
-        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
-        Assert.Contains("mfa-required", await denied.Content.ReadAsStringAsync());
-        Assert.Equal("pending", (await db.Invitations.AsNoTracking().SingleAsync(x => x.Id == invitation.Id)).Status);
-        using var accepted = await Mutate(client, HttpMethod.Post, "/v1/invitations/accept", Token(key, subject), null, null, body);
-        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.Equal(mfaRequired ? HttpStatusCode.Forbidden : HttpStatusCode.OK, denied.StatusCode);
+        if (mfaRequired)
+        {
+            Assert.Contains("mfa-required", await denied.Content.ReadAsStringAsync());
+            Assert.Equal("pending", (await db.Invitations.AsNoTracking().SingleAsync(x => x.Id == invitation.Id)).Status);
+            using var accepted = await Mutate(client, HttpMethod.Post, "/v1/invitations/accept", Token(key, subject), null, null, body);
+            Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        }
         using var deniedReplay = await Mutate(client, HttpMethod.Post, "/v1/invitations/accept", withoutMfa, null, null, body);
-        Assert.Equal(HttpStatusCode.Forbidden, deniedReplay.StatusCode);
+        Assert.Equal(mfaRequired ? HttpStatusCode.Forbidden : HttpStatusCode.OK, deniedReplay.StatusCode);
     }
 
 }

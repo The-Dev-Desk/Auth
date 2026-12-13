@@ -61,24 +61,13 @@ public sealed class Auth0StepUpEvidence
     /// <returns><see langword="true"/> if the evidence satisfies the configured policy; otherwise, <see langword="false"/>.</returns>
     public bool HasRecentStrongAuthentication(ClaimsPrincipal validatedBearer)
     {
-        ArgumentNullException.ThrowIfNull(validatedBearer);
-
-        var identities = validatedBearer.Identities.ToArray();
-
-        if (identities.Length != 1 || !identities[0].IsAuthenticated || validatedBearer.HasClaim(x => x.Type == "act"))
-        {
+        if (!IsAllowedHuman(validatedBearer))
             return false;
-        }
 
-        var subject = Single(validatedBearer, "sub");
-        var tokenIssuer = Single(validatedBearer, "iss");
-        var client = Single(validatedBearer, "azp");
         var timestamp = Single(validatedBearer, timestampClaim);
         var factor = Single(validatedBearer, factorClaim);
 
-        if (string.IsNullOrWhiteSpace(subject) || subject.EndsWith("@clients", StringComparison.Ordinal) ||
-            !string.Equals(tokenIssuer, issuer, StringComparison.Ordinal) || client is null || !allowedClients.Contains(client) ||
-            factor is not ("otp" or "webauthn-platform" or "webauthn-roaming") ||
+        if (factor is not ("otp" or "webauthn-platform" or "webauthn-roaming") ||
             !DateTimeOffset.TryParseExact(timestamp, "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var authenticatedAt))
         {
@@ -87,6 +76,23 @@ public sealed class Auth0StepUpEvidence
 
         var age = timeProvider.GetUtcNow() - authenticatedAt;
         return age >= TimeSpan.Zero && age <= maximumAge;
+    }
+
+    /// <summary>Checks that a validated bearer represents an allowed, non-delegated human identity.</summary>
+    /// <param name="validatedBearer">A principal whose bearer token has already been validated.</param>
+    /// <returns>Whether the bearer represents an allowed human identity.</returns>
+    public bool IsAllowedHuman(ClaimsPrincipal validatedBearer)
+    {
+        ArgumentNullException.ThrowIfNull(validatedBearer);
+        var identities = validatedBearer.Identities.ToArray();
+        if (identities.Length != 1 || !identities[0].IsAuthenticated || validatedBearer.HasClaim(x => x.Type == "act"))
+            return false;
+
+        var subject = Single(validatedBearer, "sub");
+        var client = Single(validatedBearer, "azp");
+        return !string.IsNullOrWhiteSpace(subject) && !subject.EndsWith("@clients", StringComparison.Ordinal) &&
+            string.Equals(Single(validatedBearer, "iss"), issuer, StringComparison.Ordinal) &&
+            client is not null && allowedClients.Contains(client);
     }
 
     private static string? Single(ClaimsPrincipal principal, string type)

@@ -1,8 +1,8 @@
 # Identity
 
-A multi-tenant identity and access management backend for SaaS applications, built with .NET 10 and EF Core. Auth0 handles hosted login, password reset, and MFA; Identity owns organizations, memberships, permissions, invitations, and audit records. SendGrid delivers invitation emails through a durable SQL-backed worker.
+A multi-tenant identity and access management backend for SaaS applications, built with .NET 10 and EF Core. Auth0 handles hosted login, password reset, and optional MFA; Identity owns organizations, memberships, permissions, invitations, and audit records. SendGrid delivers invitation emails through a durable SQL-backed worker.
 
-> **Status: pre-release.** Local builds and automated tests do not establish production readiness. Do not use this implementation to protect real applications or user data until the target-environment checks in [ARCHITECTURE.md](ARCHITECTURE.md) are complete. No frontend, live provider verification, or verified Azure deployment is included.
+> **Status: pre-release.** Local builds and automated tests do not establish production readiness. Do not use this implementation to protect real applications or user data until the target-environment checks in [ARCHITECTURE.md](ARCHITECTURE.md) are complete. The [web SPA](web/README.md) is also pre-release; live provider verification and a verified Azure deployment are not included.
 
 ## Contents
 
@@ -194,7 +194,11 @@ Create a separate **Machine to Machine application**, authorize it for the **Aut
 
 A machine-to-machine token is used internally for profile lookup; it is not a substitute for the human bearer token required by administrative workflows.
 
-### 3. Configure MFA and the Post Login Action
+### 3. Configure the MFA policy
+
+The local Development configuration sets `Iam:TenantMfaRequired` to `false` for the MVP because the current Auth0 plan does not provide the required MFA factors. This allows allowed end-user clients to perform administrative actions without MFA; a stolen password can therefore be sufficient to compromise an organization. Use test accounts and data only. **MFA remains a release gate for real users and data.** The API logs a warning when enforcement is disabled.
+
+Outside that Development configuration, enforcement defaults to `true`. `Iam:TenantMfaClaimNamespace` and `Iam:TenantMfaAllowedClients` remain required in either mode: the latter restricts protected actions to allowed, non-delegated human clients. Disabling MFA does not disable bearer validation, verified-email checks, or tenant authorization. When enforcement is enabled, configure Auth0 as follows:
 
 1. Configure Auth0's hosted MFA policy to require MFA for administrators and users exercising delegated administrative permissions. Verify supported OTP or WebAuthn enrollment and login behavior with your tenant's plan and settings.
 2. Create a **Post Login Action** using [step-up-evidence.js](infra/auth0/step-up-evidence.js).
@@ -209,7 +213,7 @@ A machine-to-machine token is used internally for profile lookup; it is not a su
 4. Deploy the Action and attach it to the **Login flow**. Configure the same namespace and Client IDs in `Iam:TenantMfaClaimNamespace` and `Iam:TenantMfaAllowedClients`.
 5. Sign in interactively with MFA and verify the access token contains the Action's namespaced `mfa_at` and `mfa_factor` claims. Do not copy tokens into public JWT inspection sites or logs.
 
-The Action records provider-issued evidence; **it does not itself enable or enforce MFA**. Administrative access, organization creation, and administrator invitation acceptance require supported evidence no older than 12 hours. Refresh-token exchanges do not receive these Action claims; reauthenticate interactively when needed. Missing, stale, future, duplicated, or unsupported evidence fails closed. Verify the actual tenant behavior before release.
+The Action records provider-issued evidence; **it does not itself enable or enforce MFA**. When enforcement is enabled, administrative access, organization creation, and administrator invitation acceptance require supported evidence no older than 12 hours. Refresh-token exchanges do not receive these Action claims; reauthenticate interactively when needed. Missing, stale, future, duplicated, or unsupported evidence fails closed. Verify the actual tenant behavior before release.
 
 References: [Auth0 API registration](https://auth0.com/docs/get-started/apis), [authorization code with PKCE](https://auth0.com/docs/get-started/authentication-and-authorization-flow/authorization-code-flow-with-pkce/call-your-api-using-the-authorization-code-flow-with-pkce), [Management API access tokens](https://auth0.com/docs/secure/tokens/access-tokens/management-api-access-tokens), and [MFA](https://auth0.com/docs/secure/multi-factor-authentication).
 
@@ -226,6 +230,7 @@ Merge this **non-secret example** into `src\Identity.Api\appsettings.Development
     "Issuer": "https://your-tenant.us.auth0.com/",
     "Audience": "https://identity-api.example.com",
     "Auth0ClientId": "YOUR_MANAGEMENT_CLIENT_ID",
+    "TenantMfaRequired": false,
     "TenantMfaClaimNamespace": "https://claims.example.com/auth/",
     "TenantMfaAllowedClients": ["YOUR_BROWSER_CLIENT_ID"],
     "InvitationsEnabled": false
@@ -326,11 +331,11 @@ After verifying the worker's configuration, add the following API settings and r
 
 These JSON snippets are merged examples, not replacements for the other required settings. Do not commit secrets or environment-specific private configuration. SQL and Key Vault identity selection are separate settings.
 
-### 4. Implement the acceptance frontend
+### 4. Configure the acceptance frontend
 
-`Worker:AcceptanceUri` must be a controlled HTTPS URL without credentials, query, or fragment. No frontend is included. The email places the invitation token in the URL **fragment**, not a query string.
+`Worker:AcceptanceUri` must be a controlled HTTPS URL without credentials, query, or fragment. See [web setup](web/README.md) for the SPA's acceptance route. The email places the invitation token in the URL **fragment**, not a query string.
 
-Your frontend must securely read the fragment, remove it from browser history, authenticate the invited user through Auth0, and send the token in the JSON body of `POST /v1/invitations/accept` with that user's access token. The provider-verified email must match the invitation; accepting an administrator invitation also requires MFA. Do not put invitation links/tokens in logs, analytics, query strings, or referrers. Creation responses never return the secret.
+Your frontend must securely read the fragment, remove it from browser history, authenticate the invited user through Auth0, and send the token in the JSON body of `POST /v1/invitations/accept` with that user's access token. The provider-verified email must match the invitation; accepting an administrator invitation also requires MFA when enforcement is enabled. Do not put invitation links/tokens in logs, analytics, query strings, or referrers. Creation responses never return the secret.
 
 ## Calling the API
 
@@ -351,7 +356,7 @@ List endpoints use `pageSize` (1-100) and opaque `cursor` values. Pass a returne
 
 ### 1. Onboard the authenticated user
 
-Obtain an access token through your frontend's interactive Auth0 login with verified email and MFA. Enter it without putting it in command history:
+Obtain an access token through your frontend's interactive Auth0 login with verified email and, when enforcement is enabled, MFA. Enter it without putting it in command history:
 
 ```powershell
 $baseUri = 'https://localhost:7225'
@@ -419,7 +424,7 @@ Membership removal requires `user.delete`; other membership administration uses 
 
 ## Configuration reference
 
-The API and worker are separate hosts: configure each independently. All feature flags default to `false`. An idle worker logs a warning when no processing is enabled.
+The API and worker are separate hosts: configure each independently. Feature flags default to `false`; MFA enforcement defaults to `true` except in the checked-in Development configuration. An idle worker logs a warning when no processing is enabled.
 
 | Setting | Purpose |
 |---|---|
@@ -427,6 +432,7 @@ The API and worker are separate hosts: configure each independently. All feature
 | `Iam:Enabled` | Enables authenticated `/v1` features |
 | `Iam:Issuer`, `Iam:Audience` | Exact trusted Auth0 issuer and API Identifier |
 | `Iam:Auth0ClientId`, `Iam:Auth0ClientSecret` | Server-only Management API profile-read credentials |
+| `Iam:TenantMfaRequired` | Enforces MFA for protected actions; defaults to `true`, but is `false` in local Development |
 | `Iam:TenantMfaClaimNamespace`, `Iam:TenantMfaAllowedClients` | Action namespace and allowed end-user Client IDs |
 | `Iam:InvitationsEnabled` | Enables invitation routes and services |
 | `Iam:KeyVaultUri`, `Iam:KeyVaultInvitationKeySecretName` | Invitation key location |
@@ -606,7 +612,7 @@ Use meaningful summaries and applicable `param`, `typeparam`, `returns`, and `ex
 | Startup rejects configuration | Replace placeholders, supply required secrets/SQL connection, and check issuer trailing slash, MFA client array, and production management port. |
 | 400 HTTPS required | Use the HTTPS development profile or a correctly configured trusted TLS edge; do not spoof forwarded headers. |
 | 401 | Use an unexpired RS256 **access token** for the exact configured issuer/audience, not an ID token or Management API token. |
-| 403 / MFA required | Check current database permissions and trusted Action-issued evidence; sign in interactively with supported MFA. |
+| 403 / MFA required | Check the allowed human client and, when MFA enforcement is enabled, trusted Action-issued evidence; sign in interactively with supported MFA. |
 | Tenant operation returns 404 | Verify selected organization, active user/organization/membership, and resource scope; intentional non-disclosure may hide an inaccessible tenant. |
 | SQL login or certificate failure | Check migrations, the host's own runtime identity/role, host-vs-container server name, TLS, and certificate trust. Never disable verification in production. |
 | 412 / 428 | Read the current strong ETag and supply `If-Match`; do not blindly retry a stale mutation. |

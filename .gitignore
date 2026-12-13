@@ -17,6 +17,21 @@
 appsettings.Local.json
 appsettings.*.Local.json
 
+# Terraform state, local deployment values, and saved plans can contain secrets.
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfbackend
+tfplan
+*.tfplan
+*.tfplan.*
+crash.log
+crash.*.log
+.terraformrc
+terraform.rc
+
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs
 

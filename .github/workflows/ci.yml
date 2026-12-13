@@ -8,6 +8,28 @@ permissions:
   contents: read
 
 jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    env:
+      VITE_AUTH0_DOMAIN: example.auth0.com
+      VITE_AUTH0_CLIENT_ID: example-client-id
+      VITE_AUTH0_AUDIENCE: https://identity.example.com
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test
+      - run: npm run build
+
   validate-azure-foundation:
     runs-on: ubuntu-latest
     timeout-minutes: 10
