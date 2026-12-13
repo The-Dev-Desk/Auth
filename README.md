@@ -41,7 +41,7 @@ API keys, webhooks, impersonation, and platform administration/recovery HTTP end
 
 - A supported [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
 - PowerShell 7 for the commands and validation scripts below.
-- Docker with Linux containers for the development SQL Server and integration tests, or an existing SQL Server instance.
+- Windows SQL Server LocalDB or another SQL Server instance for local development; Docker with Linux containers is required for integration tests and the container-based hosts.
 - An Auth0 tenant and a separate browser/native application to obtain end-user tokens.
 - For invitations: a SendGrid account, an HTTPS acceptance frontend, and a managed-identity-enabled host with access to Azure Key Vault.
 - For Azure template validation: Azure CLI and the Bicep compiler version pinned in [CI](.github/workflows/ci.yml).
@@ -60,7 +60,7 @@ dotnet run --project .\src\Auth.Api\Auth.Api.csproj --launch-profile https
 
 The HTTPS development API listens at `https://localhost:7225`. The generated OpenAPI document is at `/openapi/v1.json` in Development; no Swagger UI is configured. IAM is disabled by default, so `/v1` feature routes are absent until [SQL](#sql-database-setup) and [Auth0](#auth0-setup) are configured. `/health` and `/alive` are available in Development; readiness includes SQL connectivity when IAM is enabled.
 
-Two optional development hosts are provided:
+Two optional development hosts are provided. Both use a SQL Server container, not Windows LocalDB:
 
 - **Aspire:** select `src\Auth.AppHost` as the startup project. It models SQL Server, migration, API, and worker resources. A full AppHost launch has not been verified.
 - **Compose:** [compose.yml](compose.yml) models the same baseline. `docker compose up --build` requires `MSSQL_SA_PASSWORD` and `AUTH_MIGRATION_CONNECTION` from an untracked secret source. The migration connection uses server `database`, database `auth`, and local migration credentials. API and database ports are bound to localhost; IAM and worker processing are off by default. The HTTP-only API container requires a separately configured TLS edge before using `/v1` routes.
@@ -68,6 +68,25 @@ Two optional development hosts are provided:
 ## SQL Database setup
 
 ### 1. Start a development SQL Server
+
+#### Option A: Windows LocalDB
+
+Run the API and worker directly on Windows under the Windows account that owns or can access the LocalDB instance. Check the instance and start it if necessary:
+
+```powershell
+SqlLocalDB.exe info MSSQLLocalDB
+SqlLocalDB.exe start MSSQLLocalDB
+```
+
+A local Windows-authenticated connection string for a database named `auth` is:
+
+```text
+Server=(localdb)\MSSQLLocalDB;Database=auth;Integrated Security=True;Encrypt=True;TrustServerCertificate=True
+```
+
+Substitute your database name if needed. LocalDB is Windows-only and is not reachable as `(localdb)\MSSQLLocalDB` from the Linux containers used by Compose or the Aspire migration resource. Those hosts use their own containerized SQL Server instead. Docker is still required for the integration tests.
+
+#### Option B: SQL Server in Compose
 
 The default host port in Compose is `14333`. Set both required variables before starting only the database, because Compose interpolates the complete file:
 
@@ -84,11 +103,21 @@ The Compose migration connection has this shape; replace the placeholder only in
 Server=database,1433;Database=auth;User ID=sa;Password=<local-password>;Encrypt=True;TrustServerCertificate=True
 ```
 
-Use the local SQL administrator only for development database setup and migration, not as the API or worker runtime identity. If using an existing SQL Server instance, skip the container and substitute its server and port.
+Use the local SQL administrator only for development database setup and migration, not as the API or worker runtime identity. If using another SQL Server instance, skip the container and substitute its server and port.
 
 ### 2. Apply migrations
 
-EF tooling reads **`AUTH_MIGRATION_CONNECTION`**, not the API's appsettings connection. For a CLI migration running on your machine, change the server to `127.0.0.1,14333`:
+EF tooling reads **`AUTH_MIGRATION_CONNECTION`**, not the API's appsettings connection. For Windows LocalDB, the following uses Windows authentication and the `auth` database:
+
+```powershell
+$env:AUTH_MIGRATION_CONNECTION = 'Server=(localdb)\MSSQLLocalDB;Database=auth;Integrated Security=True;Encrypt=True;TrustServerCertificate=True'
+$env:AUTH_MIGRATION_REQUIRE_VERIFY_FULL = 'false'
+dotnet ef database update --project .\Auth.Infrastructure\Auth.Infrastructure.csproj --context Auth.Infrastructure.Persistence.Database.AuthDbContext --no-build
+Remove-Item Env:\AUTH_MIGRATION_CONNECTION
+Remove-Item Env:\AUTH_MIGRATION_REQUIRE_VERIFY_FULL
+```
+
+For a CLI migration against the Compose database from your machine, use server `127.0.0.1,14333` instead:
 
 ```powershell
 $env:AUTH_MIGRATION_CONNECTION = Read-Host -MaskInput 'Host migration connection string (server 127.0.0.1,14333; database auth)'
@@ -98,11 +127,13 @@ Remove-Item Env:\AUTH_MIGRATION_CONNECTION
 Remove-Item Env:\AUTH_MIGRATION_REQUIRE_VERIFY_FULL
 ```
 
-`TrustServerCertificate=True` and the disabled verification requirement are **only for the local self-signed container**. For Azure or other non-development environments, set `AUTH_MIGRATION_REQUIRE_VERIFY_FULL=true`, use `Encrypt=True;TrustServerCertificate=False`, and use a separately privileged migration identity. The API does not automatically apply production migrations. The initial migration is intended for a new database; never reset an applied production migration history.
+`TrustServerCertificate=True` and the disabled verification requirement are **only for local development**, such as LocalDB or the self-signed SQL container. For Azure or other non-development environments, set `AUTH_MIGRATION_REQUIRE_VERIFY_FULL=true`, use `Encrypt=True;TrustServerCertificate=False`, and use a separately privileged migration identity. The API does not automatically apply production migrations. The initial migration is intended for a new database; never reset an applied production migration history.
 
 ### 3. Provision runtime identities
 
 The migration creates `ApiRuntime`, `WorkerRuntime`, and `ProviderLogRuntime` roles. `ApiRuntime` includes the shared `CoreRuntime` role. Provision distinct database users and grant only the corresponding runtime role; do not grant `db_owner` or direct protected-table mutation rights.
+
+For Windows LocalDB, the instance owner normally has administrative privileges. Using that same Windows account for migration, API, and worker is convenient for local development but does **not** validate the restricted runtime roles or separation of identities. Use separately provisioned identities on SQL Server or Azure SQL to verify those security boundaries; the integration tests also exercise restricted database identities.
 
 For local SQL authentication, create separate logins in `master` using your SQL administration tool, then users in `auth`. The following is a template, not a script with usable credentials:
 
