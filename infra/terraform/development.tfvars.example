@@ -1,0 +1,15 @@
+environment         = "development"
+subscription_id     = "YOUR_SUBSCRIPTION_ID"
+resource_group_name = "YOUR_RESOURCE_GROUP"
+location            = "westus3"
+company_prefix      = "example"
+unique_suffix       = "1234"
+
+database_name            = "Identity"
+database_admin_name      = "YOUR_ENTRA_ADMIN_DISPLAY_NAME"
+database_admin_object_id = "YOUR_ENTRA_ADMIN_OBJECT_ID"
+container_apps_subnet_id = "YOUR_EXISTING_CONTAINER_APPS_SUBNET_RESOURCE_ID"
+
+# Optional resource_names overrides let an adoption plan match existing names.
+# app_images, development_registry, worker, iam, migration, and other features
+# are omitted until their prerequisites and secrets have been provisioned.

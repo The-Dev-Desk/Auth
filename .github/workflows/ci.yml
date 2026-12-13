@@ -8,6 +8,22 @@ permissions:
   contents: read
 
 jobs:
+  validate-terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: 1.17.2
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false -lockfile=readonly
+      - run: terraform validate
+      - run: terraform test
+
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -29,32 +45,6 @@ jobs:
       - run: npm run lint
       - run: npm run test
       - run: npm run build
-
-  validate-azure-foundation:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
-      - name: Install pinned Bicep compiler
-        run: az bicep install --version v0.49.2
-      - name: Compile and validate the foundation
-        shell: pwsh
-        run: ./infra/azure/foundation.test.ps1
-      - name: Compile and validate secret-level runtime access
-        shell: pwsh
-        run: ./infra/azure/keyvault-runtime-access.test.ps1
-      - name: Compile and validate migration job
-        shell: pwsh
-        run: ./infra/azure/migration-job.test.ps1
-      - name: Compile and validate API workload
-        shell: pwsh
-        run: ./infra/azure/api-workload.test.ps1
-      - name: Compile and validate the security failure alert
-        shell: pwsh
-        run: ./infra/azure/security-failure-alert.test.ps1
-      - name: Compile and validate the single worker workload
-        shell: pwsh
-        run: ./infra/azure/delivery-workload.test.ps1
 
   build-and-test:
     runs-on: ubuntu-latest

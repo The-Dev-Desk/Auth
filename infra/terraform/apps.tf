@@ -1,0 +1,251 @@
+locals {
+  deploy_apps = var.app_images != null
+  registry_server = local.development ? (
+    var.development_registry == null ? "" : var.development_registry.server
+  ) : azurerm_container_registry.production[0].login_server
+  registry_secret_scope = local.development && var.development_registry != null ? (
+    "${azurerm_key_vault.main.id}/secrets/${var.development_registry.password_secret_name}"
+  ) : null
+  registry_secret_url = local.development && var.development_registry != null ? (
+    "${azurerm_key_vault.main.vault_uri}secrets/${var.development_registry.password_secret_name}/${var.development_registry.password_secret_version}"
+  ) : null
+  api_secret_names = var.iam == null ? {} : {
+    database = var.iam.database_secret_name
+    auth0    = var.iam.auth0_secret_name
+  }
+}
+
+resource "azurerm_role_assignment" "development_registry_secret" {
+  for_each = local.deploy_apps && local.development && var.development_registry != null ? toset(
+    concat(["api", "web"], var.worker == null ? [] : ["worker"], var.migration == null ? [] : ["migration"])
+  ) : toset([])
+  scope                = local.registry_secret_scope
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.runtime[each.key].principal_id
+}
+
+resource "azurerm_role_assignment" "api_secrets" {
+  for_each             = local.deploy_apps ? local.api_secret_names : {}
+  scope                = "${azurerm_key_vault.main.id}/secrets/${each.value}"
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.runtime["api"].principal_id
+}
+
+resource "azurerm_container_app" "api" {
+  count                        = local.deploy_apps ? 1 : 0
+  name                         = local.names.api_app
+  resource_group_name          = var.resource_group_name
+  container_app_environment_id = azurerm_container_app_environment.main.id
+  revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.runtime["api"].id]
+  }
+
+  registry {
+    server               = local.registry_server
+    identity             = local.development ? null : azurerm_user_assigned_identity.runtime["api"].id
+    username             = local.development && var.development_registry != null ? var.development_registry.username : null
+    password_secret_name = local.development ? "registry-password" : null
+  }
+
+  dynamic "secret" {
+    for_each = local.development && var.development_registry != null ? [1] : []
+    content {
+      name                = "registry-password"
+      identity            = azurerm_user_assigned_identity.runtime["api"].id
+      key_vault_secret_id = local.registry_secret_url
+    }
+  }
+
+  dynamic "secret" {
+    for_each = var.iam == null ? {} : {
+      database = "${azurerm_key_vault.main.vault_uri}secrets/${var.iam.database_secret_name}/${var.iam.database_secret_version}"
+      auth0    = "${azurerm_key_vault.main.vault_uri}secrets/${var.iam.auth0_secret_name}/${var.iam.auth0_secret_version}"
+    }
+    content {
+      name                = secret.key
+      identity            = azurerm_user_assigned_identity.runtime["api"].id
+      key_vault_secret_id = secret.value
+    }
+  }
+
+  ingress {
+    external_enabled           = false
+    allow_insecure_connections = false
+    target_port                = 8080
+    transport                  = "http"
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+
+  template {
+    min_replicas = local.development ? 0 : 1
+    max_replicas = local.development ? 10 : 4
+    container {
+      name   = "api"
+      image  = var.app_images.api
+      cpu    = 0.5
+      memory = "1Gi"
+
+      dynamic "env" {
+        for_each = merge(
+          {
+            ASPNETCORE_URLS = var.iam == null ? "http://+:8080" : "http://+:8080;http://+:8081"
+            Iam__Enabled    = tostring(var.iam != null)
+          },
+          var.iam == null ? {} : {
+            Health__ManagementPort       = "8081"
+            Iam__Issuer                  = var.iam.issuer
+            Iam__Audience                = var.iam.audience
+            Iam__Auth0ClientId           = var.iam.auth0_client_id
+            Iam__TenantMfaClaimNamespace = var.iam.mfa_claim_namespace
+            Iam__TrustedProxyNetworks__0 = var.iam.trusted_proxy_network
+            Iam__ForwardLimit            = "1"
+            Iam__TenantMfaRequired       = tostring(var.iam.mfa_required)
+            Iam__InvitationsEnabled      = tostring(var.invitation_delivery != null)
+          },
+          var.invitation_delivery == null ? {} : {
+            Iam__KeyVaultUri                     = azurerm_key_vault.main.vault_uri
+            Iam__KeyVaultManagedIdentityClientId = azurerm_user_assigned_identity.runtime["api"].client_id
+            Iam__KeyVaultInvitationKeySecretName = var.invitation_delivery.encryption_secret_name
+          },
+          var.iam == null ? {} : {
+            for index, client_id in var.iam.allowed_client_ids : "Iam__TenantMfaAllowedClients__${index}" => client_id
+          },
+          var.iam == null ? {} : {
+            for index, origin in var.iam.cors_origins : "Iam__CorsOrigins__${index}" => origin
+          }
+        )
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.iam == null ? {} : {
+          ConnectionStrings__Identity = "database"
+          Iam__Auth0ClientSecret      = "auth0"
+        }
+        content {
+          name        = env.key
+          secret_name = env.value
+        }
+      }
+
+      dynamic "liveness_probe" {
+        for_each = var.iam == null ? [] : [1]
+        content {
+          transport        = "HTTP"
+          port             = 8081
+          path             = "/alive"
+          initial_delay    = 10
+          interval_seconds = 10
+          timeout          = 5
+        }
+      }
+      dynamic "readiness_probe" {
+        for_each = var.iam == null ? [] : [1]
+        content {
+          transport        = "HTTP"
+          port             = 8081
+          path             = "/health"
+          initial_delay    = 10
+          interval_seconds = 10
+          timeout          = 5
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = !local.development || var.development_registry != null
+      error_message = "Development workloads require an external registry and versioned password secret reference."
+    }
+    precondition {
+      condition     = startswith(var.app_images.api, "${local.registry_server}/")
+      error_message = "The API image must come from the configured registry."
+    }
+  }
+
+  depends_on = [
+    azurerm_private_endpoint.production,
+    azurerm_role_assignment.development_registry_secret,
+    azurerm_role_assignment.api_secrets,
+    azurerm_role_assignment.invitation_key,
+    azurerm_role_assignment.registry_pull
+  ]
+}
+
+resource "azurerm_container_app" "web" {
+  count                        = local.deploy_apps ? 1 : 0
+  name                         = local.names.web_app
+  resource_group_name          = var.resource_group_name
+  container_app_environment_id = azurerm_container_app_environment.main.id
+  revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.runtime["web"].id]
+  }
+  registry {
+    server               = local.registry_server
+    identity             = local.development ? null : azurerm_user_assigned_identity.runtime["web"].id
+    username             = local.development && var.development_registry != null ? var.development_registry.username : null
+    password_secret_name = local.development ? "registry-password" : null
+  }
+  dynamic "secret" {
+    for_each = local.development && var.development_registry != null ? [1] : []
+    content {
+      name                = "registry-password"
+      identity            = azurerm_user_assigned_identity.runtime["web"].id
+      key_vault_secret_id = local.registry_secret_url
+    }
+  }
+  ingress {
+    external_enabled           = true
+    allow_insecure_connections = false
+    target_port                = 8080
+    transport                  = "http"
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+  template {
+    min_replicas = local.development ? 0 : 1
+    max_replicas = local.development ? 10 : 4
+    container {
+      name   = "web"
+      image  = var.app_images.web
+      cpu    = local.development ? 0.25 : 0.5
+      memory = local.development ? "0.5Gi" : "1Gi"
+      env {
+        name  = "API_UPSTREAM"
+        value = azurerm_container_app.api[0].ingress[0].fqdn
+      }
+    }
+  }
+  lifecycle {
+    precondition {
+      condition     = !local.development || var.development_registry != null
+      error_message = "Development workloads require an external registry and versioned password secret reference."
+    }
+    precondition {
+      condition     = startswith(var.app_images.web, "${local.registry_server}/")
+      error_message = "The web image must come from the configured registry."
+    }
+  }
+  depends_on = [
+    azurerm_private_endpoint.production,
+    azurerm_role_assignment.development_registry_secret,
+    azurerm_role_assignment.registry_pull
+  ]
+}

@@ -1,0 +1,123 @@
+# Azure Terraform
+
+> **In progress:** This configuration has only been checked with mock Azure
+> providers. It has not been applied, imported, or verified against a real
+> deployment. Do not apply it or import existing resources yet.
+
+The configuration models the Azure foundation, API, React SPA, worker,
+manual database migration job, and an optional security-failure alert. It
+expects an existing resource group, network subnets, and (for production)
+linked private DNS zones. It does not create Auth0 or SendGrid accounts,
+provision secret values, create SQL logins, or configure a TLS edge other than
+the Container Apps ingress.
+
+## Environments and costs
+
+- **Development:** a serverless SQL database uses Azure's free offer and pauses
+  when its free allowance is exhausted. Container Apps use an external
+  registry and the SQL and vault endpoints use restricted public networking
+  and subnet service endpoints. The API and web apps scale to zero, which can
+  cause cold-start delays. The development web app and idle worker use
+  0.25 vCPU and 0.5 GiB; an active worker uses 0.5 vCPU and 1 GiB.
+- **Production:** provisioned SQL with geo-redundant backups, a Premium Azure
+  Container Registry, and private SQL, Key Vault, and registry endpoints. The
+  public HTTPS SPA and internal API share a VNet-integrated Container Apps
+  environment. There is no separate web application firewall.
+
+Azure resources can incur charges even when the development database is
+paused. Container Apps, networking, registry, logs, storage, backup, alerts,
+and data transfer can be billable; provider quotas and pricing vary. Estimate
+costs for your region and configuration before provisioning. Set a budget and
+alerts, but do not treat them as a hard spending limit.
+Log Analytics retention is 30 days in development and 90 days in production.
+
+## Configuration and prerequisites
+
+Copy [development.tfvars.example](development.tfvars.example) or
+[production.tfvars.example](production.tfvars.example) to an ignored
+`*.tfvars` file and fill in your own values. `company_prefix`,
+`environment`, and `unique_suffix` generate resource names. The optional
+`resource_names` map supplies exact existing names when adopting resources.
+Never put real values in the examples or commit private variable files.
+
+The Container Apps subnet must be suitable for a workload-profile environment.
+For development, enable the SQL and Key Vault service endpoints and specify
+only trusted administrator IPs in `development_vault_ip_rules`. Production
+requires an endpoint subnet and the SQL, vault, and registry private DNS
+zones linked to the client VNet. Private DNS, network reachability, and
+appropriate operator access must be verified independently.
+
+`app_images` contains immutable, digest-pinned API, web, worker, and migration
+image references. Development additionally requires `development_registry`
+with a registry username and a **versioned Key Vault secret reference**, not
+the password itself. Production images must be in the private registry; image
+publishing requires a runner with network access to that registry.
+Setting `app_images` to null omits workloads from the configuration. If they
+are already managed in state, Terraform will plan to delete them; null does not
+relinquish management while preserving them.
+
+IAM defaults off. Configure `iam` only after verifying the actual immediate
+Container Apps proxy trust boundary; do not substitute a broad client network.
+Production requires MFA. The optional `worker` can remain idle with all its
+processing flags off. Invitation delivery, provider-log ingestion, the manual
+`migration` job, and `security_alert` require their respective configuration
+objects and separately provisioned credentials or action group. The API and
+worker receive only individually scoped Key Vault secret-read grants.
+Terraform resource ordering does not guarantee that DNS or Azure RBAC
+propagation has completed before an image pull or secret lookup.
+
+Create secrets in Key Vault through a secure channel, outside Terraform. The
+configuration uses secret names and explicit versions rather than values for
+Container Apps secret references. The invitation encryption key is accessed
+by name so the application can use the appropriate key version.
+After changing a Container App's versioned secret references, deploy a new
+revision or restart its active revisions so running replicas pick up the
+updated values. Verify the affected API, web, or worker before revoking old
+credentials. Changing a secret reference alone does not restart replicas.
+Provision the SQL migration and restricted runtime identities and role
+memberships separately. Verify actual delivery, monitoring and alert routing;
+an alert cannot fire on logs that are not being ingested.
+
+## State and adopting an existing environment
+
+Terraform state and saved plans can contain sensitive data and resource
+identifiers, including provider-returned values. Store them in an
+access-controlled remote backend with locking; use distinct backend keys and
+separate access for development and production. Keep backend settings and
+variable files private. Ignore rules are a safeguard, not a substitute for
+reviewing what is committed. Never store credentials in frontend build
+arguments, Terraform variables, plans, or source control.
+
+Before any import, inventory the live environment, back up data and state,
+select exact name overrides, and review a resource-by-resource import mapping.
+Import changes Terraform state; it does not reconcile the real resource to the
+configuration. Review the resulting plan for replacements, deletions, network
+changes, privilege changes, and cost changes. Do not run an import or apply
+against the existing environment without separate approval. `prevent_destroy`
+on the SQL server, database, and vault does not protect against every
+potentially disruptive change.
+
+The configuration enables vault purge protection, which cannot subsequently be
+disabled, and creates distinct identities for each workload. Existing apps may
+use different identities or direct Container Apps registry secrets; switching
+them to the modeled Key Vault references requires separately provisioned
+secrets and reviewed permissions. A targeted plan against some existing
+development resources does not establish that the remaining resources can be
+safely adopted.
+
+## Checks
+
+These commands require Terraform 1.11 or later, use mock providers, and do not
+authenticate to Azure:
+
+```powershell
+terraform -chdir=infra\terraform init -backend=false -lockfile=readonly
+terraform -chdir=infra\terraform fmt -check -recursive
+terraform -chdir=infra\terraform validate
+terraform -chdir=infra\terraform test
+```
+
+They do not prove live Azure permissions, networking, image pulls, probes,
+cost, provider behavior, or safe adoption. IAM, invitations, and production
+use remain blocked until the release checks in the repository documentation
+have been completed.

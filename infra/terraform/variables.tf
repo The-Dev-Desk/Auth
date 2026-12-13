@@ -1,0 +1,335 @@
+variable "subscription_id" {
+  description = "Azure subscription to manage. Supply privately, not in committed variable files."
+  type        = string
+}
+
+variable "environment" {
+  description = "Deployment environment. Use a separate state for each environment."
+  type        = string
+
+  validation {
+    condition     = contains(["development", "production"], var.environment)
+    error_message = "Environment must be development or production."
+  }
+}
+
+variable "database_name" {
+  description = "Database name; use the existing name when adopting a database."
+  type        = string
+}
+
+variable "location" {
+  description = "Azure region of the SQL server."
+  type        = string
+}
+
+variable "resource_group_name" {
+  description = "Name of the existing resource group."
+  type        = string
+}
+
+variable "company_prefix" {
+  description = "Short lowercase alphanumeric organization prefix for Azure resource names."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9]{1,7}$", var.company_prefix))
+    error_message = "The company prefix must start with a lowercase letter and contain 2-8 lowercase letters or digits."
+  }
+}
+
+variable "unique_suffix" {
+  description = "Lowercase alphanumeric suffix to make globally scoped Azure names unique."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9]{4,8}$", var.unique_suffix))
+    error_message = "The unique suffix must contain 4-8 lowercase letters or digits."
+  }
+
+  validation {
+    condition     = length(var.company_prefix) + length(var.unique_suffix) <= 14
+    error_message = "The company prefix and suffix must total at most 14 characters for the Key Vault name."
+  }
+}
+
+variable "resource_names" {
+  description = "Optional per-resource name overrides, for example when adopting existing resources."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition = alltrue([
+      for key, value in var.resource_names :
+      contains(["workspace", "insights", "vault", "database", "environment", "registry", "api", "web", "worker", "provider", "migration", "api_app", "web_app", "worker_app", "migration_job", "sql_network_rule"], key) && length(trimspace(value)) > 0
+    ])
+    error_message = "Resource name overrides must use supported keys and nonempty names."
+  }
+}
+
+variable "container_apps_subnet_id" {
+  description = "Existing subnet for the Container Apps environment; development must enable SQL and Key Vault service endpoints."
+  type        = string
+}
+
+variable "private_endpoint_subnet_id" {
+  description = "Existing private endpoint subnet; required for production."
+  type        = string
+  default     = null
+}
+
+variable "private_dns_zone_ids" {
+  description = "Existing linked production private DNS zone IDs, keyed by sql, vault, and registry."
+  type        = map(string)
+  default     = {}
+}
+
+variable "database_admin_name" {
+  description = "Display name of the Microsoft Entra SQL administrator."
+  type        = string
+}
+
+variable "database_admin_object_id" {
+  description = "Object ID of the Microsoft Entra SQL administrator."
+  type        = string
+}
+
+variable "development_vault_ip_rules" {
+  description = "Explicit trusted public IP addresses or CIDRs allowed to access the development vault."
+  type        = set(string)
+  default     = []
+}
+
+variable "app_images" {
+  description = "Immutable application and migration image references. Null omits workloads and plans deletion of any already managed workloads."
+  type = object({
+    api       = string
+    web       = string
+    worker    = string
+    migration = string
+  })
+  default = null
+
+  validation {
+    condition = var.app_images == null ? true : alltrue([
+      for image in values(var.app_images) : can(regex("^[a-zA-Z0-9.-]+(/[a-z0-9._-]+)+@sha256:[a-f0-9]{64}$", image))
+    ])
+    error_message = "Application images must be immutable references ending in a lowercase SHA-256 digest."
+  }
+
+}
+
+variable "worker" {
+  description = "Optional worker configuration. Set all processing flags false to keep it idle."
+  type = object({
+    database_secret_name    = string
+    database_secret_version = string
+    maintenance_enabled     = optional(bool, false)
+    monitoring_enabled      = optional(bool, false)
+    provider_logs = optional(object({
+      database_secret_name    = string
+      database_secret_version = string
+      auth0_secret_name       = string
+      auth0_secret_version    = string
+      issuer                  = string
+      client_id               = string
+      initial_log_id          = string
+    }))
+  })
+  default = null
+
+  validation {
+    condition = var.worker == null ? true : (
+      var.app_images != null &&
+      can(regex("^[a-zA-Z0-9-]+$", var.worker.database_secret_name)) &&
+      can(regex("^[a-fA-F0-9]{32}$", var.worker.database_secret_version)) &&
+      (var.iam == null ? true : (
+        lower(var.worker.database_secret_name) != lower(var.iam.database_secret_name) &&
+        lower(var.worker.database_secret_name) != lower(var.iam.auth0_secret_name)
+      )) &&
+      (var.development_registry == null ? true : lower(var.worker.database_secret_name) != lower(var.development_registry.password_secret_name)) &&
+      (var.worker.provider_logs == null ? true : (
+        can(regex("^[a-zA-Z0-9-]+$", var.worker.provider_logs.database_secret_name)) &&
+        can(regex("^[a-fA-F0-9]{32}$", var.worker.provider_logs.database_secret_version)) &&
+        can(regex("^[a-zA-Z0-9-]+$", var.worker.provider_logs.auth0_secret_name)) &&
+        can(regex("^[a-fA-F0-9]{32}$", var.worker.provider_logs.auth0_secret_version)) &&
+        can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/$", var.worker.provider_logs.issuer)) &&
+        length(trimspace(var.worker.provider_logs.client_id)) > 0 &&
+        length(trimspace(var.worker.provider_logs.initial_log_id)) > 0 &&
+        !contains([
+          lower(var.worker.database_secret_name),
+          var.iam == null ? "" : lower(var.iam.database_secret_name),
+          var.iam == null ? "" : lower(var.iam.auth0_secret_name),
+          var.development_registry == null ? "" : lower(var.development_registry.password_secret_name)
+        ], lower(var.worker.provider_logs.database_secret_name)) &&
+        !contains([
+          lower(var.worker.database_secret_name),
+          lower(var.worker.provider_logs.database_secret_name),
+          var.iam == null ? "" : lower(var.iam.database_secret_name),
+          var.iam == null ? "" : lower(var.iam.auth0_secret_name),
+          var.development_registry == null ? "" : lower(var.development_registry.password_secret_name)
+        ], lower(var.worker.provider_logs.auth0_secret_name))
+      ))
+    )
+    error_message = "The worker requires images and its own distinct, versioned database connection secret."
+  }
+}
+
+variable "invitation_delivery" {
+  description = "Optional invitation worker configuration. Null leaves invitations and delivery disabled."
+  type = object({
+    encryption_secret_name  = string
+    sendgrid_secret_name    = string
+    sendgrid_secret_version = string
+    sender_email            = string
+    acceptance_uri          = string
+  })
+  default = null
+
+  validation {
+    condition = var.invitation_delivery == null ? true : (
+      var.iam != null &&
+      var.worker != null &&
+      var.app_images != null &&
+      can(regex("^[a-zA-Z0-9-]+$", var.invitation_delivery.encryption_secret_name)) &&
+      can(regex("^[a-zA-Z0-9-]+$", var.invitation_delivery.sendgrid_secret_name)) &&
+      can(regex("^[a-fA-F0-9]{32}$", var.invitation_delivery.sendgrid_secret_version)) &&
+      can(regex("^[^@\\s]+@[^@\\s]+$", var.invitation_delivery.sender_email)) &&
+      can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?(/[^?#]*)?$", var.invitation_delivery.acceptance_uri)) &&
+      length(toset([
+        for name in [
+          var.worker == null ? "" : var.worker.database_secret_name,
+          var.worker == null ? "" : (var.worker.provider_logs == null ? "" : var.worker.provider_logs.database_secret_name),
+          var.worker == null ? "" : (var.worker.provider_logs == null ? "" : var.worker.provider_logs.auth0_secret_name),
+          var.invitation_delivery.encryption_secret_name,
+          var.invitation_delivery.sendgrid_secret_name,
+          var.iam == null ? "" : var.iam.database_secret_name,
+          var.iam == null ? "" : var.iam.auth0_secret_name,
+          var.development_registry == null ? "" : var.development_registry.password_secret_name
+        ] : lower(name) if name != ""
+      ])) == 5 + (var.development_registry == null ? 0 : 1) + (var.worker == null ? 0 : (var.worker.provider_logs == null ? 0 : 2))
+    )
+    error_message = "Invitation delivery requires IAM, images, distinct secret names and versions, a sender, and an HTTPS acceptance URL."
+  }
+}
+
+variable "development_registry" {
+  description = "External development registry and a versioned Key Vault secret containing its password. Secret values are never inputs."
+  type = object({
+    server                  = string
+    username                = string
+    password_secret_name    = string
+    password_secret_version = string
+  })
+  default = null
+
+  validation {
+    condition = var.development_registry == null ? true : (
+      can(regex("^[a-zA-Z0-9.-]+$", var.development_registry.server)) &&
+      length(trimspace(var.development_registry.username)) > 0 &&
+      can(regex("^[a-zA-Z0-9-]+$", var.development_registry.password_secret_name)) &&
+      can(regex("^[a-fA-F0-9]{32}$", var.development_registry.password_secret_version))
+    )
+    error_message = "The development registry requires a hostname, username, secret name, and explicit 32-character secret version."
+  }
+
+}
+
+variable "iam" {
+  description = "Optional API identity configuration. Null keeps IAM disabled until the ingress proxy trust boundary is verified."
+  type = object({
+    issuer                  = string
+    audience                = string
+    auth0_client_id         = string
+    mfa_claim_namespace     = string
+    allowed_client_ids      = list(string)
+    cors_origins            = optional(list(string), [])
+    trusted_proxy_network   = string
+    mfa_required            = bool
+    database_secret_name    = string
+    database_secret_version = string
+    auth0_secret_name       = string
+    auth0_secret_version    = string
+  })
+  default = null
+
+  validation {
+    condition = var.iam == null ? true : (
+      can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/$", var.iam.issuer)) &&
+      length(var.iam.issuer) <= 512 &&
+      length(trimspace(var.iam.audience)) > 0 &&
+      length(trimspace(var.iam.auth0_client_id)) > 0 &&
+      can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?(/[^?#]*)?/$", var.iam.mfa_claim_namespace)) &&
+      length(var.iam.mfa_claim_namespace) <= 400 &&
+      length(var.iam.allowed_client_ids) > 0 && length(var.iam.allowed_client_ids) <= 32 &&
+      alltrue([for id in var.iam.allowed_client_ids : length(trimspace(id)) > 0 && length(id) <= 256]) &&
+      length(var.iam.cors_origins) <= 32 &&
+      length(distinct(var.iam.cors_origins)) == length(var.iam.cors_origins) &&
+      alltrue([for origin in var.iam.cors_origins : can(regex("^https://[a-z0-9.-]+(:[0-9]{1,5})?$", origin))]) &&
+      can(cidrhost(var.iam.trusted_proxy_network, 0)) &&
+      !endswith(var.iam.trusted_proxy_network, "/0") &&
+      can(regex("^[a-zA-Z0-9-]+$", var.iam.database_secret_name)) &&
+      can(regex("^[a-fA-F0-9]{32}$", var.iam.database_secret_version)) &&
+      can(regex("^[a-zA-Z0-9-]+$", var.iam.auth0_secret_name)) &&
+      can(regex("^[a-fA-F0-9]{32}$", var.iam.auth0_secret_version)) &&
+      lower(var.iam.database_secret_name) != lower(var.iam.auth0_secret_name) &&
+      (var.development_registry == null ? true : (
+        lower(var.iam.database_secret_name) != lower(var.development_registry.password_secret_name) &&
+        lower(var.iam.auth0_secret_name) != lower(var.development_registry.password_secret_name)
+      )) &&
+      (var.environment != "production" || var.iam.mfa_required)
+    )
+    error_message = "IAM requires valid provider settings, a specific trusted proxy CIDR, distinct versioned secret references, and MFA in production."
+  }
+}
+
+variable "migration" {
+  description = "Optional dedicated migration job secret reference. Migrations run only when explicitly started."
+  type = object({
+    connection_secret_name    = string
+    connection_secret_version = string
+  })
+  default = null
+
+  validation {
+    condition = var.migration == null ? true : (
+      var.app_images != null &&
+      (var.environment != "development" || var.development_registry != null) &&
+      can(regex("^[a-zA-Z0-9-]+$", var.migration.connection_secret_name)) &&
+      can(regex("^[a-fA-F0-9]{32}$", var.migration.connection_secret_version)) &&
+      !contains([
+        for name in [
+          var.iam == null ? "" : var.iam.database_secret_name,
+          var.iam == null ? "" : var.iam.auth0_secret_name,
+          var.worker == null ? "" : var.worker.database_secret_name,
+          var.worker == null ? "" : (var.worker.provider_logs == null ? "" : var.worker.provider_logs.database_secret_name),
+          var.worker == null ? "" : (var.worker.provider_logs == null ? "" : var.worker.provider_logs.auth0_secret_name),
+          var.invitation_delivery == null ? "" : var.invitation_delivery.encryption_secret_name,
+          var.invitation_delivery == null ? "" : var.invitation_delivery.sendgrid_secret_name,
+          var.development_registry == null ? "" : var.development_registry.password_secret_name
+        ] : lower(name)
+      ], lower(var.migration.connection_secret_name))
+    )
+    error_message = "Migration requires an image and a distinct, versioned database connection secret."
+  }
+
+}
+
+variable "security_alert" {
+  description = "Optional existing Azure Monitor action group and failure threshold for the API security alert."
+  type = object({
+    action_group_id = string
+    threshold       = optional(number, 20)
+  })
+  default = null
+
+  validation {
+    condition = var.security_alert == null ? true : (
+      var.app_images != null &&
+      can(regex("^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Insights/actionGroups/[^/]+$", var.security_alert.action_group_id)) &&
+      var.security_alert.threshold >= 1 &&
+      floor(var.security_alert.threshold) == var.security_alert.threshold
+    )
+    error_message = "The alert requires application images, an existing action group resource ID, and a positive integer threshold."
+  }
+}
