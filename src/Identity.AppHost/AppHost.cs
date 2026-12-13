@@ -8,7 +8,7 @@ var server = builder.AddSqlServer("sql")
     .WithImageSHA256("aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff")
     .WithDataVolume();
 
-var database = server.AddDatabase("Identity", "identity");
+var database = server.AddDatabase("Identity", "Identity");
 
 var migration = builder.AddDockerfile("identity-migrate", @"..\..", @"infra\Dockerfile.migrate")
     .WithEnvironment("IDENTITY_MIGRATION_CONNECTION", database)

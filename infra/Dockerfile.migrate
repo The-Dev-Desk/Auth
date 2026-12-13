@@ -11,7 +11,7 @@ COPY src/Identity.Domain/ src/Identity.Domain/
 COPY src/Identity.Application/ src/Identity.Application/
 COPY src/Identity.Infrastructure/ src/Identity.Infrastructure/
 RUN dotnet build src/Identity.Infrastructure/Identity.Infrastructure.csproj -c Release --no-restore
-RUN IDENTITY_MIGRATION_CONNECTION='Server=localhost;Database=identity;Integrated Security=True;TrustServerCertificate=True' \
+RUN IDENTITY_MIGRATION_CONNECTION='Server=localhost;Database=Identity;Integrated Security=True;TrustServerCertificate=True' \
 	/tools/dotnet-ef migrations bundle --project src/Identity.Infrastructure/Identity.Infrastructure.csproj --context Identity.Infrastructure.Persistence.Database.IdentityDbContext --configuration Release --no-build --output /app/efbundle
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS migration

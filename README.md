@@ -52,7 +52,7 @@ Run commands from the repository root. Open `Identity.sln` in Visual Studio, or 
 
 The solution, projects, namespaces, and EF context were renamed from `Auth` to `Identity`. **Configuration is breaking:** replace `ConnectionStrings:Auth` and `ConnectionStrings:AuthProviderLogs` with `ConnectionStrings:Identity` and `ConnectionStrings:IdentityProviderLogs`; replace `AUTH_MIGRATION_CONNECTION` and `AUTH_MIGRATION_REQUIRE_VERIFY_FULL` with `IDENTITY_MIGRATION_CONNECTION` and `IDENTITY_MIGRATION_REQUIRE_VERIFY_FULL`. Compose also uses `IDENTITY_API_CONNECTION`, `IDENTITY_WORKER_CONNECTION`, and `IDENTITY_PROVIDER_LOG_CONNECTION` instead of their `AUTH_` counterparts. There is no automatic fallback to the old keys. Update user secrets, environment variables, secret references, automation, and logging filters. API routes, runtime SQL role names, and the API user-secrets ID remain unchanged.
 
-New deployments use database `identity` (script tests use `identitycheck`). This rename **does not rename, copy, or migrate an existing physical database or its data**. Plan a controlled database rename or migration with backup, permissions and connection-string updates; do not point mixed versions at separate empty databases. Azure foundation deployment declares a new `identity` database rather than moving an existing `auth` database. Compose now defaults to project `identity`, so its default database volume differs from the old project's volume; explicitly plan any data migration or volume selection. Preserve the existing migration history and catalog seed IDs.
+New deployments use database `Identity` (script tests use `identitycheck`). Changing this name or its capitalization **does not rename, copy, or migrate an existing physical database or its data**. Existing `identity` databases retain their name; depending on the SQL Server instance collation, `Identity` may refer to the same database or a different one. Verify the target and plan a controlled rename or migration with backup, permissions and connection-string updates; do not point mixed versions at separate empty databases. Azure foundation deployment declares an `Identity` database rather than moving an existing `auth` database. Compose now defaults to project `identity`, so its default database volume differs from the old project's volume; explicitly plan any data migration or volume selection. Preserve the existing migration history and catalog seed IDs.
 
 During a mixed-version rollout, provide the appropriate old and new configuration keys to their respective versions and target the **same physical database**. New code acquires legacy `Auth.Database.Core` and `Auth.ProviderLog.*` locks first, then `Identity.Database.Core` and `Identity.ProviderLog.*`; retain this bridge while old clients or stored procedures exist. Previously installed `dbo.usp_LockCore` retains its old definition because editing the initial migration does not update an applied database; a reviewed forward migration is required to change it. Never switch to Identity-only locking while any client or stored procedure relies on legacy locks.
 
@@ -73,7 +73,7 @@ The HTTPS development API listens at `https://localhost:7225`. The generated Ope
 Two optional development hosts are provided. Both use a SQL Server container, not Windows LocalDB:
 
 - **Aspire:** select `src\Identity.AppHost` as the startup project. It models SQL Server, migration, API, and worker resources. A full AppHost launch has not been verified.
-- **Compose:** [compose.yml](compose.yml) models the same baseline. `docker compose up --build` requires `MSSQL_SA_PASSWORD` and `IDENTITY_MIGRATION_CONNECTION` from an untracked secret source. The migration connection uses server `database`, database `identity`, and local migration credentials. API and database ports are bound to localhost; IAM and worker processing are off by default. The HTTP-only API container requires a separately configured TLS edge before using `/v1` routes.
+- **Compose:** [compose.yml](compose.yml) models the same baseline. `docker compose up --build` requires `MSSQL_SA_PASSWORD` and `IDENTITY_MIGRATION_CONNECTION` from an untracked secret source. The migration connection uses server `database`, database `Identity`, and local migration credentials. API and database ports are bound to localhost; IAM and worker processing are off by default. The HTTP-only API container requires a separately configured TLS edge before using `/v1` routes.
 
 ## SQL Database setup
 
@@ -88,10 +88,10 @@ SqlLocalDB.exe info MSSQLLocalDB
 SqlLocalDB.exe start MSSQLLocalDB
 ```
 
-A local Windows-authenticated connection string for a database named `identity` is:
+A local Windows-authenticated connection string for a database named `Identity` is:
 
 ```text
-Server=(localdb)\MSSQLLocalDB;Database=identity;Integrated Security=True;Encrypt=True;TrustServerCertificate=True
+Server=(localdb)\MSSQLLocalDB;Database=Identity;Integrated Security=True;Encrypt=True;TrustServerCertificate=True
 ```
 
 Substitute your database name if needed. LocalDB is Windows-only and is not reachable as `(localdb)\MSSQLLocalDB` from the Linux containers used by Compose or the Aspire migration resource. Those hosts use their own containerized SQL Server instead. Docker is still required for the integration tests.
@@ -102,7 +102,7 @@ The default host port in Compose is `14333`. Set both required variables before 
 
 ```powershell
 $env:MSSQL_SA_PASSWORD = Read-Host -MaskInput 'Choose a strong local SQL administrator password'
-$env:IDENTITY_MIGRATION_CONNECTION = Read-Host -MaskInput 'Compose migration connection string (server database,1433; database identity)'
+$env:IDENTITY_MIGRATION_CONNECTION = Read-Host -MaskInput 'Compose migration connection string (server database,1433; database Identity)'
 docker compose up -d database
 docker compose ps database
 ```
@@ -110,17 +110,17 @@ docker compose ps database
 The Compose migration connection has this shape; replace the placeholder only in your secret source:
 
 ```text
-Server=database,1433;Database=identity;User ID=sa;Password=<local-password>;Encrypt=True;TrustServerCertificate=True
+Server=database,1433;Database=Identity;User ID=sa;Password=<local-password>;Encrypt=True;TrustServerCertificate=True
 ```
 
 Use the local SQL administrator only for development database setup and migration, not as the API or worker runtime identity. If using another SQL Server instance, skip the container and substitute its server and port.
 
 ### 2. Apply migrations
 
-EF tooling reads **`IDENTITY_MIGRATION_CONNECTION`**, not the API's appsettings connection. For Windows LocalDB, the following uses Windows authentication and the `identity` database:
+EF tooling reads **`IDENTITY_MIGRATION_CONNECTION`**, not the API's appsettings connection. For Windows LocalDB, the following uses Windows authentication and the `Identity` database:
 
 ```powershell
-$env:IDENTITY_MIGRATION_CONNECTION = 'Server=(localdb)\MSSQLLocalDB;Database=identity;Integrated Security=True;Encrypt=True;TrustServerCertificate=True'
+$env:IDENTITY_MIGRATION_CONNECTION = 'Server=(localdb)\MSSQLLocalDB;Database=Identity;Integrated Security=True;Encrypt=True;TrustServerCertificate=True'
 $env:IDENTITY_MIGRATION_REQUIRE_VERIFY_FULL = 'false'
 dotnet ef database update --project .\src\Identity.Infrastructure\Identity.Infrastructure.csproj --context Identity.Infrastructure.Persistence.Database.IdentityDbContext --no-build
 Remove-Item Env:\IDENTITY_MIGRATION_CONNECTION
@@ -130,7 +130,7 @@ Remove-Item Env:\IDENTITY_MIGRATION_REQUIRE_VERIFY_FULL
 For a CLI migration against the Compose database from your machine, use server `127.0.0.1,14333` instead:
 
 ```powershell
-$env:IDENTITY_MIGRATION_CONNECTION = Read-Host -MaskInput 'Host migration connection string (server 127.0.0.1,14333; database identity)'
+$env:IDENTITY_MIGRATION_CONNECTION = Read-Host -MaskInput 'Host migration connection string (server 127.0.0.1,14333; database Identity)'
 $env:IDENTITY_MIGRATION_REQUIRE_VERIFY_FULL = 'false'
 dotnet ef database update --project .\src\Identity.Infrastructure\Identity.Infrastructure.csproj --context Identity.Infrastructure.Persistence.Database.IdentityDbContext --no-build
 Remove-Item Env:\IDENTITY_MIGRATION_CONNECTION
@@ -145,13 +145,13 @@ The migration creates `ApiRuntime`, `WorkerRuntime`, and `ProviderLogRuntime` ro
 
 For Windows LocalDB, the instance owner normally has administrative privileges. Using that same Windows account for migration, API, and worker is convenient for local development but does **not** validate the restricted runtime roles or separation of identities. Use separately provisioned identities on SQL Server or Azure SQL to verify those security boundaries; the integration tests also exercise restricted database identities.
 
-For local SQL authentication, create separate logins in `master` using your SQL administration tool, then users in `identity`. The following is a template, not a script with usable credentials:
+For local SQL authentication, create separate logins in `master` using your SQL administration tool, then users in `Identity`. The following is a template, not a script with usable credentials:
 
 ```sql
 USE [master];
 CREATE LOGIN [identity_api_local] WITH PASSWORD = '<unique-api-password>';
 CREATE LOGIN [identity_worker_local] WITH PASSWORD = '<unique-worker-password>';
-USE [identity];
+USE [Identity];
 CREATE USER [identity_api_local] FOR LOGIN [identity_api_local];
 CREATE USER [identity_worker_local] FOR LOGIN [identity_worker_local];
 ALTER ROLE ApiRuntime ADD MEMBER [identity_api_local];
@@ -172,7 +172,7 @@ Repeat with distinct worker and provider-log identities and their roles. Resolve
 A user-assigned managed-identity runtime connection has this shape:
 
 ```text
-Server=tcp:<server>.database.windows.net,1433;Database=identity;Authentication=Active Directory Managed Identity;User ID=<identity-client-id>;Encrypt=True;TrustServerCertificate=False
+Server=tcp:<server>.database.windows.net,1433;Database=Identity;Authentication=Active Directory Managed Identity;User ID=<identity-client-id>;Encrypt=True;TrustServerCertificate=False
 ```
 
 Verify private networking, DNS, effective database permissions, backups, and restore before release. See [Azure SQL managed identity authentication](https://learn.microsoft.com/en-us/sql/connect/ado-net/sql/azure-active-directory-authentication?view=sql-server-ver17).
@@ -244,7 +244,7 @@ dotnet user-secrets set 'ConnectionStrings:Identity' (Read-Host -MaskInput 'Full
 For the Compose SQL Server accessed from a Windows-hosted API, that connection has this shape:
 
 ```text
-Server=127.0.0.1,14333;Database=identity;User ID=identity_api_local;Password=<api-password>;Encrypt=True;TrustServerCertificate=True
+Server=127.0.0.1,14333;Database=Identity;User ID=identity_api_local;Password=<api-password>;Encrypt=True;TrustServerCertificate=True
 ```
 
 For either database option, set the Auth0 secret and start the API:
