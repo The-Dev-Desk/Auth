@@ -72,6 +72,7 @@ Before protecting real data, verify:
 - Ownership, last-membership, invitation, and audit invariants under concurrency and restricted SQL identities.
 - Live Auth0 verified-email/MFA behavior, SendGrid delivery, Key Vault rotation, and real-provider log pagination.
 - Azure SQL semantics, private networking, TLS, effective permissions, and isolated health probes.
+- Container Apps environment-level HTTP routes do not directly expose the internal API, and route-management permissions are restricted.
 - Backup restoration, required keys, audit retention, operator procedures, and end-to-end alerts.
 - Controlled migrations, deployable images, image scans, and actual CI results.
 

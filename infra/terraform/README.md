@@ -24,6 +24,11 @@ the Container Apps ingress.
   public HTTPS SPA and internal API share a VNet-integrated Container Apps
   environment. There is no separate web application firewall.
 
+Internal app ingress alone does not prevent an environment-level HTTP route
+from exposing the API. Restrict permission to manage those routes, and verify
+that none target the API before release and after routing changes. See
+[Azure Container Apps routing](https://learn.microsoft.com/en-us/azure/container-apps/rule-based-routing#routing-and-authorization-model).
+
 Azure resources can incur charges even when the development database is
 paused. Container Apps, networking, registry, logs, storage, backup, alerts,
 and data transfer can be billable; provider quotas and pricing vary. Estimate
