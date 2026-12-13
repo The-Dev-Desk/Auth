@@ -1,4 +1,3 @@
-import { Auth0Provider } from '@auth0/auth0-react'
 import { CssBaseline } from '@mui/material'
 import { createTheme, ThemeProvider } from '@mui/material/styles'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -6,6 +5,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { App } from './app/App'
+import { Auth0ProviderWithRouter } from './app/Auth0ProviderWithRouter'
 import { brand } from './brand'
 import { captureInvitation } from './features/invitations/invitationToken'
 
@@ -43,23 +43,16 @@ if (!domain || !clientId || !audience) {
 
   createRoot(root).render(
     <StrictMode>
-      <Auth0Provider
-        domain={domain}
-        clientId={clientId}
-        authorizationParams={{ redirect_uri: window.location.origin, audience }}
-        onRedirectCallback={(state) => {
-          window.history.replaceState({}, '', state?.returnTo || '/')
-        }}
-      >
-        <QueryClientProvider client={queryClient}>
-          <BrowserRouter>
+      <BrowserRouter>
+        <Auth0ProviderWithRouter domain={domain} clientId={clientId} audience={audience}>
+          <QueryClientProvider client={queryClient}>
             <ThemeProvider theme={theme}>
               <CssBaseline />
               <App />
             </ThemeProvider>
-          </BrowserRouter>
-        </QueryClientProvider>
-      </Auth0Provider>
+          </QueryClientProvider>
+        </Auth0ProviderWithRouter>
+      </BrowserRouter>
     </StrictMode>,
   )
 }
