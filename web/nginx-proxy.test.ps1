@@ -72,8 +72,12 @@ server {
             if ($parts.Length -ne 3 -or $parts[2] -ne 'https') {
                 throw "The $mode proxy returned unexpected forwarded headers."
             }
-            if ($mode -eq 'standard' -and (!$parts[0] -or $parts[0] -eq '192.0.2.123')) {
-                throw 'The standard proxy did not overwrite the supplied forwarded address.'
+            if ($mode -eq 'standard') {
+                [System.Net.IPAddress] $forwardedAddress = $null
+                if (![System.Net.IPAddress]::TryParse($parts[0], [ref] $forwardedAddress) -or
+                    $forwardedAddress.Equals([System.Net.IPAddress]::Parse('192.0.2.123'))) {
+                    throw 'The standard proxy did not replace the supplied forwarded address with one IP address.'
+                }
             }
             if ($mode -eq 'container-apps' -and $parts[0] -ne '') {
                 throw 'The Container Apps proxy did not omit the forwarded address.'
