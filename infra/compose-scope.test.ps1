@@ -45,5 +45,5 @@ foreach ($pair in $connections) {
 }
 $appsettings = Get-Content -Raw (Join-Path $root 'src\Identity.Api\appsettings.Development.json') | ConvertFrom-Json
 Assert-Names @($appsettings.ConnectionStrings.PSObject.Properties.Name) @('Identity') 'development connection strings'
-if ($appsettings.ConnectionStrings.Identity -notmatch '(?i)(?:^|;)Database=identity(?:;|$)') { throw 'Development database must be identity.' }
+if ($appsettings.ConnectionStrings.Identity -cnotmatch '(?:^|;)Database=Identity(?:;|$)') { throw 'Development database must be Identity.' }
 Write-Output 'Compose services and environment settings match the first-release baseline.'

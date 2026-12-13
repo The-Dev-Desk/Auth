@@ -18,7 +18,7 @@ Require ($vault.properties.publicNetworkAccess -eq 'Disabled' -and $vault.proper
 	$vault.properties.enableSoftDelete -eq $true -and $vault.properties.enableRbacAuthorization -eq $true) 'Key Vault security settings are incomplete.'
 $database = Resource 'Microsoft.Sql/servers'
 $databaseInstance = Resource 'Microsoft.Sql/servers/databases'
-Require ($databaseInstance.name -match ", 'identity'\)\]$") 'The application database must be named identity.'
+Require ($databaseInstance.name -cmatch ", 'Identity'\)\]$") 'The application database must be named Identity.'
 Require ($database.properties.publicNetworkAccess -eq 'Disabled' -and $database.properties.minimalTlsVersion -eq '1.2' -and
 	$database.properties.administrators.azureADOnlyAuthentication -eq $true -and $database.properties.administrators.sid -and
 	$database.properties.administrators.tenantId -and $databaseInstance.properties.requestedBackupStorageRedundancy -eq 'Geo') 'The database must require Entra authentication, verified TLS, private networking, and geo-redundant backups.'
