@@ -101,7 +101,7 @@ public sealed class InvitationCreationWorkflowTests
     private sealed class Transaction : IInvitationCreationTransaction
     {
         /// <summary>Gets or sets the actor returned by lookup.</summary>
-        public TenantActor? Actor { get; set; } = new(ActorId, DefaultRolePermissions.Catalog[RoleCodes.Owner].ToArray());
+        public TenantActor? Actor { get; set; } = new(ActorId, [.. DefaultRolePermissions.Catalog[RoleCodes.Owner]]);
         /// <summary>Gets or sets an existing invitation result.</summary>
         public InvitationCreationResult? Existing { get; set; }
         /// <summary>Gets or sets whether an invitation is pending.</summary>
@@ -120,7 +120,7 @@ public sealed class InvitationCreationWorkflowTests
         public Task<TenantActor?> FindActorAsync(CancellationToken cancellationToken) => Task.FromResult(Actor);
         /// <inheritdoc />
         public Task<IReadOnlyList<string>> ReadRolePermissionsAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<string>>(DefaultRolePermissions.Catalog[RoleCodes.User].ToArray());
+            Task.FromResult<IReadOnlyList<string>>([.. DefaultRolePermissions.Catalog[RoleCodes.User]]);
         /// <inheritdoc />
         public Task<InvitationCreationResult?> FindExistingAsync(CancellationToken cancellationToken) => Task.FromResult(Existing);
         /// <inheritdoc />

@@ -16,7 +16,6 @@ internal sealed class PermissionConfiguration : IEntityTypeConfiguration<Permiss
         permissions.Property(x => x.Id).ValueGeneratedNever();
         permissions.Property(x => x.Code).HasMaxLength(128).UseCollation("Latin1_General_100_BIN2").IsRequired();
         permissions.HasIndex(x => x.Code).IsUnique();
-        permissions.HasData(DefaultRolePermissions.Catalog.Values.SelectMany(x => x).Distinct(StringComparer.Ordinal)
-            .Select(code => new Permission { Id = CatalogSeedId.Create("permission", code), Code = code }).ToArray());
+        permissions.HasData([.. DefaultRolePermissions.Catalog.Values.SelectMany(x => x).Distinct(StringComparer.Ordinal).Select(code => new Permission { Id = CatalogSeedId.Create("permission", code), Code = code })]);
     }
 }

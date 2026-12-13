@@ -6,13 +6,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Auth.Infrastructure.Persistence.Organizations;
 
 /// <summary>Reads active organization details from the authentication database.</summary>
-internal sealed class OrganizationReader : IOrganizationReader
+/// <remarks>Initializes the organization reader.</remarks>
+/// <param name="db">The authentication database context.</param>
+internal sealed class OrganizationReader(AuthDbContext db) : IOrganizationReader
 {
-    private readonly AuthDbContext db;
-
-    /// <summary>Initializes the organization reader.</summary>
-    /// <param name="db">The authentication database context.</param>
-    public OrganizationReader(AuthDbContext db) => this.db = db;
+    private readonly AuthDbContext db = db;
 
     /// <inheritdoc />
     public Task<OrganizationDetails?> FindAsync(Guid organizationId, CancellationToken cancellationToken) =>

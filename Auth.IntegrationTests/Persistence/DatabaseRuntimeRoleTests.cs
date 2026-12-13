@@ -34,6 +34,8 @@ namespace Auth.IntegrationTests.Persistence;
 [Collection(DatabaseCollection.Name)]
 public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
 {
+    private static readonly int[] SqlPermissionErrorNumbers = [229, 230, 262, 1088];
+
     /// <summary>Processes invitation creation, acceptance, delivery, retry, completion, and expiry under restricted roles.</summary>
     [Fact]
     public async Task RestrictedApiAndWorkerRolesProcessRealInvitationWork()
@@ -113,7 +115,7 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
                 "EXEC dbo.usp_GetProviderCheckpointHealth", "EXEC dbo.usp_ReplayFailedInvitationDelivery", "EXEC dbo.usp_ReplayProviderLogs",
                 "EXEC dbo.usp_ReconcileProviderReceipts", "CREATE TABLE dbo.runtime_forbidden (Id int)"
             })
-                Assert.Contains((await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlRawAsync(sql))).Number, new[] { 229, 230, 262, 1088 });
+                Assert.Contains((await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlRawAsync(sql))).Number, SqlPermissionErrorNumbers);
         }
         finally
         {
@@ -172,7 +174,7 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
                 "EXEC dbo.usp_ReplayFailedInvitationDelivery", "EXEC dbo.usp_ReplayProviderLogs", "EXEC dbo.usp_ReconcileProviderReceipts",
                 "CREATE TABLE dbo.runtime_forbidden (Id int)"
             })
-                Assert.Contains((await Assert.ThrowsAsync<SqlException>(() => worker.Database.ExecuteSqlRawAsync(sql))).Number, new[] { 229, 230, 262, 1088 });
+                Assert.Contains((await Assert.ThrowsAsync<SqlException>(() => worker.Database.ExecuteSqlRawAsync(sql))).Number, SqlPermissionErrorNumbers);
         }
         finally { await worker.Database.ExecuteSqlRawAsync("REVERT"); await worker.Database.CloseConnectionAsync(); }
 
@@ -191,7 +193,7 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
                 "SELECT * FROM dbo.Users", "SELECT * FROM dbo.AuditRecords", "EXEC dbo.usp_GetProviderCheckpointHealth",
                 "EXEC dbo.usp_ReplayFailedInvitationDelivery", "EXEC dbo.usp_ReplayProviderLogs", "EXEC dbo.usp_ReconcileProviderReceipts"
             })
-                Assert.Contains((await Assert.ThrowsAsync<SqlException>(() => provider.Database.ExecuteSqlRawAsync(sql))).Number, new[] { 229, 230, 262, 1088 });
+                Assert.Contains((await Assert.ThrowsAsync<SqlException>(() => provider.Database.ExecuteSqlRawAsync(sql))).Number, SqlPermissionErrorNumbers);
         }
         finally { await provider.Database.ExecuteSqlRawAsync("REVERT"); await provider.Database.CloseConnectionAsync(); }
     }

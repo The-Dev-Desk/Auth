@@ -8,13 +8,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Auth.Infrastructure.Persistence.Auditing;
 
 /// <summary>Reads tenant-scoped audit records from the database.</summary>
-internal sealed class AuditReader : IAuditReader
+/// <remarks>Initializes the tenant audit reader.</remarks>
+/// <param name="db">The authentication database context.</param>
+internal sealed class AuditReader(AuthDbContext db) : IAuditReader
 {
-    private readonly AuthDbContext db;
-
-    /// <summary>Initializes the tenant audit reader.</summary>
-    /// <param name="db">The authentication database context.</param>
-    public AuditReader(AuthDbContext db) => this.db = db;
+    private readonly AuthDbContext db = db;
 
     /// <inheritdoc />
     public async Task<TenantPage<AuditRecordDetails>> AuditAsync(Guid organizationId, Guid? after, int pageSize, CancellationToken cancellationToken)

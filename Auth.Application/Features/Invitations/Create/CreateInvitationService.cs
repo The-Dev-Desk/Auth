@@ -21,7 +21,17 @@ public sealed class CreateInvitationService(IInvitationCreationStore store, Time
         var (issuer, subject, organizationId, email, role, expiresAt, idempotencyKey, correlationId) = input;
         ArgumentException.ThrowIfNullOrWhiteSpace(issuer);
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
+        ValidateInvitation(organizationId, email, role, expiresAt, idempotencyKey);
+        RequestIdentifierValidation.ValidateCorrelationId(correlationId);
 
+        var normalizedInput = input with { ExpiresAt = expiresAt.ToUniversalTime() };
+        var normalizedEmail = email.ToUpperInvariant();
+        var preflight = store.BeginAsync(normalizedInput, normalizedEmail, cancellationToken);
+        return CreateValidatedAsync(normalizedInput, normalizedEmail, preflight, cancellationToken);
+    }
+
+    private void ValidateInvitation(Guid organizationId, string email, string role, DateTimeOffset expiresAt, string idempotencyKey)
+    {
         if (organizationId == Guid.Empty)
         {
             throw new ArgumentException("The organization ID must not be empty.", nameof(organizationId));
@@ -49,13 +59,6 @@ public sealed class CreateInvitationService(IInvitationCreationStore store, Time
         {
             throw new ArgumentException("The idempotency key is invalid.", nameof(idempotencyKey));
         }
-
-        RequestIdentifierValidation.ValidateCorrelationId(correlationId);
-
-        var normalizedInput = input with { ExpiresAt = expiresAt.ToUniversalTime() };
-        var normalizedEmail = email.ToUpperInvariant();
-        var preflight = store.BeginAsync(normalizedInput, normalizedEmail, cancellationToken);
-        return CreateValidatedAsync(normalizedInput, normalizedEmail, preflight, cancellationToken);
     }
 
     private async Task<InvitationCreationResult> CreateValidatedAsync(CreateInvitationInput input, string normalizedEmail,

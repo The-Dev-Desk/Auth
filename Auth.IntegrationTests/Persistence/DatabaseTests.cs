@@ -1,5 +1,4 @@
 using Auth.Domain;
-using Auth.Infrastructure.Persistence;
 using Auth.Infrastructure.Persistence.Configurations;
 using Auth.Infrastructure.Persistence.Database;
 using Auth.Infrastructure.Persistence.Entities;
@@ -22,6 +21,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
         "Organizations", "OutboxSecrets", "Permissions", "ProviderEventReceipts", "ProviderIngestionCheckpoints",
         "RolePermissions", "Roles", "Users", "__EFMigrationsHistory"
     ];
+    private static readonly int[] collection = [2601, 2627];
 
     /// <summary>Verifies that the migrated baseline contains exactly the expected application tables.</summary>
     [Fact]
@@ -317,7 +317,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
         {
             context.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = organizationId, UserId = userId, RoleCode = RoleCodes.User, IsActive = true });
             var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
-            Assert.Contains(Assert.IsType<SqlException>(exception.InnerException).Number, new[] { 2601, 2627 });
+            Assert.Contains(Assert.IsType<SqlException>(exception.InnerException).Number, collection);
         }
 
         var otherUserId = Guid.NewGuid();

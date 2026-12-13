@@ -9,12 +9,58 @@ namespace Auth.UnitTests.Features.Organizations;
 /// <summary>Verifies ownership transfer authorization, state, and transaction handling.</summary>
 public sealed class OwnershipTransferServiceTests
 {
+    private static readonly string[] TransferCalls = ["begin", "actor", "state", "target", "complete", "dispose"];
+    private static readonly string[] TransferWithoutMutationCalls = ["begin", "actor", "state", "target", "dispose"];
+
     /// <summary>Checks null input is rejected before opening a transaction.</summary>
     [Fact]
     public async Task NullInputIsRejectedBeforeOpeningTransaction()
     {
         var fake = new OwnershipTransferFake();
         await Assert.ThrowsAsync<ArgumentNullException>(async () => await new OwnershipTransferService(fake).TransferAsync(null!));
+        Assert.Empty(fake.Calls);
+    }
+
+    /// <summary>Checks invalid transfer fields preserve their parameter names and do not open a transaction.</summary>
+    /// <param name="field">The invalid input field.</param>
+    /// <param name="message">The expected validation message.</param>
+    [Theory]
+    [InlineData("organizationId", "The organization ID must not be empty.")]
+    [InlineData("targetUserId", "The target user ID must not be empty.")]
+    [InlineData("reason", "The reason must contain 1 to 1000 non-control characters.")]
+    public void InvalidTransferFieldsAreRejectedBeforeOpeningTransaction(string field, string message)
+    {
+        var fake = new OwnershipTransferFake();
+        var input = new TransferOwnershipInput("issuer", "subject", fake.OrganizationId, fake.TargetId, 0, "reason", "test");
+        input = field switch
+        {
+            "organizationId" => input with { OrganizationId = Guid.Empty },
+            "targetUserId" => input with { TargetUserId = Guid.Empty },
+            "reason" => input with { Reason = " " },
+            _ => throw new InvalidOperationException("Unknown test field.")
+        };
+
+        var error = Assert.Throws<ArgumentException>(() => { _ = new OwnershipTransferService(fake).TransferAsync(input); });
+        Assert.Equal(field, error.ParamName);
+        Assert.StartsWith(message, error.Message);
+        Assert.Empty(fake.Calls);
+    }
+
+    /// <summary>Checks transfer validation preserves the order of field checks.</summary>
+    [Fact]
+    public void TransferValidationPreservesFieldPrecedence()
+    {
+        var fake = new OwnershipTransferFake();
+        var service = new OwnershipTransferService(fake);
+        var input = new TransferOwnershipInput("issuer", "subject", Guid.Empty, Guid.Empty, -1, " ", "test");
+
+        Assert.Equal("organizationId", Assert.Throws<ArgumentException>(() => { _ = service.TransferAsync(input); }).ParamName);
+        input = input with { OrganizationId = fake.OrganizationId };
+        Assert.Equal("targetUserId", Assert.Throws<ArgumentException>(() => { _ = service.TransferAsync(input); }).ParamName);
+        input = input with { TargetUserId = fake.TargetId };
+        Assert.Equal("expectedVersion", Assert.Throws<ArgumentOutOfRangeException>(() => { _ = service.TransferAsync(input); }).ParamName);
+        input = input with { ExpectedVersion = 0 };
+        Assert.Equal("reason", Assert.Throws<ArgumentException>(() => { _ = service.TransferAsync(input); }).ParamName);
         Assert.Empty(fake.Calls);
     }
 
@@ -29,7 +75,7 @@ public sealed class OwnershipTransferServiceTests
 
         Assert.Equal(new OwnershipTransferResult(OwnershipTransferStatus.Transferred, 8), result);
         Assert.Equal(("issuer", "subject", fake.OrganizationId), fake.ActorRequest);
-        Assert.Equal(new[] { "begin", "actor", "state", "target", "complete", "dispose" }, fake.Calls);
+        Assert.Equal(TransferCalls, fake.Calls);
         Assert.Equal((fake.OrganizationId, fake.ActorId, fake.TargetId, 3L, "approved", "correlation", cancellation.Token), fake.Completion);
         Assert.Equal(fake.ActorId, fake.State.Organization.OwnerUserId);
         Assert.Equal(RoleCodes.Owner, fake.State.Owner.RoleCode);
@@ -90,7 +136,7 @@ public sealed class OwnershipTransferServiceTests
         await Assert.ThrowsAsync<OverflowException>(() => new OwnershipTransferService(fake).TransferAsync(new("issuer", "subject", fake.OrganizationId,
             fake.TargetId, fake.State.OrganizationVersion, "reason", "test")));
 
-        Assert.Equal(new[] { "begin", "actor", "state", "target", "dispose" }, fake.Calls);
+        Assert.Equal(TransferWithoutMutationCalls, fake.Calls);
         Assert.Null(fake.Completion);
     }
 
@@ -104,6 +150,6 @@ public sealed class OwnershipTransferServiceTests
             fake.OrganizationId, fake.TargetId, 3, "reason", "test")));
 
         Assert.Equal("audit failed", error.Message);
-        Assert.Equal(new[] { "begin", "actor", "state", "target", "complete", "dispose" }, fake.Calls);
+        Assert.Equal(TransferCalls, fake.Calls);
     }
 }

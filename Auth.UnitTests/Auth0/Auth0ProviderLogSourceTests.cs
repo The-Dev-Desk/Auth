@@ -11,7 +11,7 @@ public sealed class Auth0ProviderLogSourceTests
 {
     private const string Issuer = "https://identity.example.invalid/";
     private const string Next = Issuer + "api/v2/logs?from=next&take=100";
-    private static readonly IProviderLogUrlValidator UrlValidator = new Auth0ProviderLogUrlValidator();
+    private static readonly Auth0ProviderLogUrlValidator UrlValidator = new();
 
     /// <summary>Checks unsafe request URLs are rejected before HTTP, even with a cached token.</summary>
     /// <param name="url">The unsafe checkpoint URL.</param>

@@ -13,6 +13,9 @@ namespace Auth.IntegrationTests.Operations;
 [Collection(DatabaseCollection.Name)]
 public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
 {
+    private static readonly int[] DuplicateKeyErrorNumbers = [2601, 2627];
+    private static readonly int[] PermissionErrorNumbers = [229, 1088];
+
     /// <summary>Creates, changes, transfers, and removes memberships through atomic runtime operations.</summary>
     [Fact]
     public async Task RuntimeOperationsCreateChangeTransferAndRemoveAtomically()
@@ -104,7 +107,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
         await ExecuteTextAsync(connection, "BEGIN TRANSACTION");
         await CreateOwnerAsync(connection, abandonedOwner, Guid.NewGuid(), Guid.NewGuid());
         var error = await Assert.ThrowsAsync<SqlException>(() => CreateMemberAsync(connection, attemptedUser, organization, membership));
-        Assert.Contains(error.Number, new[] { 2601, 2627 });
+        Assert.Contains(error.Number, DuplicateKeyErrorNumbers);
         await using var context = fixture.CreateContext();
         Assert.False(await context.Set<User>().AnyAsync(x => x.Id == attemptedUser || x.Id == abandonedOwner));
         Assert.True(await context.Set<User>().AnyAsync(x => x.Id == owner));
@@ -157,7 +160,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
         })
         {
             var error = await Assert.ThrowsAsync<SqlException>(() => ExecuteTextAsync(connection, sql));
-            Assert.Contains(error.Number, new[] { 229, 1088 });
+            Assert.Contains(error.Number, PermissionErrorNumbers);
         }
     }
 
@@ -176,7 +179,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
         })
         {
             var error = await Assert.ThrowsAsync<SqlException>(() => ExecuteTextAsync(connection, sql));
-            Assert.Contains(error.Number, new[] { 229, 1088 });
+            Assert.Contains(error.Number, PermissionErrorNumbers);
         }
     }
 
@@ -223,7 +226,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
         }
 
         var results = await Task.WhenAll(RemoveAsync(firstOrganization, firstMembership), RemoveAsync(secondOrganization, secondMembership));
-        Assert.Equal(new[] { 0, 51004 }, results.Order());
+        Assert.Equal([0, 51004], results.Order());
         await using var context = fixture.CreateContext();
         Assert.Equal(1, await context.Set<Membership>().CountAsync(x => x.UserId == user));
     }

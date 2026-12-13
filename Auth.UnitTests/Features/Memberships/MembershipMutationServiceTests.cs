@@ -11,6 +11,10 @@ namespace Auth.UnitTests.Features.Memberships;
 /// <summary>Verifies membership removal and role change service workflows.</summary>
 public sealed class MembershipMutationServiceTests
 {
+    private static readonly string[] RemovalCalls = ["begin", "actor", "membership", "removal-context", "remove", "dispose"];
+    private static readonly string[] RoleChangeCalls = ["begin", "actor", "membership", "role-permissions", "change-role", "dispose"];
+    private static readonly string[] RoleChangeWithoutMutationCalls = ["begin", "actor", "membership", "role-permissions", "dispose"];
+
     /// <summary>Checks null inputs are rejected before opening a transaction.</summary>
     [Fact]
     public async Task NullInputsAreRejectedBeforeOpeningTransaction()
@@ -102,7 +106,7 @@ public sealed class MembershipMutationServiceTests
 
         Assert.Equal(MembershipRemovalStatus.Removed, result);
         Assert.Equal(("issuer", "subject", fake.OrganizationId), fake.ActorRequest);
-        Assert.Equal(new[] { "begin", "actor", "membership", "removal-context", "remove", "dispose" }, fake.Calls);
+        Assert.Equal(RemovalCalls, fake.Calls);
         Assert.Equal((fake.State!.Membership, fake.ActorId, 3L, "test", cancellation.Token), fake.Removal);
     }
 
@@ -156,7 +160,7 @@ public sealed class MembershipMutationServiceTests
 
         Assert.Equal(new MembershipRoleChangeResult(MembershipRoleChangeStatus.Updated, 4), result);
         Assert.Equal(("issuer", "subject", fake.OrganizationId), fake.ActorRequest);
-        Assert.Equal(new[] { "begin", "actor", "membership", "role-permissions", "change-role", "dispose" }, fake.Calls);
+        Assert.Equal(RoleChangeCalls, fake.Calls);
         Assert.Equal((fake.State!.Membership, fake.ActorId, RoleCodes.Admin, 3L, "test", cancellation.Token), fake.RoleChange);
     }
 
@@ -170,7 +174,7 @@ public sealed class MembershipMutationServiceTests
         await Assert.ThrowsAsync<OverflowException>(() => new ChangeMembershipRoleService(fake).ChangeAsync(new("issuer", "subject", fake.OrganizationId,
             fake.MemberId, RoleCodes.Admin, long.MaxValue, "test")));
 
-        Assert.Equal(new[] { "begin", "actor", "membership", "role-permissions", "dispose" }, fake.Calls);
+        Assert.Equal(RoleChangeWithoutMutationCalls, fake.Calls);
         Assert.Null(fake.RoleChange);
     }
 
@@ -184,6 +188,6 @@ public sealed class MembershipMutationServiceTests
             fake.OrganizationId, fake.MemberId, 3, "test")));
 
         Assert.Equal("audit failed", error.Message);
-        Assert.Equal(new[] { "begin", "actor", "membership", "removal-context", "remove", "dispose" }, fake.Calls);
+        Assert.Equal(RemovalCalls, fake.Calls);
     }
 }

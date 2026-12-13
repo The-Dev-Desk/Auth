@@ -25,11 +25,11 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
         var owner = await Create(ownerProfile);
         var other = await Create(otherProfile);
         var memberId = await AddMembership(owner.OrganizationId, other.UserId, RoleCodes.ReadOnly);
-        var lastOnly = await CreateUserWithMembership(owner.OrganizationId);
+        var (_, membershipId) = await CreateUserWithMembership(owner.OrganizationId);
 
         Assert.Equal(MembershipRemovalStatus.Forbidden, await Remove(otherProfile, owner.OrganizationId, memberId, 0));
         Assert.Equal(MembershipRemovalStatus.OwnerRemovalProhibited, await Remove(ownerProfile, owner.OrganizationId, owner.MembershipId, 0));
-        Assert.Equal(MembershipRemovalStatus.LastMembershipProhibited, await Remove(ownerProfile, owner.OrganizationId, lastOnly.MembershipId, 0));
+        Assert.Equal(MembershipRemovalStatus.LastMembershipProhibited, await Remove(ownerProfile, owner.OrganizationId, membershipId, 0));
         Assert.Equal(MembershipRemovalStatus.PreconditionFailed, await Remove(ownerProfile, owner.OrganizationId, memberId, 1));
         Assert.Equal(MembershipRemovalStatus.Inaccessible, await Remove(ownerProfile, other.OrganizationId, memberId, 0));
         Assert.Equal(MembershipRemovalStatus.Removed, await Remove(ownerProfile, owner.OrganizationId, memberId, 0));
@@ -115,17 +115,17 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
         var secondProfile = Profile();
         var first = await Create(firstProfile);
         var second = await Create(secondProfile);
-        var member = await CreateUserWithMembership(first.OrganizationId);
-        var secondMembership = await AddMembership(second.OrganizationId, member.UserId, RoleCodes.User);
+        var (userId, membershipId) = await CreateUserWithMembership(first.OrganizationId);
+        var secondMembership = await AddMembership(second.OrganizationId, userId, RoleCodes.User);
 
         var outcomes = await Task.WhenAll(
-            Remove(firstProfile, first.OrganizationId, member.MembershipId, 0),
+            Remove(firstProfile, first.OrganizationId, membershipId, 0),
             Remove(secondProfile, second.OrganizationId, secondMembership, 0));
 
         Assert.Single(outcomes, x => x == MembershipRemovalStatus.Removed);
         Assert.Single(outcomes, x => x == MembershipRemovalStatus.LastMembershipProhibited);
         await using var db = CreateContext();
-        Assert.Equal(1, await db.Memberships.CountAsync(x => x.UserId == member.UserId));
+        Assert.Equal(1, await db.Memberships.CountAsync(x => x.UserId == userId));
     }
 
     /// <summary>Verifies a failure after the removal procedure rolls back membership and audit changes.</summary>

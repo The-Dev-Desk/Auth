@@ -26,9 +26,9 @@ public sealed class Auth0IssuerValidationTests
         var evidence = Assert.Throws<ArgumentException>(() => new Auth0StepUpEvidence(issuer!, "https://claims.example.invalid/", ["client"], TimeProvider.System));
 
         Assert.Equal("issuer", settings.ParamName);
-        Assert.Equal(new ArgumentException("The Auth0 issuer must be an HTTPS origin ending in a slash.", "issuer").Message, settings.Message);
+        Assert.Equal(new ArgumentException("The Auth0 issuer must be an HTTPS origin ending in a slash.", nameof(issuer)).Message, settings.Message);
         Assert.Equal("issuer", evidence.ParamName);
-        Assert.Equal(new ArgumentException("The issuer must be an HTTPS origin ending in a slash.", "issuer").Message, evidence.Message);
+        Assert.Equal(new ArgumentException("The issuer must be an HTTPS origin ending in a slash.", nameof(issuer)).Message, evidence.Message);
     }
 
     /// <summary>Checks both consumers accept valid HTTPS issuer origins.</summary>

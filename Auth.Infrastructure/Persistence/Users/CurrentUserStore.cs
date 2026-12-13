@@ -7,13 +7,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Auth.Infrastructure.Persistence.Users;
 
 /// <summary>Resolves active provider-linked users and their active tenant memberships.</summary>
-internal sealed class CurrentUserStore : ICurrentUserStore
+/// <remarks>Initializes the current-user store.</remarks>
+/// <param name="db">The authentication database context.</param>
+internal sealed class CurrentUserStore(AuthDbContext db) : ICurrentUserStore
 {
-    private readonly AuthDbContext db;
-
-    /// <summary>Initializes the current-user store.</summary>
-    /// <param name="db">The authentication database context.</param>
-    public CurrentUserStore(AuthDbContext db) => this.db = db;
+    private readonly AuthDbContext db = db;
 
     /// <inheritdoc />
     public Task<CurrentUserDetails?> FindAsync(string issuer, string subject, CancellationToken cancellationToken) =>

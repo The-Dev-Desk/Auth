@@ -17,15 +17,18 @@ public sealed class ChangeMembershipRoleService(IMembershipMutationStore store)
 
         var (issuer, subject, organizationId, membershipId, roleCode, expectedVersion, correlationId) = input;
         MembershipMutationValidation.ValidateIdentityAndTarget(issuer, subject, organizationId, membershipId);
+        ValidateRole(roleCode);
+        MembershipMutationValidation.ValidateVersionAndCorrelation(expectedVersion, correlationId);
 
+        return ChangeValidatedAsync(input, cancellationToken);
+    }
+
+    private static void ValidateRole(string roleCode)
+    {
         if (string.IsNullOrWhiteSpace(roleCode) || !DefaultRolePermissions.Catalog.ContainsKey(roleCode))
         {
             throw new ArgumentException("The role is not part of the fixed role catalog.", nameof(roleCode));
         }
-
-        MembershipMutationValidation.ValidateVersionAndCorrelation(expectedVersion, correlationId);
-
-        return ChangeValidatedAsync(input, cancellationToken);
     }
 
     private async Task<MembershipRoleChangeResult> ChangeValidatedAsync(ChangeMembershipRoleInput input, CancellationToken cancellationToken)

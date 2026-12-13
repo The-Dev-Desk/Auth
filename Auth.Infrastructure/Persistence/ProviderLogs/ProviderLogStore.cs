@@ -75,7 +75,7 @@ internal sealed class ProviderLogStore(AuthDbContext db, TimeProvider timeProvid
 
         var receivedAt = timeProvider.GetUtcNow();
         var unique = page.Events.DistinctBy(entry => entry.Id, StringComparer.Ordinal).ToArray();
-        var receipts = await ReadReceiptsAsync(issuer, unique.Select(entry => entry.Id).ToArray(), cancellationToken);
+        var receipts = await ReadReceiptsAsync(issuer, [.. unique.Select(entry => entry.Id)], cancellationToken);
         var newEvents = unique.Where(entry => !receipts.Contains(BinaryKey(entry.Id))).ToArray();
         var subjects = newEvents.Where(entry => entry.Kind is ProviderLogEventKind.LoginSucceeded or ProviderLogEventKind.LoginFailed)
             .Select(entry => entry.Subject).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();

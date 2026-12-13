@@ -19,7 +19,14 @@ public sealed class OwnershipTransferService(IOwnershipTransferStore store)
         var (issuer, subject, organizationId, targetUserId, expectedVersion, reason, correlationId) = input;
         ArgumentException.ThrowIfNullOrWhiteSpace(issuer);
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
+        ValidateTransfer(organizationId, targetUserId, expectedVersion, reason);
+        RequestIdentifierValidation.ValidateCorrelationId(correlationId);
 
+        return TransferValidatedAsync(input with { Reason = reason.Trim() }, cancellationToken);
+    }
+
+    private static void ValidateTransfer(Guid organizationId, Guid targetUserId, long expectedVersion, string reason)
+    {
         if (organizationId == Guid.Empty)
         {
             throw new ArgumentException("The organization ID must not be empty.", nameof(organizationId));
@@ -36,10 +43,6 @@ public sealed class OwnershipTransferService(IOwnershipTransferStore store)
         {
             throw new ArgumentException("The reason must contain 1 to 1000 non-control characters.", nameof(reason));
         }
-
-        RequestIdentifierValidation.ValidateCorrelationId(correlationId);
-
-        return TransferValidatedAsync(input with { Reason = reason.Trim() }, cancellationToken);
     }
 
     private async Task<OwnershipTransferResult> TransferValidatedAsync(TransferOwnershipInput input, CancellationToken cancellationToken)

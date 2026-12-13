@@ -22,6 +22,7 @@ namespace Auth.IntegrationTests.Http;
 public sealed class V1ResponseMappingTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly string[] ExpectedRolePermissions = ["read", "write"];
 
     /// <summary>Keeps application and infrastructure assemblies independent of HTTP contract types.</summary>
     [Fact]
@@ -56,7 +57,7 @@ public sealed class V1ResponseMappingTests
             new MembershipDetails(membership, user, "User", true, 4).ToResponse());
         AssertJson(new { id = membership, actorType = "user", actorId = "actor", action = "changed", targetType = "user", targetId = "target", occurredAt = timestamp, reason = (string?)null, correlationId = "correlation" },
             new AuditRecordDetails(membership, "user", "actor", "changed", "user", "target", timestamp, null, "correlation").ToResponse());
-        AssertJson(new { id = membership, code = "Owner", permissions = new[] { "read", "write" } },
+        AssertJson(new { id = membership, code = "Owner", permissions = ExpectedRolePermissions },
             new RoleDetails(membership, "Owner", ["read", "write"]).ToResponse());
         AssertJson(new { id = membership, code = "read" }, new PermissionDetails(membership, "read").ToResponse());
     }

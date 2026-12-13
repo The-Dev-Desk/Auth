@@ -7,13 +7,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Auth.Infrastructure.Persistence.Authorization;
 
 /// <summary>Evaluates active tenant membership, persisted permissions, and strong-authentication requirements.</summary>
-internal sealed class UserTenantAuthorization : IUserTenantAuthorization
+/// <remarks>Initializes database-backed tenant authorization.</remarks>
+/// <param name="db">The authentication database context.</param>
+internal sealed class UserTenantAuthorization(AuthDbContext db) : IUserTenantAuthorization
 {
-    private readonly AuthDbContext db;
-
-    /// <summary>Initializes database-backed tenant authorization.</summary>
-    /// <param name="db">The authentication database context.</param>
-    public UserTenantAuthorization(AuthDbContext db) => this.db = db;
+    private readonly AuthDbContext db = db;
 
     /// <inheritdoc />
     public async Task<TenantAccessDecision> CheckAccessAsync(

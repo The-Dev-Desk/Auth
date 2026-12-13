@@ -356,7 +356,7 @@ public sealed class ProviderLogStoreTests(DatabaseFixture fixture) : IClassFixtu
         }
         Assert.Equal((3, 1), await Reconcile(["known", "other-only", "missing"], "compare provider page"));
         Assert.Equal((1, 0), await Reconcile([new string('a', 256)], "maximum length"));
-        foreach (var ids in new[] { Array.Empty<string>(), ["known", "known"], [""], [new string('a', 257)], Enumerable.Repeat("x", 101).ToArray() })
+        foreach (var ids in new[] { [], ["known", "known"], [""], [new string('a', 257)], Enumerable.Repeat("x", 101).ToArray() })
         {
             await Assert.ThrowsAsync<SqlException>(() => Reconcile(ids, "invalid"));
         }
@@ -397,7 +397,7 @@ public sealed class ProviderLogStoreTests(DatabaseFixture fixture) : IClassFixtu
 
     private sealed class RecordingValidator : IProviderLogUrlValidator
     {
-        private readonly IProviderLogUrlValidator inner = new Auth0ProviderLogUrlValidator();
+        private readonly Auth0ProviderLogUrlValidator inner = new();
         /// <summary>Gets the URLs passed to <see cref="Validate"/>.</summary>
         public List<string> ValidatedUrls { get; } = [];
         /// <summary>Gets the URL pairs passed to <see cref="SamePosition"/>.</summary>
