@@ -16,7 +16,8 @@ the Container Apps ingress.
 - **Development:** a serverless SQL database uses Azure's free offer and pauses
   when its free allowance is exhausted. Container Apps use an external
   registry and the SQL and vault endpoints use restricted public networking
-  and subnet service endpoints.
+  and subnet service endpoints. The API and web apps scale to zero, which can
+  cause cold-start delays.
 - **Production:** provisioned SQL with geo-redundant backups, a Premium Azure
   Container Registry, and private SQL, Key Vault, and registry endpoints. The
   public HTTPS SPA and internal API share a VNet-integrated Container Apps
@@ -86,6 +87,14 @@ changes, privilege changes, and cost changes. Do not run an import or apply
 against the existing environment without separate approval. `prevent_destroy`
 on the SQL server, database, and vault does not protect against every
 potentially disruptive change.
+
+The configuration enables vault purge protection, which cannot subsequently be
+disabled, and creates distinct identities for each workload. Existing apps may
+use different identities or direct Container Apps registry secrets; switching
+them to the modeled Key Vault references requires separately provisioned
+secrets and reviewed permissions. A targeted plan against some existing
+development resources does not establish that the remaining resources can be
+safely adopted.
 
 ## Checks
 

@@ -84,8 +84,8 @@ resource "azurerm_container_app" "api" {
   }
 
   template {
-    min_replicas = 1
-    max_replicas = 4
+    min_replicas = local.development ? 0 : 1
+    max_replicas = local.development ? 10 : 4
     container {
       name   = "api"
       image  = var.app_images.api
@@ -220,8 +220,8 @@ resource "azurerm_container_app" "web" {
     }
   }
   template {
-    min_replicas = 1
-    max_replicas = 4
+    min_replicas = local.development ? 0 : 1
+    max_replicas = local.development ? 10 : 4
     container {
       name   = "web"
       image  = var.app_images.web
