@@ -19,7 +19,8 @@ application starts.
 
 Prerequisites: Node.js and npm, the Identity API running at
 `https://localhost:7225`, and the API's SQL and Auth0 configuration described
-in the [repository README](../README.md). IAM routes are disabled until the
+in the [local development guide](../docs/local-development.md) and
+[Auth0 guide](../docs/auth0.md). IAM routes are disabled until the
 API is configured. Trust the .NET development HTTPS certificate locally
 (`dotnet dev-certs https --trust`).
 
@@ -34,7 +35,7 @@ API is configured. Trust the .NET development HTTPS certificate locally
 3. Configure the API's issuer and audience to match the tenant and API
    Identifier. Add the SPA client ID to the API's allowed MFA clients. For
    test-only local MVP development, MFA enforcement is disabled; verified email
-   remains required. See the repository README for the security risk and the
+   remains required. See the [Auth0 guide](../docs/auth0.md#3-configure-the-mfa-policy) for the security risk and the
    MFA release gate. The SPA does not itself enforce or manufacture MFA evidence.
 4. From `web`, run `npm ci`, then `npm run dev`. Open
    `http://localhost:5173`.
@@ -50,7 +51,7 @@ production server.
 ## Invitations
 
 Invitation creation requires `Iam:InvitationsEnabled` and the configured
-worker, SendGrid and Key Vault described in the repository README. The current
+worker, SendGrid and Key Vault described in the [invitations guide](../docs/invitations.md). The current
 worker needs managed identity for Key Vault, so real delivery is not available
 on an ordinary local desktop. Point `Worker:AcceptanceUri` to the deployed
 HTTPS SPA's `/invitations/accept` route. The SPA removes the secret from the

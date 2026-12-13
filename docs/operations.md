@@ -1,0 +1,78 @@
+# Operations and deployment
+
+## Operations and deployment
+
+The [Terraform configuration](../infra/terraform/README.md) defines the proposed
+Azure resources but has not been verified live. Do not apply it or import existing
+resources until its deployment behavior and plan have been reviewed.
+
+### Azure infrastructure
+
+Provision existing subnets/private DNS, database users and role memberships, secret values, image access, backups, and alert destinations separately. Principal IDs are used for role assignments; Client IDs select user-assigned identities. Review obsolete grants, egress, regional availability, cost, and effective permissions. Serialize migration executions and restrict migration-job permissions. Mock-plan checks do not verify Azure identity, networking, permissions, or probe isolation.
+
+All three runtime images update their OS packages during the build. Rebuild regularly with fresh base images and without cached package-update layers (for example, `docker build --pull --no-cache` with the appropriate Dockerfile), then scan and review the resulting image before deploying its digest. Previously built images are not patched automatically.
+
+### Deployment automation
+
+The public repository's CI builds and tests the API and SPA, validates
+Terraform, and scans backend images. It does not deploy infrastructure.
+Deployment automation must use reviewed code, immutable image digests,
+least-privilege short-lived credentials, protected state, and a reviewed saved
+plan. A private-network runner and image publication path must be configured
+and verified separately; never run untrusted public pull requests on a
+privileged self-hosted runner.
+
+### Cost planning
+
+- **Azure:** Container Apps compute and networking, SQL compute and storage,
+  private endpoints and DNS, Premium registry, Key Vault operations,
+  observability, backups, state/plan storage, a private runner, and data
+  transfer can be billable. Development scale-to-zero does not remove all
+  network or storage charges; production SQL and registry have paid baselines.
+- **Auth0:** review your tenant's plan, active-user allowances, MFA features,
+  and any applicable add-ons.
+- **SendGrid:** review sending limits, paid email plans, and domain-related
+  costs. Acceptance by SendGrid does not guarantee delivery.
+- **GitHub:** private-runner infrastructure and GitHub plan features may cost
+  extra; environment approval features vary by repository visibility and plan.
+
+Estimate for your actual region and usage, set budget alerts, and monitor
+spending. Alerts are not hard spending caps.
+
+### Monitoring, audit, and retries
+
+- Monitor queue age, failed deliveries, email-provider failures, individual failed checks, missing worker activity, database health, and Auth0 log availability. Monitoring checks are independent but run sequentially, so timeouts can delay subsequent checks. Tune thresholds to the workload and test actual alert delivery.
+- The API emits fixed `IDENTITY_SECURITY_FAILURE` markers for `/v1` authentication failures, forbidden responses, and intentional tenant-inaccessible 404s. Ordinary 404s and rate-limited 429s are not counted; these are API response signals, not Auth0 login events. Do not enable request scopes or attach identity/request data through other logging providers.
+- The alert example starts at 20 matching responses in five minutes with one-minute evaluation. It expects resource-specific `ContainerAppConsoleLogs`, the configured environment/app, and an existing action group. Verify fresh log ingestion before deployment; missing logs cannot trigger a count alert. Monitor alert and ingestion health separately.
+- Audit is append-only for runtime identities and must be retained. The trigger metadata check does not prove historical integrity, privileged-activity coverage, or recoverability. Establish retention and recovery objectives, independently audit privileged access, and perform a documented restore test including encryption keys.
+- Invitation hashes validate acceptance; encrypted delivery material is removed after successful send or expiry. Keep required historical encryption keys until recovery and retention needs are satisfied. Maintenance does not delete audit records. Idempotency records expire after 24 hours but remain reserved until cleanup removes them.
+- EF automatic SQL retries are **not enabled**. Any future retry must repeat the whole transaction with a fresh context and reacquired authorization/locks, not individual commands. An uncertain commit must be reconciled using the original idempotency key or a current-state read. Never automatically repeat external email or Key Vault operations as part of a SQL retry.
+- Auth0 profile and log adapters have separate bounded token caches; a 401 invalidates the relevant token for the next request without replaying the failed request. Provider requests refuse redirects. Sensitive provider requests and `/v1` server requests are excluded from existing OpenTelemetry tracing; other instrumentation must preserve redaction.
+
+### Controlled operator procedures
+
+There is no runtime platform-recovery HTTP surface. Use individually attributable, MFA-protected, approved, time-limited database access with an explicit reason and independent database auditing. Do not use shared operator accounts or runtime credentials. Operator privileges can permit direct changes outside application audit; restrict, monitor, and promptly revoke them.
+
+**Invitation replay:**
+
+1. Investigate and resolve the delivery failure; verify tenant, active organization, pending invitation, and unexpired encrypted material.
+2. Call `dbo.usp_ReplayFailedInvitationDelivery` with parameterized `@OrganizationId`, `@ResourceId`, `@Kind`, and `@Reason`. The resource is **`OutboxSecrets.MessageId`**, not the invitation ID. Kind must be `invitation`; reason must be non-sensitive, nonempty, and at most 1,000 characters.
+3. Check the returned bit and commit any enclosing transaction even when it is `false`, so the request audit is retained. An exception rolls back and does not establish success; record and investigate it independently.
+4. Verify committed audit and eventual outcome, record the result, and revoke access. Replay schedules work; it does not prove delivery.
+
+**Provider-log reconciliation/replay:** use `dbo.usp_ReconcileProviderReceipts` with issuer, a `dbo.ProviderEventIds` table-valued parameter of 1-100 distinct IDs, and reason. It returns audited counts; a match does not prove completeness. For replay, pause pollers, verify retention, and select a known receipt preceding the interval. Call `dbo.usp_ReplayProviderLogs` with issuer, receipt ID, expected checkpoint version, and reason. Verify the committed checkpoint, restart polling, and reconcile; receipts and last successful commit time are preserved. A known anchor may still be too late, and expired provider logs cannot be recovered. Runtime roles are not granted either procedure. Protect provider identifiers and SQL parameters from logging.
+
+These procedures require target-environment provisioning and rehearsal. Preserve any existing audit archive until a separately approved replacement demonstrates equivalent retention, integrity, access, and recovery.
+
+### Release checklist
+
+Before protecting real data, verify:
+
+- Tenant isolation and the role matrix, including MFA and delegated permissions.
+- Ownership, last-membership, invitation, and audit invariants under concurrency and restricted SQL identities.
+- Live Auth0 verified-email/MFA behavior, SendGrid delivery, Key Vault rotation, and real-provider log pagination.
+- Azure SQL semantics, private networking, TLS, effective permissions, and isolated health probes.
+- Backup restoration, required keys, audit retention, operator procedures, and end-to-end alerts.
+- Controlled migrations, deployable images, image scans, and actual CI results.
+
+See [ARCHITECTURE.md](../ARCHITECTURE.md) for the full scope, deferred capabilities, and release gates.
