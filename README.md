@@ -448,6 +448,15 @@ The Action test command requires Node.js; CI uses Node 22. Additional checks use
 
 The worker checks create and clean up their own disposable containers and validate failure isolation, recovery, and restricted database identities. [CI](.github/workflows/ci.yml) also builds Release artifacts, validates Bicep templates, and builds/scans container images. Successful local checks are not evidence that GitHub CI, Azure SQL, real providers, or production image scans have passed.
 
+To test the migration image against a disposable SQL Server, build it and run:
+
+```powershell
+docker build --file .\infra\Dockerfile.migrate --tag auth-ci:migrate .
+& .\infra\migration-image.test.ps1 -Image auth-ci:migrate
+```
+
+The image contains an EF Core migration bundle rather than the SDK; it uses the same migration environment variables and validates them at startup. The test verifies migration application, repeat execution, and connection validation.
+
 ## Operations and deployment
 
 ### Azure infrastructure
@@ -464,6 +473,8 @@ The reviewed starting points under [infra/azure](infra/azure) are **examples, no
 | `security-failure-alert.bicep` | Example response-failure alert against an existing workspace and action group |
 
 Provision existing subnets/private DNS, database users and role memberships, secret values, image access, the TLS edge, backups, and alert destinations separately. Principal IDs are used for role assignments; Client IDs select user-assigned identities. Review obsolete grants, egress, regional availability, cost, and effective permissions. Serialize migration executions and restrict migration-job permissions. Compile/template-shape checks do not verify Azure identity, networking, permissions, or probe isolation.
+
+All three runtime images update their OS packages during the build. Rebuild regularly with fresh base images and without cached package-update layers (for example, `docker build --pull --no-cache` with the appropriate Dockerfile), then scan and review the resulting image before deploying its digest. Previously built images are not patched automatically.
 
 ### Monitoring, audit, and retries
 

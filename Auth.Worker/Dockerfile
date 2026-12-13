@@ -16,6 +16,7 @@ COPY Auth.Worker/ Auth.Worker/
 RUN dotnet publish "Auth.Worker/Auth.Worker.csproj" -c Release --no-restore -o /app/publish /p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 USER $APP_UID
 WORKDIR /app
 COPY --from=build /app/publish .
