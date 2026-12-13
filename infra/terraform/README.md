@@ -29,6 +29,7 @@ paused. Container Apps, networking, registry, logs, storage, backup, alerts,
 and data transfer can be billable; provider quotas and pricing vary. Estimate
 costs for your region and configuration before provisioning. Set a budget and
 alerts, but do not treat them as a hard spending limit.
+Log Analytics retention is 30 days in development and 90 days in production.
 
 ## Configuration and prerequisites
 
