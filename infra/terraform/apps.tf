@@ -231,6 +231,10 @@ resource "azurerm_container_app" "web" {
         name  = "API_UPSTREAM"
         value = azurerm_container_app.api[0].ingress[0].fqdn
       }
+      env {
+        name  = "API_FORWARDED_FOR_HEADER"
+        value = "\"\""
+      }
     }
   }
   lifecycle {

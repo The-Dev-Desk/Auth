@@ -66,6 +66,15 @@ internal API's hostname (without a scheme or port); the server proxies `/v1/`
 over HTTPS with certificate validation. Place it behind an HTTPS-terminating
 ingress and configure Auth0 for the resulting SPA origin. The container does
 not expose an API or provide HTTPS by itself. Use test data only.
+By default the proxy overwrites `X-Forwarded-For` with its immediate client's
+address. When the API is behind Azure Container Apps HTTP ingress, set
+`API_FORWARDED_FOR_HEADER` to the two-character value `""` (as Terraform
+does). Nginx then omits the header, allowing Container Apps to add its own
+single forwarded address. Otherwise Container Apps appends another address,
+which is incompatible with the API's symmetric forwarded-header requirement.
+The API consequently sees the web app's address, not the browser's, for
+source-based rate limiting. This does not establish a trusted proxy boundary:
+verify the immediate proxy and restrict environment routing before enabling IAM.
 Each deployment must supply its own Auth0 values. GitHub Actions can provide
 these public values as environment variables at build time; they are embedded
 in the browser bundle and are not secrets. Keep server credentials in a secret
