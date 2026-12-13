@@ -44,7 +44,7 @@ API keys, webhooks, impersonation, and platform administration/recovery HTTP end
 - Windows SQL Server LocalDB or another SQL Server instance for local development; Docker with Linux containers is required for integration tests and the container-based hosts.
 - An Auth0 tenant and a separate browser/native application to obtain end-user tokens.
 - For invitations: a SendGrid account, an HTTPS acceptance frontend, and a managed-identity-enabled host with access to Azure Key Vault.
-- For Azure template validation: Azure CLI and the Bicep compiler version pinned in [CI](.github/workflows/ci.yml).
+- For infrastructure checks: the Terraform CLI version pinned in [CI](.github/workflows/ci.yml).
 
 ## Local setup
 
@@ -259,7 +259,7 @@ dotnet user-secrets set 'Iam:Auth0ClientSecret' (Read-Host -MaskInput 'Auth0 Man
 dotnet run --project .\src\Identity.Api\Identity.Api.csproj --launch-profile https
 ```
 
-Outside Development, require verified SQL TLS and a separate management listener. For example, configure `Health__ManagementPort=8081` and `ASPNETCORE_URLS=http://+:8080;http://+:8081` **behind a controlled TLS-terminating edge**. Restrict port 8081 to platform probes, configure only the actual trusted proxy networks, and do not expose it to clients. A management port alone is not authentication. `/health` readiness and `/alive` liveness are available only there; application routes are unavailable there. The [Azure workload example](infra/azure/api-workload.bicep) has not been verified live.
+Outside Development, require verified SQL TLS and a separate management listener. For example, configure `Health__ManagementPort=8081` and `ASPNETCORE_URLS=http://+:8080;http://+:8081` **behind a controlled TLS-terminating edge**. Restrict port 8081 to platform probes, configure only the actual trusted proxy networks, and do not expose it to clients. A management port alone is not authentication. `/health` readiness and `/alive` liveness are available only there; application routes are unavailable there. The [Terraform configuration](infra/terraform/README.md) has not been verified live.
 
 ## SendGrid and invitation delivery
 
@@ -277,7 +277,7 @@ References: [sender verification](https://www.twilio.com/docs/sendgrid/ui/sendin
 ### 2. Provision the invitation encryption key
 
 1. Create a dedicated Azure Key Vault **secret** containing base64-encoded cryptographically random data of **exactly 32 bytes**. It is an encryption key, not the SendGrid API key or an invitation token.
-2. Give separate API and worker managed identities access only to this secret. Use [keyvault-runtime-access.bicep](infra/azure/keyvault-runtime-access.bicep) as a reviewed starting point; provision the value separately.
+2. Give separate API and worker managed identities access only to this secret. The [Terraform configuration](infra/terraform/README.md) models secret-scoped grants; provision the value separately.
 3. Configure the same vault and secret name in the API and worker. For user-assigned identities, set each host's `KeyVaultManagedIdentityClientId` to its own identity Client ID.
 4. Keep old secret versions enabled and recoverable until every delivery secret encrypted with them has been removed. Include key recovery in backup/restore planning.
 
@@ -498,7 +498,7 @@ The Action test command requires Node.js; CI uses Node 22. Additional checks use
 & .\infra\single-worker.test.ps1
 ```
 
-The worker checks create and clean up their own disposable containers and validate failure isolation, recovery, and restricted database identities. [CI](.github/workflows/ci.yml) also builds Release artifacts, validates Bicep templates, and builds/scans container images. Successful local checks are not evidence that GitHub CI, Azure SQL, real providers, or production image scans have passed.
+The worker checks create and clean up their own disposable containers and validate failure isolation, recovery, and restricted database identities. [CI](.github/workflows/ci.yml) also builds Release artifacts, validates Terraform, and builds/scans container images. Successful local checks are not evidence that GitHub CI, Azure SQL, real providers, or production image scans have passed.
 
 To test the migration image against a disposable SQL Server, build it and run:
 
@@ -511,20 +511,13 @@ The image contains an EF Core migration bundle rather than the SDK; it uses the 
 
 ## Operations and deployment
 
+The [Terraform configuration](infra/terraform/README.md) replaces the old Azure
+templates but has not been verified live. Do not apply it or import existing
+resources until its deployment behavior and plan have been reviewed.
+
 ### Azure infrastructure
 
-The reviewed starting points under [infra/azure](infra/azure) are **examples, not a complete or verified deployment**:
-
-| Template | Scope |
-|---|---|
-| `foundation.bicep` | Private Entra-only Azure SQL, vault, registry, internal Container Apps environment, telemetry, and separate runtime identities |
-| `keyvault-runtime-access.bicep` | Secret-scoped API and worker access to an existing vault secret |
-| `migration-job.bicep` | Manual migration job with its own identity and connection secret |
-| `api-workload.bicep` | API workload and separate management listener |
-| `delivery-workload.bicep` | One worker co-hosting enabled background services |
-| `security-failure-alert.bicep` | Example response-failure alert against an existing workspace and action group |
-
-Provision existing subnets/private DNS, database users and role memberships, secret values, image access, the TLS edge, backups, and alert destinations separately. Principal IDs are used for role assignments; Client IDs select user-assigned identities. Review obsolete grants, egress, regional availability, cost, and effective permissions. Serialize migration executions and restrict migration-job permissions. Compile/template-shape checks do not verify Azure identity, networking, permissions, or probe isolation.
+Provision existing subnets/private DNS, database users and role memberships, secret values, image access, backups, and alert destinations separately. Principal IDs are used for role assignments; Client IDs select user-assigned identities. Review obsolete grants, egress, regional availability, cost, and effective permissions. Serialize migration executions and restrict migration-job permissions. Mock-plan checks do not verify Azure identity, networking, permissions, or probe isolation.
 
 All three runtime images update their OS packages during the build. Rebuild regularly with fresh base images and without cached package-update layers (for example, `docker build --pull --no-cache` with the appropriate Dockerfile), then scan and review the resulting image before deploying its digest. Previously built images are not patched automatically.
 

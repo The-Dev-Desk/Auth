@@ -1,0 +1,19 @@
+environment         = "production"
+subscription_id     = "YOUR_SUBSCRIPTION_ID"
+resource_group_name = "YOUR_RESOURCE_GROUP"
+location            = "westus3"
+company_prefix      = "example"
+unique_suffix       = "1234"
+
+database_name              = "Identity"
+database_admin_name        = "YOUR_ENTRA_ADMIN_DISPLAY_NAME"
+database_admin_object_id   = "YOUR_ENTRA_ADMIN_OBJECT_ID"
+container_apps_subnet_id   = "YOUR_EXISTING_CONTAINER_APPS_SUBNET_RESOURCE_ID"
+private_endpoint_subnet_id = "YOUR_EXISTING_PRIVATE_ENDPOINT_SUBNET_RESOURCE_ID"
+private_dns_zone_ids = {
+  sql      = "YOUR_LINKED_SQL_PRIVATE_DNS_ZONE_RESOURCE_ID"
+  vault    = "YOUR_LINKED_VAULT_PRIVATE_DNS_ZONE_RESOURCE_ID"
+  registry = "YOUR_LINKED_REGISTRY_PRIVATE_DNS_ZONE_RESOURCE_ID"
+}
+
+# Production uses paid resources. Review the cost estimate and release gates.
