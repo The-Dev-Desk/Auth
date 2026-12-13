@@ -16,10 +16,10 @@ internal sealed class RoleConfiguration : IEntityTypeConfiguration<Role>
         roles.Property(x => x.Id).ValueGeneratedNever();
         roles.Property(x => x.Code).HasMaxLength(64).UseCollation("Latin1_General_100_BIN2").IsRequired();
         roles.HasAlternateKey(x => x.Code);
-        roles.HasData(DefaultRolePermissions.Catalog.Keys.Select(code => new Role
+        roles.HasData([.. DefaultRolePermissions.Catalog.Keys.Select(code => new Role
         {
             Id = CatalogSeedId.Create("role", code),
             Code = code
-        }).ToArray());
+        })]);
     }
 }

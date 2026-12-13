@@ -38,10 +38,10 @@ internal sealed class InvitationCreationStoreFake : IInvitationCreationStore, II
     public Task<PreparedInvitation> PrepareAsync(Guid organizationId, CancellationToken cancellationToken) => throw new InvalidOperationException("Unexpected key request.");
     /// <inheritdoc />
     public Task<TenantActor?> FindActorAsync(CancellationToken cancellationToken) =>
-        Task.FromResult<TenantActor?>(new TenantActor(Guid.NewGuid(), DefaultRolePermissions.Catalog[RoleCodes.Owner].ToArray()));
+        Task.FromResult<TenantActor?>(new TenantActor(Guid.NewGuid(), [.. DefaultRolePermissions.Catalog[RoleCodes.Owner]]));
     /// <inheritdoc />
     public Task<IReadOnlyList<string>> ReadRolePermissionsAsync(CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<string>>(DefaultRolePermissions.Catalog[RoleCodes.User].ToArray());
+        Task.FromResult<IReadOnlyList<string>>([.. DefaultRolePermissions.Catalog[RoleCodes.User]]);
     /// <inheritdoc />
     public Task<InvitationCreationResult?> FindExistingAsync(CancellationToken cancellationToken) =>
         Task.FromResult<InvitationCreationResult?>(new(InvitationCreationStatus.Replayed,

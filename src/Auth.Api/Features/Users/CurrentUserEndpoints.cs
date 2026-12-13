@@ -42,7 +42,7 @@ internal static class CurrentUserEndpoints
             return NotFound();
 
         return Results.Ok(new CurrentUserOrganizationsResponse(
-            result.Items.Select(organization => organization.ToResponse()).ToArray(), CursorPagination.Encode(result.NextId)));
+            [.. result.Items.Select(organization => organization.ToResponse())], CursorPagination.Encode(result.NextId)));
     }
 
     private static IResult NotFound() => Results.Problem(statusCode: 404, type: "urn:auth:errors:user-inaccessible", title: "User not found");

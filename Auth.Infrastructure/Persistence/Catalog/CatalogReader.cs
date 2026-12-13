@@ -7,17 +7,13 @@ using Microsoft.EntityFrameworkCore;
 namespace Auth.Infrastructure.Persistence.Catalog;
 
 /// <summary>Reads persisted roles and permissions restricted to the supported default catalog.</summary>
-internal sealed class CatalogReader : ICatalogReader
+/// <remarks>Initializes the persisted catalog reader.</remarks>
+/// <param name="db">The authentication database context.</param>
+internal sealed class CatalogReader(AuthDbContext db) : ICatalogReader
 {
-    private readonly AuthDbContext db;
-
-    /// <summary>Initializes the persisted catalog reader.</summary>
-    /// <param name="db">The authentication database context.</param>
-    public CatalogReader(AuthDbContext db) => this.db = db;
-
-    private static readonly string[] RoleCodes = DefaultRolePermissions.Catalog.Keys.ToArray();
-    private static readonly string[] PermissionCodes = DefaultRolePermissions.Catalog.Values.SelectMany(x => x)
-        .Distinct(StringComparer.Ordinal).ToArray();
+    private readonly AuthDbContext db = db;
+    private static readonly string[] RoleCodes = [.. DefaultRolePermissions.Catalog.Keys];
+    private static readonly string[] PermissionCodes = [.. DefaultRolePermissions.Catalog.Values.SelectMany(x => x).Distinct(StringComparer.Ordinal)];
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<RoleDetails>> GetRolesAsync(CancellationToken cancellationToken)
@@ -28,8 +24,8 @@ internal sealed class CatalogReader : ICatalogReader
                             join permission in db.Set<Permission>().AsNoTracking() on grant.PermissionId equals permission.Id
                             where RoleCodes.Contains(role.Code) && PermissionCodes.Contains(permission.Code)
                             select new { role.Id, permission.Code }).ToListAsync(cancellationToken);
-        return roles.Select(role => new RoleDetails(role.Id, role.Code,
-            grants.Where(grant => grant.Id == role.Id).Select(grant => grant.Code).Order(StringComparer.Ordinal).ToArray())).ToArray();
+        return [.. roles.Select(role => new RoleDetails(role.Id, role.Code,
+            [.. grants.Where(grant => grant.Id == role.Id).Select(grant => grant.Code).Order(StringComparer.Ordinal)]))];
     }
 
     /// <inheritdoc />

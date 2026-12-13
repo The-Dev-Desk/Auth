@@ -90,6 +90,6 @@ internal static class TenantHttp
             return ApiProblems.Create(400, "invalid-pagination", "Invalid pagination");
 
         var result = await read(Tenant(context), after, size);
-        return Results.Ok(new PageResponse<TResponse>(result.Items.Select(map).ToArray(), CursorPagination.Encode(result.NextId)));
+        return Results.Ok(new PageResponse<TResponse>([.. result.Items.Select(map)], CursorPagination.Encode(result.NextId)));
     }
 }

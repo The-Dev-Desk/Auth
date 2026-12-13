@@ -8,13 +8,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Auth.Infrastructure.Persistence.Users;
 
 /// <summary>Reads tenant-scoped user information from the database.</summary>
-internal sealed class TenantUserReader : ITenantUserReader
+/// <remarks>Initializes a reader for active tenant memberships and their user profiles.</remarks>
+/// <param name="db">The authentication database context.</param>
+internal sealed class TenantUserReader(AuthDbContext db) : ITenantUserReader
 {
-    private readonly AuthDbContext db;
-
-    /// <summary>Initializes a reader for active tenant memberships and their user profiles.</summary>
-    /// <param name="db">The authentication database context.</param>
-    public TenantUserReader(AuthDbContext db) => this.db = db;
+    private readonly AuthDbContext db = db;
 
     /// <inheritdoc />
     public async Task<TenantPage<TenantUserDetails>> UsersAsync(Guid organizationId, Guid? after, int pageSize, CancellationToken cancellationToken)

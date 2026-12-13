@@ -11,6 +11,8 @@ namespace Auth.IntegrationTests.Persistence;
 [Collection(DatabaseCollection.Name)]
 public sealed class DatabaseOrdinalIdentityTests(DatabaseFixture fixture)
 {
+    private static readonly int[] DuplicateKeyErrorNumbers = [2601, 2627];
+
     /// <summary>Preserves case, trailing spaces, and UTF-8 length distinctions for external identity subjects.</summary>
     [Fact]
     public async Task ExternalIdentityComparisonPreservesCaseSpacesAndUtf8Length()
@@ -41,7 +43,7 @@ public sealed class DatabaseOrdinalIdentityTests(DatabaseFixture fixture)
         {
             context.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = userId, Issuer = issuer, Subject = "Subject" });
             var error = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
-            Assert.Contains(Assert.IsType<SqlException>(error.InnerException).Number, new[] { 2601, 2627 });
+            Assert.Contains(Assert.IsType<SqlException>(error.InnerException).Number, DuplicateKeyErrorNumbers);
         }
     }
 

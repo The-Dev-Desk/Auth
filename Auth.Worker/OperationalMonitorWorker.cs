@@ -35,7 +35,7 @@ internal sealed class OperationalMonitorWorker(IServiceScopeFactory scopeFactory
                     if (queue.RequiresAttention(options.OldestDueWarning))
                         logger.LogWarning("Queue {Queue} has {Due} due, {DeadLettered} dead-lettered, oldest due {OldestDueSeconds} seconds.",
                             queue.Queue, queue.Due, queue.DeadLettered, queue.OldestDueSeconds);
-                    else
+                    else if (logger.IsEnabled(LogLevel.Information))
                         logger.LogInformation("Queue {Queue} has {Due} due, {DeadLettered} dead-lettered, oldest due {OldestDueSeconds} seconds.",
                             queue.Queue, queue.Due, queue.DeadLettered, queue.OldestDueSeconds);
                 }
@@ -46,7 +46,7 @@ internal sealed class OperationalMonitorWorker(IServiceScopeFactory scopeFactory
                 if (audit.RequiresAttention)
                     logger.LogError("Audit storage health check failed: append-only trigger active {TriggerActive}, function intact {FunctionIntact}, total bytes {TotalBytes}.",
                         audit.AppendOnlyTriggerActive, audit.AppendOnlyFunctionIntact, audit.TotalBytes);
-                else
+                else if (logger.IsEnabled(LogLevel.Information))
                     logger.LogInformation("Audit storage health: append-only trigger active {TriggerActive}, function intact {FunctionIntact}, total bytes {TotalBytes}.",
                         audit.AppendOnlyTriggerActive, audit.AppendOnlyFunctionIntact, audit.TotalBytes);
             });
@@ -58,7 +58,7 @@ internal sealed class OperationalMonitorWorker(IServiceScopeFactory scopeFactory
                     if (health.RequiresAttention(options.ProviderCheckpointAgeWarning))
                         logger.LogWarning("Provider checkpoints: {CheckpointCount} total, {FutureCount} in the future, oldest age {OldestAgeSeconds} seconds.",
                             health.Count, health.FutureCount, health.OldestAgeSeconds);
-                    else
+                    else if (logger.IsEnabled(LogLevel.Information))
                         logger.LogInformation("Provider checkpoints: {CheckpointCount} total, {FutureCount} in the future, oldest age {OldestAgeSeconds} seconds.",
                             health.Count, health.FutureCount, health.OldestAgeSeconds);
                 });

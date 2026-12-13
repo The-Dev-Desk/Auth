@@ -36,7 +36,8 @@ public sealed class RequestIdentifierValidationTests
         var dependencies = new ReachedDependency();
         var onboarding = await Assert.ThrowsAsync<ArgumentException>(() => new OnboardingService(dependencies, dependencies)
             .CreateOrganizationAsync(Issuer, Subject, name!, "key", "correlation"));
-        Assert.Equal(new ArgumentException("The organization name must contain 1 to 200 non-control characters.", "organizationName").Message, onboarding.Message);
+        Assert.Equal("organizationName", onboarding.ParamName);
+        Assert.Equal(new ArgumentException("The organization name must contain 1 to 200 non-control characters.", onboarding.ParamName).Message, onboarding.Message);
 
         var create = Assert.Throws<ArgumentException>(() =>
         {
@@ -46,7 +47,7 @@ public sealed class RequestIdentifierValidationTests
         {
             _ = new UpdateOrganizationService(dependencies).RenameAsync(Issuer, Subject, Id, name!, 0, "correlation");
         });
-        var expected = new ArgumentException("The organization name is invalid.", "name").Message;
+        var expected = new ArgumentException("The organization name is invalid.", nameof(name)).Message;
         Assert.Equal(expected, create.Message);
         Assert.Equal(expected, update.Message);
     }

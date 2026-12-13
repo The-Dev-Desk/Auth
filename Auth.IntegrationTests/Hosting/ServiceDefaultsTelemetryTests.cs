@@ -35,7 +35,7 @@ public sealed class ServiceDefaultsTelemetryTests
         app.MapDefaultEndpoints();
         app.MapGet("/normal", () => "ok");
         app.MapGet("/v10", () => "ok");
-        app.MapGet("/v1/{**path}", () => "ok");
+        app.MapGet("/v1/{**path}", (string? path) => "ok");
         await app.StartAsync();
 
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };

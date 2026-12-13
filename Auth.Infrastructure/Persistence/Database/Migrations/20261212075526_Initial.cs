@@ -2,8 +2,6 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-#pragma warning disable CA1814 // Prefer jagged arrays over multidimensional
-
 namespace Auth.Infrastructure.Persistence.Database.Migrations
 {
     /// <summary>Creates the initial authentication schema, catalog seeds, and database operations.</summary>
@@ -339,13 +337,13 @@ namespace Auth.Infrastructure.Persistence.Database.Migrations
                         name: "FK_OutboxSecrets_Invitations_OrganizationId_InvitationId",
                         columns: x => new { x.OrganizationId, x.InvitationId },
                         principalTable: "Invitations",
-                        principalColumns: new[] { "OrganizationId", "Id" },
+                        principalColumns: ["OrganizationId", "Id"],
                         onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.InsertData(
                 table: "Permissions",
-                columns: new[] { "Id", "Code" },
+                columns: ["Id", "Code"],
                 values: new object[,]
                 {
                     { new Guid("2e962f47-d5e8-4fa6-aa9c-a668e74d0539"), "user.read" },
@@ -362,7 +360,7 @@ namespace Auth.Infrastructure.Persistence.Database.Migrations
 
             migrationBuilder.InsertData(
                 table: "Roles",
-                columns: new[] { "Id", "Code" },
+                columns: ["Id", "Code"],
                 values: new object[,]
                 {
                     { new Guid("5e86aba0-d9e2-6848-a6c7-925290ee2dea"), "Manager" },
@@ -374,7 +372,7 @@ namespace Auth.Infrastructure.Persistence.Database.Migrations
 
             migrationBuilder.InsertData(
                 table: "RolePermissions",
-                columns: new[] { "PermissionId", "RoleId" },
+                columns: ["PermissionId", "RoleId"],
                 values: new object[,]
                 {
                     { new Guid("2e962f47-d5e8-4fa6-aa9c-a668e74d0539"), new Guid("5e86aba0-d9e2-6848-a6c7-925290ee2dea") },
@@ -414,17 +412,17 @@ namespace Auth.Infrastructure.Persistence.Database.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_AuditRecords_ActorType_ActorId_OccurredAt",
                 table: "AuditRecords",
-                columns: new[] { "ActorType", "ActorId", "OccurredAt" });
+                columns: ["ActorType", "ActorId", "OccurredAt"]);
 
             migrationBuilder.CreateIndex(
                 name: "IX_AuditRecords_OrganizationId_OccurredAt",
                 table: "AuditRecords",
-                columns: new[] { "OrganizationId", "OccurredAt" });
+                columns: ["OrganizationId", "OccurredAt"]);
 
             migrationBuilder.CreateIndex(
                 name: "IX_ExternalIdentities_Issuer_Subject",
                 table: "ExternalIdentities",
-                columns: new[] { "Issuer", "Subject" },
+                columns: ["Issuer", "Subject"],
                 unique: true);
 
             migrationBuilder.CreateIndex(
@@ -440,7 +438,7 @@ namespace Auth.Infrastructure.Persistence.Database.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_IdempotencyRecords_PrincipalHash_Operation_Key",
                 table: "IdempotencyRecords",
-                columns: new[] { "PrincipalHash", "Operation", "Key" },
+                columns: ["PrincipalHash", "Operation", "Key"],
                 unique: true);
 
             migrationBuilder.CreateIndex(
@@ -456,13 +454,13 @@ namespace Auth.Infrastructure.Persistence.Database.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_Invitations_ExpiresAt_OrganizationId",
                 table: "Invitations",
-                columns: new[] { "ExpiresAt", "OrganizationId" },
+                columns: ["ExpiresAt", "OrganizationId"],
                 filter: "[Status] = N'pending'");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Invitations_OrganizationId_NormalizedEmail",
                 table: "Invitations",
-                columns: new[] { "OrganizationId", "NormalizedEmail" },
+                columns: ["OrganizationId", "NormalizedEmail"],
                 unique: true,
                 filter: "[Status] = N'pending'");
 
@@ -474,12 +472,12 @@ namespace Auth.Infrastructure.Persistence.Database.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_Memberships_OrganizationId_RoleCode",
                 table: "Memberships",
-                columns: new[] { "OrganizationId", "RoleCode" });
+                columns: ["OrganizationId", "RoleCode"]);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Memberships_OrganizationId_UserId",
                 table: "Memberships",
-                columns: new[] { "OrganizationId", "UserId" },
+                columns: ["OrganizationId", "UserId"],
                 unique: true);
 
             migrationBuilder.CreateIndex(
@@ -490,7 +488,7 @@ namespace Auth.Infrastructure.Persistence.Database.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_Memberships_UserId_OrganizationId",
                 table: "Memberships",
-                columns: new[] { "UserId", "OrganizationId" });
+                columns: ["UserId", "OrganizationId"]);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Organizations_OwnerUserId",
@@ -500,7 +498,7 @@ namespace Auth.Infrastructure.Persistence.Database.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_OutboxSecrets_DeliveryStatus_DeliveryAvailableAt",
                 table: "OutboxSecrets",
-                columns: new[] { "DeliveryStatus", "DeliveryAvailableAt" });
+                columns: ["DeliveryStatus", "DeliveryAvailableAt"]);
 
             migrationBuilder.CreateIndex(
                 name: "IX_OutboxSecrets_ExpiresAt",
@@ -510,7 +508,7 @@ namespace Auth.Infrastructure.Persistence.Database.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_OutboxSecrets_OrganizationId_InvitationId",
                 table: "OutboxSecrets",
-                columns: new[] { "OrganizationId", "InvitationId" });
+                columns: ["OrganizationId", "InvitationId"]);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Permissions_Code",

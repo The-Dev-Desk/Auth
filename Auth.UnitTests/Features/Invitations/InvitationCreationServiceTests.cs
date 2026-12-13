@@ -43,6 +43,60 @@ public sealed class InvitationCreationServiceTests
         Assert.Equal(0, store.Calls);
     }
 
+    /// <summary>Checks invalid invitation fields preserve their exception parameter names and do not reach the store.</summary>
+    /// <param name="field">The invalid input field.</param>
+    [Theory]
+    [InlineData("organizationId")]
+    [InlineData("email")]
+    [InlineData("role")]
+    [InlineData("expiresAt")]
+    [InlineData("idempotencyKey")]
+    public void InvalidFieldsPreserveParameterNames(string field)
+    {
+        var store = new InvitationCreationStoreFake();
+        var service = new CreateInvitationService(store, TimeProvider.System);
+        var input = new CreateInvitationInput("issuer", "subject", Guid.NewGuid(), "person@example.invalid", RoleCodes.User,
+            DateTimeOffset.UtcNow.AddDays(1), "key", "test");
+        input = field switch
+        {
+            "organizationId" => input with { OrganizationId = Guid.Empty },
+            "email" => input with { Email = "invalid" },
+            "role" => input with { Role = RoleCodes.Owner },
+            "expiresAt" => input with { ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1) },
+            "idempotencyKey" => input with { IdempotencyKey = "bad key" },
+            _ => throw new InvalidOperationException("Unknown test field.")
+        };
+
+        var error = field == "expiresAt"
+            ? Assert.Throws<ArgumentOutOfRangeException>(() => { _ = service.CreateAsync(input); })
+            : Assert.Throws<ArgumentException>(() => { _ = service.CreateAsync(input); });
+        Assert.Equal(field, error.ParamName);
+        Assert.Equal(0, store.Calls);
+    }
+
+    /// <summary>Checks the order of invitation field validation before store access.</summary>
+    [Fact]
+    public void InvitationValidationPreservesFieldPrecedence()
+    {
+        var store = new InvitationCreationStoreFake();
+        var service = new CreateInvitationService(store, TimeProvider.System);
+        var input = new CreateInvitationInput("issuer", "subject", Guid.Empty, "invalid", RoleCodes.Owner,
+            DateTimeOffset.UtcNow.AddDays(-1), "bad key", "bad correlation");
+
+        Assert.Equal("organizationId", Assert.Throws<ArgumentException>(() => { _ = service.CreateAsync(input); }).ParamName);
+        input = input with { OrganizationId = Guid.NewGuid() };
+        Assert.Equal("email", Assert.Throws<ArgumentException>(() => { _ = service.CreateAsync(input); }).ParamName);
+        input = input with { Email = "person@example.invalid" };
+        Assert.Equal("role", Assert.Throws<ArgumentException>(() => { _ = service.CreateAsync(input); }).ParamName);
+        input = input with { Role = RoleCodes.User };
+        Assert.Equal("expiresAt", Assert.Throws<ArgumentOutOfRangeException>(() => { _ = service.CreateAsync(input); }).ParamName);
+        input = input with { ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) };
+        Assert.Equal("idempotencyKey", Assert.Throws<ArgumentException>(() => { _ = service.CreateAsync(input); }).ParamName);
+        input = input with { IdempotencyKey = "key" };
+        Assert.Equal("correlationId", Assert.Throws<ArgumentException>(() => { _ = service.CreateAsync(input); }).ParamName);
+        Assert.Equal(0, store.Calls);
+    }
+
     /// <summary>Checks synchronous and asynchronous store failures retain their behavior.</summary>
     [Fact]
     public async Task StoreFailuresPreserveSynchronousAndAsynchronousBehavior()
