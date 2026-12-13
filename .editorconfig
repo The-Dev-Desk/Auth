@@ -22,6 +22,10 @@ csharp_style_var_for_built_in_types = false:silent
 csharp_style_var_when_type_is_apparent = true:silent
 csharp_style_var_elsewhere = false:silent
 
+# Existing tests do not consistently propagate the runner's cancellation token.
+[Auth.{UnitTests,IntegrationTests}/**/*.cs]
+dotnet_diagnostic.xUnit1051.severity = none
+
 [*.{csproj,props,targets,slnx,json,yaml,yml}]
 indent_style = space
 indent_size = 2

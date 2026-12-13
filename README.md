@@ -1,6 +1,6 @@
 # Auth
 
-A multi-tenant identity and access management backend for SaaS applications, built with .NET 10 and EF Core. Auth0 handles hosted login, password reset, and MFA; Auth owns organizations, memberships, permissions, invitations, and audit records. SendGrid delivers invitation emails through a durable SQL-backed worker.
+A multi-tenant identity and access management backend for SaaS applications, built with .NET 11 and EF Core. Auth0 handles hosted login, password reset, and MFA; Auth owns organizations, memberships, permissions, invitations, and audit records. SendGrid delivers invitation emails through a durable SQL-backed worker.
 
 > **Status: pre-release.** Local builds and automated tests do not establish production readiness. Do not use this implementation to protect real applications or user data until the target-environment checks in [ARCHITECTURE.md](ARCHITECTURE.md) are complete. No frontend, live provider verification, or verified Azure deployment is included.
 
@@ -39,7 +39,7 @@ API keys, webhooks, impersonation, and platform administration/recovery HTTP end
 
 ## Prerequisites
 
-- A supported [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+- A supported [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0).
 - PowerShell 7 for the commands and validation scripts below.
 - Windows SQL Server LocalDB or another SQL Server instance for local development; Docker with Linux containers is required for integration tests and the container-based hosts.
 - An Auth0 tenant and a separate browser/native application to obtain end-user tokens.
@@ -460,6 +460,8 @@ Pages, receipts, checkpoint changes, and applicable audit are atomic. URLs are r
 ## Testing
 
 Build first, then run the suites individually. Integration tests require a running Docker daemon and apply the migration to disposable SQL Server containers; they do not target your configured application database.
+
+Both test projects use xUnit.net v3 with the `mtp-off` package variant and the Visual Studio test runner, preserving the existing `dotnet test`, Test Explorer, and CI TRX workflow.
 
 ```powershell
 dotnet build .\Auth.sln

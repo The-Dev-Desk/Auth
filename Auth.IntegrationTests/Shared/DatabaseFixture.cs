@@ -17,7 +17,7 @@ public sealed class DatabaseFixture : IAsyncLifetime
     internal string ConnectionString => container.GetConnectionString();
 
     /// <inheritdoc />
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await container.StartAsync();
         await using var context = CreateContext();
@@ -44,5 +44,5 @@ public sealed class DatabaseFixture : IAsyncLifetime
     }
 
     /// <inheritdoc />
-    public async Task DisposeAsync() => await container.DisposeAsync();
+    public async ValueTask DisposeAsync() => await container.DisposeAsync();
 }

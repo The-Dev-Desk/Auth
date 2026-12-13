@@ -10,7 +10,7 @@ $prefix = Join-Path ([System.IO.Path]::GetTempPath()) ("auth-monitor-" + [guid]:
 $stdout = $prefix + '.out'
 $stderr = $prefix + '.err'
 $root = Split-Path $PSScriptRoot -Parent
-$workerPath = Join-Path $root "Auth.Worker\bin\$Configuration\net10.0\Auth.Worker.dll"
+$workerPath = Join-Path $root "Auth.Worker\bin\$Configuration\net11.0\Auth.Worker.dll"
 
 try {
 	if (!(Test-Path $workerPath)) { throw 'Build the worker before running this test.' }
