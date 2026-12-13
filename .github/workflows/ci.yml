@@ -50,22 +50,15 @@ jobs:
       - name: Verify Compose scope
         shell: pwsh
         run: ./infra/compose-scope.test.ps1
-      - name: Check temporary solution membership parity
+      - name: Check solution rename consistency
         shell: pwsh
-        run: |
-          $classic = @(dotnet sln Auth.sln list)
-          if ($LASTEXITCODE -ne 0) { throw 'Could not list Auth.sln projects.' }
-          $openSolution = @(dotnet sln Auth.slnx list)
-          if ($LASTEXITCODE -ne 0) { throw 'Could not list Auth.slnx projects.' }
-          if (($classic -join "`n") -cne ($openSolution -join "`n")) {
-            throw 'Auth.sln and the temporary Auth.slnx compatibility solution differ.'
-          }
+        run: ./infra/solution-rename.test.ps1
       - name: Restore
-        run: dotnet restore Auth.sln
+        run: dotnet restore Identity.sln
       - name: Restore migration tooling
         run: dotnet tool restore
       - name: Build
-        run: dotnet build Auth.sln --configuration Release --no-restore
+        run: dotnet build Identity.sln --configuration Release --no-restore
       - name: Verify monitoring failure isolation
         shell: pwsh
         run: ./infra/operational-monitor-worker.test.ps1 -Configuration Release
@@ -76,9 +69,9 @@ jobs:
         shell: pwsh
         run: ./infra/single-worker.test.ps1 -Configuration Release
       - name: Unit tests
-        run: dotnet test Auth.UnitTests/Auth.UnitTests.csproj --configuration Release --no-build --logger "trx;LogFileName=unit.trx" --results-directory TestResults
+        run: dotnet test tests/Identity.UnitTests/Identity.UnitTests.csproj --configuration Release --no-build --logger "trx;LogFileName=unit.trx" --results-directory TestResults
       - name: SQL integration tests
-        run: dotnet test Auth.IntegrationTests/Auth.IntegrationTests.csproj --configuration Release --no-build --logger "trx;LogFileName=integration.trx" --results-directory TestResults
+        run: dotnet test tests/Identity.IntegrationTests/Identity.IntegrationTests.csproj --configuration Release --no-build --logger "trx;LogFileName=integration.trx" --results-directory TestResults
       - name: Verify test discovery
         shell: pwsh
         run: |
@@ -105,24 +98,24 @@ jobs:
       matrix:
         include:
           - name: api
-            dockerfile: src/Auth.Api/Dockerfile
+            dockerfile: src/Identity.Api/Dockerfile
           - name: worker
-            dockerfile: Auth.Worker/Dockerfile
+            dockerfile: src/Identity.Worker/Dockerfile
           - name: migrate
             dockerfile: infra/Dockerfile.migrate
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
       - name: Build image
-        run: docker build --file "${{ matrix.dockerfile }}" --tag "auth-ci:${{ matrix.name }}" .
+        run: docker build --file "${{ matrix.dockerfile }}" --tag "identity-ci:${{ matrix.name }}" .
       - name: Verify migration image
         if: matrix.name == 'migrate'
         shell: pwsh
-        run: ./infra/migration-image.test.ps1 -Image auth-ci:migrate
+        run: ./infra/migration-image.test.ps1 -Image identity-ci:migrate
       - name: Report all high and critical vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
-          image-ref: auth-ci:${{ matrix.name }}
+          image-ref: identity-ci:${{ matrix.name }}
           version: v0.76.1
           severity: HIGH,CRITICAL
           exit-code: '0'
@@ -130,7 +123,7 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
-          image-ref: auth-ci:${{ matrix.name }}
+          image-ref: identity-ci:${{ matrix.name }}
           version: v0.76.1
           severity: HIGH,CRITICAL
           ignore-unfixed: 'true'

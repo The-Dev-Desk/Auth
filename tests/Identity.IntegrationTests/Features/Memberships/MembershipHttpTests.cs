@@ -1,0 +1,126 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using Identity.Contracts.V1.Audit;
+using Identity.Contracts.V1.Memberships;
+using Identity.Contracts.V1.Pagination;
+using Identity.Contracts.V1.Users;
+using Identity.Domain;
+using Identity.Infrastructure.Persistence.Entities;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using CreateOrganizationResponse = Identity.Contracts.V1.Onboarding.CreateOrganizationResponse;
+
+namespace Identity.IntegrationTests.Features.Memberships;
+
+/// <summary>Verifies membership HTTP mutations and tenant authorization.</summary>
+/// <param name="fixture">The migrated disposable database fixture.</param>
+[Collection(DatabaseCollection.Name)]
+public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
+{
+    /// <summary>Verifies membership mutations enforce tenant scope, permissions, and optimistic concurrency.</summary>
+    [Fact]
+    public async Task MembershipMutationsRequireTenantPermissionAndVersionAndCannotCrossTenants()
+    {
+        using var key = RSA.Create(2048);
+        using var factory = CreateFactory(key, new FakeIdentityProvider());
+        using var client = CreateClient(factory);
+        var ownerToken = Token(key, Guid.NewGuid().ToString("N"));
+        var targetToken = Token(key, Guid.NewGuid().ToString("N"));
+        var outsiderToken = Token(key, Guid.NewGuid().ToString("N"));
+        using var ownerResponse = await Send(client, ownerToken, "membership-owner", "Owner org");
+        using var targetResponse = await Send(client, targetToken, "membership-target", "Target org");
+        using var outsiderResponse = await Send(client, outsiderToken, "membership-outsider", "Other org");
+        var owner = (await ownerResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var target = (await targetResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var outsider = (await outsiderResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var membershipId = Guid.NewGuid();
+        await using var db = CreateContext();
+        db.Memberships.Add(new Membership { Id = membershipId, OrganizationId = owner.OrganizationId, UserId = target.UserId, RoleCode = RoleCodes.User, IsActive = true });
+        await db.SaveChangesAsync();
+        using var users = await GetTenant(client, "/v1/users?pageSize=1", "Bearer", ownerToken, owner.OrganizationId);
+        var usersPage = (await users.Content.ReadFromJsonAsync<PageResponse<TenantUserResponse>>())!;
+        Assert.Single(usersPage.Items);
+        Assert.NotNull(usersPage.NextCursor);
+        using var nextUsers = await GetTenant(client, $"/v1/users?pageSize=1&cursor={usersPage.NextCursor}", "Bearer", ownerToken, owner.OrganizationId);
+        var nextUsersPage = (await nextUsers.Content.ReadFromJsonAsync<PageResponse<TenantUserResponse>>())!;
+        Assert.Equal(new[] { owner.UserId, target.UserId }.Order(), new[] { usersPage.Items[0].Id, Assert.Single(nextUsersPage.Items).Id }.Order());
+        using var outsiderUser = await GetTenant(client, $"/v1/users/{outsider.UserId:D}", "Bearer", ownerToken, owner.OrganizationId);
+        using var memberships = await GetTenant(client, "/v1/memberships", "Bearer", ownerToken, owner.OrganizationId);
+        using var audit = await GetTenant(client, "/v1/audit-records", "Bearer", ownerToken, owner.OrganizationId);
+        Assert.Equal(HttpStatusCode.NotFound, outsiderUser.StatusCode);
+        Assert.Equal(2, (await memberships.Content.ReadFromJsonAsync<PageResponse<MembershipResponse>>())!.Items.Count);
+        Assert.All((await audit.Content.ReadFromJsonAsync<PageResponse<AuditRecordResponse>>())!.Items,
+            record => Assert.DoesNotContain(outsider.OrganizationId.ToString(), record.TargetId));
+        var path = $"/v1/memberships/{membershipId:D}";
+        var body = new ChangeMembershipRoleRequest(RoleCodes.Admin);
+        using var noTenant = await Mutate(client, HttpMethod.Patch, path, ownerToken, null, "\"0\"", body);
+        using var nonMember = await Mutate(client, HttpMethod.Patch, path, outsiderToken, owner.OrganizationId, "\"0\"", body);
+        using var insufficient = await Mutate(client, HttpMethod.Patch, path, targetToken, owner.OrganizationId, "\"0\"", body);
+        using var crossTenant = await Mutate(client, HttpMethod.Patch, $"/v1/memberships/{outsider.MembershipId:D}", ownerToken, owner.OrganizationId, "\"0\"", body);
+        using var noVersion = await Mutate(client, HttpMethod.Patch, path, ownerToken, owner.OrganizationId, null, body);
+        using var stale = await Mutate(client, HttpMethod.Patch, path, ownerToken, owner.OrganizationId, "\"9\"", body);
+        Assert.Equal(HttpStatusCode.BadRequest, noTenant.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, nonMember.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, insufficient.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, crossTenant.StatusCode);
+        Assert.Equal((HttpStatusCode)428, noVersion.StatusCode);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        using var changed = await Mutate(client, HttpMethod.Patch, path, ownerToken, owner.OrganizationId, "\"0\"", body);
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        Assert.Equal("\"1\"", changed.Headers.ETag!.ToString());
+        Assert.Equal("{\"version\":1}", await changed.Content.ReadAsStringAsync());
+        using var removed = await Mutate(client, HttpMethod.Delete, path, ownerToken, owner.OrganizationId, "\"1\"", null);
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        Assert.False(await db.Memberships.AnyAsync(x => x.Id == membershipId));
+    }
+
+    /// <summary>Verifies removal requires user-delete permission and administrator MFA while managers may change allowed roles.</summary>
+    [Fact]
+    public async Task MembershipRemovalRequiresUserDeleteWhileManagersCanChangeRoles()
+    {
+        using var key = RSA.Create(2048);
+        using var factory = CreateFactory(key, new FakeIdentityProvider());
+        using var client = CreateClient(factory);
+        var ownerToken = Token(key, Guid.NewGuid().ToString("N"));
+        var managerToken = Token(key, Guid.NewGuid().ToString("N"));
+        var adminSubject = Guid.NewGuid().ToString("N");
+        var adminToken = Token(key, adminSubject);
+        var targetToken = Token(key, Guid.NewGuid().ToString("N"));
+        using var ownerResponse = await Send(client, ownerToken, "delete-owner", "Owner org");
+        using var managerResponse = await Send(client, managerToken, "delete-manager", "Manager org");
+        using var adminResponse = await Send(client, adminToken, "delete-admin", "Admin org");
+        using var targetResponse = await Send(client, targetToken, "delete-target", "Target org");
+        var owner = (await ownerResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var manager = (await managerResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var admin = (await adminResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var target = (await targetResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var membershipId = Guid.NewGuid();
+        await using var db = CreateContext();
+        db.Memberships.AddRange(
+            new Membership { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, UserId = manager.UserId, RoleCode = RoleCodes.Manager, IsActive = true },
+            new Membership { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, UserId = admin.UserId, RoleCode = RoleCodes.Admin, IsActive = true },
+            new Membership { Id = membershipId, OrganizationId = owner.OrganizationId, UserId = target.UserId, RoleCode = RoleCodes.User, IsActive = true });
+        await db.SaveChangesAsync();
+
+        var path = $"/v1/memberships/{membershipId:D}";
+        using var roleChange = await Mutate(client, HttpMethod.Patch, path, managerToken, owner.OrganizationId, "\"0\"", new ChangeMembershipRoleRequest(RoleCodes.ReadOnly));
+        Assert.Equal(HttpStatusCode.OK, roleChange.StatusCode);
+        using var managerRemoval = await Mutate(client, HttpMethod.Delete, path, managerToken, owner.OrganizationId, "\"1\"", null);
+        using var adminWithoutMfa = await Mutate(client, HttpMethod.Delete, path, Token(key, adminSubject, includeMfa: false), owner.OrganizationId, "\"1\"", null);
+        Assert.Equal(HttpStatusCode.Forbidden, managerRemoval.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, adminWithoutMfa.StatusCode);
+        Assert.Contains("mfa-required", await adminWithoutMfa.Content.ReadAsStringAsync());
+        Assert.True(await db.Memberships.AsNoTracking().AnyAsync(x => x.Id == membershipId));
+        Assert.False(await db.AuditRecords.AsNoTracking().AnyAsync(x => x.OrganizationId == owner.OrganizationId && x.Action == "membership.removed"));
+
+        using var adminRemoval = await Mutate(client, HttpMethod.Delete, path, adminToken, owner.OrganizationId, "\"1\"", null);
+        Assert.Equal(HttpStatusCode.NoContent, adminRemoval.StatusCode);
+        Assert.False(await db.Memberships.AsNoTracking().AnyAsync(x => x.Id == membershipId));
+        Assert.True(await db.Users.AsNoTracking().AnyAsync(x => x.Id == target.UserId));
+        Assert.True(await db.Memberships.AsNoTracking().AnyAsync(x => x.OrganizationId == target.OrganizationId && x.UserId == target.UserId));
+        Assert.Single(await db.AuditRecords.AsNoTracking().Where(x => x.OrganizationId == owner.OrganizationId && x.Action == "membership.removed").ToListAsync());
+    }
+
+}

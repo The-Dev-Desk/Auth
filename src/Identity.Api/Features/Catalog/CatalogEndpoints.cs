@@ -1,0 +1,40 @@
+using Identity.Api.Hosting;
+using Identity.Api.Http;
+using Identity.Api.Security;
+using Identity.Application.Features.Catalog;
+using Identity.Contracts.V1.Catalog;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+
+namespace Identity.Api.Features.Catalog;
+
+/// <summary>Defines the tenant-scoped catalog endpoint mappings.</summary>
+internal static class CatalogEndpoints
+{
+    /// <summary>Maps tenant-scoped role and permission catalog endpoints.</summary>
+    /// <param name="app">The application on which to map the endpoints.</param>
+    public static void MapCatalog(this WebApplication app)
+    {
+        var group = app.MapGroup("/v1")
+            .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
+            .RequireRateLimiting(IamHosting.OnboardingRateLimit)
+            .AddEndpointFilter(new TenantAuthorizationFilter(null))
+            .DescribeTenantHeader();
+        group.MapGet("/roles", RolesAsync).Produces<IReadOnlyList<RoleResponse>>()
+            .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
+        group.MapGet("/permissions", PermissionsAsync).Produces<IReadOnlyList<PermissionResponse>>()
+            .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
+    }
+
+    private static async Task<IResult> RolesAsync(HttpContext context, ICatalogReader reader, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        return Results.Ok((await reader.GetRolesAsync(cancellationToken)).Select(role => role.ToResponse()).ToArray());
+    }
+
+    private static async Task<IResult> PermissionsAsync(HttpContext context, ICatalogReader reader, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        return Results.Ok((await reader.GetPermissionsAsync(cancellationToken)).Select(permission => permission.ToResponse()).ToArray());
+    }
+}

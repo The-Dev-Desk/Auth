@@ -47,7 +47,7 @@ param tenantMfaAllowedClients array
 @description('Verified CIDR of the immediate Container Apps ingress proxy; never use a broad client subnet.')
 @minLength(1)
 param ingressProxyNetwork string
-@description('Lowercase SHA-256 digest of the reviewed auth-api image, without the sha256: prefix.')
+@description('Lowercase SHA-256 digest of the reviewed identity-api image, without the sha256: prefix.')
 @minLength(64)
 @maxLength(64)
 param imageDigest string
@@ -90,7 +90,7 @@ resource auth0Access 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 var apiEnvironment = [
 	{ name: 'ASPNETCORE_URLS', value: 'http://+:8080;http://+:8081' }
   { name: 'Health__ManagementPort', value: '8081' }
-  { name: 'ConnectionStrings__Auth', secretRef: 'database' }
+	{ name: 'ConnectionStrings__Identity', secretRef: 'database' }
   { name: 'Iam__Enabled', value: 'true' }
   { name: 'Iam__Issuer', value: auth0Issuer }
   { name: 'Iam__Audience', value: auth0Audience }
@@ -131,7 +131,7 @@ resource api 'Microsoft.App/containerApps@2026-07-01' = {
 	template: {
 	  containers: [ {
 		name: 'api'
-		image: '${registry.properties.loginServer}/auth-api@sha256:${imageDigest}'
+		image: '${registry.properties.loginServer}/identity-api@sha256:${imageDigest}'
 		env: concat(apiEnvironment, tenantMfaEnvironment, corsEnvironment)
 		// Only ingress port 8080 is published; HTTP probes use the separate management port.
 		probes: [

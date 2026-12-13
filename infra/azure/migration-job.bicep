@@ -18,7 +18,7 @@ param migrationSecretName string
 @minLength(32)
 @maxLength(32)
 param migrationSecretVersion string
-@description('Lowercase SHA-256 digest of the reviewed auth-migrate image, without the sha256: prefix.')
+@description('Lowercase SHA-256 digest of the reviewed identity-migrate image, without the sha256: prefix.')
 @minLength(64)
 @maxLength(64)
 param imageDigest string
@@ -77,10 +77,10 @@ resource job 'Microsoft.App/jobs@2025-07-01' = {
 	template: {
 	  containers: [ {
 		name: 'migrate'
-		image: '${registry.properties.loginServer}/auth-migrate@sha256:${imageDigest}'
+		image: '${registry.properties.loginServer}/identity-migrate@sha256:${imageDigest}'
 		env: [
-		  { name: 'AUTH_MIGRATION_CONNECTION', secretRef: 'migration-connection' }
-		  { name: 'AUTH_MIGRATION_REQUIRE_VERIFY_FULL', value: 'true' }
+		  { name: 'IDENTITY_MIGRATION_CONNECTION', secretRef: 'migration-connection' }
+		  { name: 'IDENTITY_MIGRATION_REQUIRE_VERIFY_FULL', value: 'true' }
 		]
 		resources: { cpu: json('0.5'), memory: '1Gi' }
 	  } ]

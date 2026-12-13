@@ -62,7 +62,7 @@ param acceptanceUri string = ''
 @description('Existing invitation encryption key secret name, matching the API.')
 @minLength(1)
 param invitationKeySecretName string
-@description('Lowercase SHA-256 digest of the reviewed auth-worker image, without the sha256: prefix.')
+@description('Lowercase SHA-256 digest of the reviewed identity-worker image, without the sha256: prefix.')
 @minLength(64)
 @maxLength(64)
 param imageDigest string
@@ -132,10 +132,10 @@ resource worker 'Microsoft.App/containerApps@2026-07-01' = {
 	template: {
 	  containers: [ {
 		name: 'worker'
-		image: '${registry.properties.loginServer}/auth-worker@sha256:${imageDigest}'
+		image: '${registry.properties.loginServer}/identity-worker@sha256:${imageDigest}'
 		env: concat(
 		  [
-			{ name: 'ConnectionStrings__Auth', secretRef: 'database' }
+			{ name: 'ConnectionStrings__Identity', secretRef: 'database' }
 			{ name: 'Worker__InvitationDeliveryEnabled', value: string(invitationDeliveryEnabled) }
 			{ name: 'Worker__MaintenanceEnabled', value: 'true' }
 			{ name: 'Worker__MonitoringEnabled', value: 'true' }
@@ -145,7 +145,7 @@ resource worker 'Microsoft.App/containerApps@2026-07-01' = {
 			{ name: 'Worker__KeyVaultManagedIdentityClientId', value: identity.properties.clientId }
 		  ],
 		  providerLogsEnabled ? [
-			{ name: 'ConnectionStrings__AuthProviderLogs', secretRef: 'provider-database' }
+			{ name: 'ConnectionStrings__IdentityProviderLogs', secretRef: 'provider-database' }
 			{ name: 'Worker__Auth0Issuer', value: auth0Issuer }
 			{ name: 'Worker__Auth0ClientId', value: auth0LogClientId }
 			{ name: 'Worker__Auth0ClientSecret', secretRef: 'auth0-log-client' }

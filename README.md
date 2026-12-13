@@ -1,6 +1,6 @@
-# Auth
+# Identity
 
-A multi-tenant identity and access management backend for SaaS applications, built with .NET 10 and EF Core. Auth0 handles hosted login, password reset, and MFA; Auth owns organizations, memberships, permissions, invitations, and audit records. SendGrid delivers invitation emails through a durable SQL-backed worker.
+A multi-tenant identity and access management backend for SaaS applications, built with .NET 10 and EF Core. Auth0 handles hosted login, password reset, and MFA; Identity owns organizations, memberships, permissions, invitations, and audit records. SendGrid delivers invitation emails through a durable SQL-backed worker.
 
 > **Status: pre-release.** Local builds and automated tests do not establish production readiness. Do not use this implementation to protect real applications or user data until the target-environment checks in [ARCHITECTURE.md](ARCHITECTURE.md) are complete. No frontend, live provider verification, or verified Azure deployment is included.
 
@@ -26,10 +26,10 @@ The first-release topology is **one API, one SQL Database, and one worker**, not
 
 | Component | Responsibility |
 |---|---|
-| Auth API | Bearer authentication, current-state tenant authorization, organization and membership workflows, and HTTP contracts |
+| Identity API | Current-state tenant authorization, organization and membership workflows, and HTTP contracts |
 | Auth0 | Universal Login, password reset, email verification signals, and MFA |
 | SQL Server / Azure SQL Database | Business state, transactional audit, idempotency, and durable invitation delivery state |
-| Auth worker | Invitation delivery, bounded retries, optional maintenance, monitoring, and Auth0 log ingestion |
+| Identity worker | Invitation delivery, bounded retries, optional maintenance, monitoring, and Auth0 log ingestion |
 | Azure Key Vault | Versioned invitation encryption keys accessible through managed identity |
 | SendGrid | Sending plaintext invitation emails with click and open tracking disabled |
 
@@ -48,22 +48,32 @@ API keys, webhooks, impersonation, and platform administration/recovery HTTP end
 
 ## Local setup
 
-Run commands from the repository root. Open `Auth.sln` in Visual Studio, or use the CLI:
+Run commands from the repository root. Open `Identity.sln` in Visual Studio, or use the CLI:
+
+The solution, projects, namespaces, and EF context were renamed from `Auth` to `Identity`. **Configuration is breaking:** replace `ConnectionStrings:Auth` and `ConnectionStrings:AuthProviderLogs` with `ConnectionStrings:Identity` and `ConnectionStrings:IdentityProviderLogs`; replace `AUTH_MIGRATION_CONNECTION` and `AUTH_MIGRATION_REQUIRE_VERIFY_FULL` with `IDENTITY_MIGRATION_CONNECTION` and `IDENTITY_MIGRATION_REQUIRE_VERIFY_FULL`. Compose also uses `IDENTITY_API_CONNECTION`, `IDENTITY_WORKER_CONNECTION`, and `IDENTITY_PROVIDER_LOG_CONNECTION` instead of their `AUTH_` counterparts. There is no automatic fallback to the old keys. Update user secrets, environment variables, secret references, automation, and logging filters. API routes, runtime SQL role names, and the API user-secrets ID remain unchanged.
+
+New deployments use database `identity` (script tests use `identitycheck`). This rename **does not rename, copy, or migrate an existing physical database or its data**. Plan a controlled database rename or migration with backup, permissions and connection-string updates; do not point mixed versions at separate empty databases. Azure foundation deployment declares a new `identity` database rather than moving an existing `auth` database. Compose now defaults to project `identity`, so its default database volume differs from the old project's volume; explicitly plan any data migration or volume selection. Preserve the existing migration history and catalog seed IDs.
+
+During a mixed-version rollout, provide the appropriate old and new configuration keys to their respective versions and target the **same physical database**. New code acquires legacy `Auth.Database.Core` and `Auth.ProviderLog.*` locks first, then `Identity.Database.Core` and `Identity.ProviderLog.*`; retain this bridge while old clients or stored procedures exist. Previously installed `dbo.usp_LockCore` retains its old definition because editing the initial migration does not update an applied database; a reviewed forward migration is required to change it. Never switch to Identity-only locking while any client or stored procedure relies on legacy locks.
+
+The security-failure alert now matches `IDENTITY_SECURITY_FAILURE`, not `AUTH_SECURITY_FAILURE`; coordinate the API and alert rollout or temporarily monitor both markers so old-version failures are not missed. Azure image references are `identity-api`, `identity-worker`, and `identity-migrate`, and the default alert resource name changes; update image publication, alert routing, and any external references.
+
+Problem response `type` URNs are a public API change: `urn:auth:errors:*` becomes `urn:identity:errors:*`. Consumers that match problem types must accept the new URNs; during a rolling upgrade, accept both prefixes until all old instances are retired. HTTP routes are unchanged.
 
 ```powershell
-dotnet restore .\Auth.sln
+dotnet restore .\Identity.sln
 dotnet tool restore
-dotnet build .\Auth.sln
+dotnet build .\Identity.sln
 dotnet dev-certs https --trust
-dotnet run --project .\src\Auth.Api\Auth.Api.csproj --launch-profile https
+dotnet run --project .\src\Identity.Api\Identity.Api.csproj --launch-profile https
 ```
 
 The HTTPS development API listens at `https://localhost:7225`. The generated OpenAPI document is at `/openapi/v1.json` in Development; no Swagger UI is configured. IAM is disabled by default, so `/v1` feature routes are absent until [SQL](#sql-database-setup) and [Auth0](#auth0-setup) are configured. `/health` and `/alive` are available in Development; readiness includes SQL connectivity when IAM is enabled.
 
 Two optional development hosts are provided. Both use a SQL Server container, not Windows LocalDB:
 
-- **Aspire:** select `src\Auth.AppHost` as the startup project. It models SQL Server, migration, API, and worker resources. A full AppHost launch has not been verified.
-- **Compose:** [compose.yml](compose.yml) models the same baseline. `docker compose up --build` requires `MSSQL_SA_PASSWORD` and `AUTH_MIGRATION_CONNECTION` from an untracked secret source. The migration connection uses server `database`, database `auth`, and local migration credentials. API and database ports are bound to localhost; IAM and worker processing are off by default. The HTTP-only API container requires a separately configured TLS edge before using `/v1` routes.
+- **Aspire:** select `src\Identity.AppHost` as the startup project. It models SQL Server, migration, API, and worker resources. A full AppHost launch has not been verified.
+- **Compose:** [compose.yml](compose.yml) models the same baseline. `docker compose up --build` requires `MSSQL_SA_PASSWORD` and `IDENTITY_MIGRATION_CONNECTION` from an untracked secret source. The migration connection uses server `database`, database `identity`, and local migration credentials. API and database ports are bound to localhost; IAM and worker processing are off by default. The HTTP-only API container requires a separately configured TLS edge before using `/v1` routes.
 
 ## SQL Database setup
 
@@ -78,10 +88,10 @@ SqlLocalDB.exe info MSSQLLocalDB
 SqlLocalDB.exe start MSSQLLocalDB
 ```
 
-A local Windows-authenticated connection string for a database named `auth` is:
+A local Windows-authenticated connection string for a database named `identity` is:
 
 ```text
-Server=(localdb)\MSSQLLocalDB;Database=auth;Integrated Security=True;Encrypt=True;TrustServerCertificate=True
+Server=(localdb)\MSSQLLocalDB;Database=identity;Integrated Security=True;Encrypt=True;TrustServerCertificate=True
 ```
 
 Substitute your database name if needed. LocalDB is Windows-only and is not reachable as `(localdb)\MSSQLLocalDB` from the Linux containers used by Compose or the Aspire migration resource. Those hosts use their own containerized SQL Server instead. Docker is still required for the integration tests.
@@ -92,7 +102,7 @@ The default host port in Compose is `14333`. Set both required variables before 
 
 ```powershell
 $env:MSSQL_SA_PASSWORD = Read-Host -MaskInput 'Choose a strong local SQL administrator password'
-$env:AUTH_MIGRATION_CONNECTION = Read-Host -MaskInput 'Compose migration connection string (server database,1433; database auth)'
+$env:IDENTITY_MIGRATION_CONNECTION = Read-Host -MaskInput 'Compose migration connection string (server database,1433; database identity)'
 docker compose up -d database
 docker compose ps database
 ```
@@ -100,34 +110,34 @@ docker compose ps database
 The Compose migration connection has this shape; replace the placeholder only in your secret source:
 
 ```text
-Server=database,1433;Database=auth;User ID=sa;Password=<local-password>;Encrypt=True;TrustServerCertificate=True
+Server=database,1433;Database=identity;User ID=sa;Password=<local-password>;Encrypt=True;TrustServerCertificate=True
 ```
 
 Use the local SQL administrator only for development database setup and migration, not as the API or worker runtime identity. If using another SQL Server instance, skip the container and substitute its server and port.
 
 ### 2. Apply migrations
 
-EF tooling reads **`AUTH_MIGRATION_CONNECTION`**, not the API's appsettings connection. For Windows LocalDB, the following uses Windows authentication and the `auth` database:
+EF tooling reads **`IDENTITY_MIGRATION_CONNECTION`**, not the API's appsettings connection. For Windows LocalDB, the following uses Windows authentication and the `identity` database:
 
 ```powershell
-$env:AUTH_MIGRATION_CONNECTION = 'Server=(localdb)\MSSQLLocalDB;Database=auth;Integrated Security=True;Encrypt=True;TrustServerCertificate=True'
-$env:AUTH_MIGRATION_REQUIRE_VERIFY_FULL = 'false'
-dotnet ef database update --project .\Auth.Infrastructure\Auth.Infrastructure.csproj --context Auth.Infrastructure.Persistence.Database.AuthDbContext --no-build
-Remove-Item Env:\AUTH_MIGRATION_CONNECTION
-Remove-Item Env:\AUTH_MIGRATION_REQUIRE_VERIFY_FULL
+$env:IDENTITY_MIGRATION_CONNECTION = 'Server=(localdb)\MSSQLLocalDB;Database=identity;Integrated Security=True;Encrypt=True;TrustServerCertificate=True'
+$env:IDENTITY_MIGRATION_REQUIRE_VERIFY_FULL = 'false'
+dotnet ef database update --project .\src\Identity.Infrastructure\Identity.Infrastructure.csproj --context Identity.Infrastructure.Persistence.Database.IdentityDbContext --no-build
+Remove-Item Env:\IDENTITY_MIGRATION_CONNECTION
+Remove-Item Env:\IDENTITY_MIGRATION_REQUIRE_VERIFY_FULL
 ```
 
 For a CLI migration against the Compose database from your machine, use server `127.0.0.1,14333` instead:
 
 ```powershell
-$env:AUTH_MIGRATION_CONNECTION = Read-Host -MaskInput 'Host migration connection string (server 127.0.0.1,14333; database auth)'
-$env:AUTH_MIGRATION_REQUIRE_VERIFY_FULL = 'false'
-dotnet ef database update --project .\Auth.Infrastructure\Auth.Infrastructure.csproj --context Auth.Infrastructure.Persistence.Database.AuthDbContext --no-build
-Remove-Item Env:\AUTH_MIGRATION_CONNECTION
-Remove-Item Env:\AUTH_MIGRATION_REQUIRE_VERIFY_FULL
+$env:IDENTITY_MIGRATION_CONNECTION = Read-Host -MaskInput 'Host migration connection string (server 127.0.0.1,14333; database identity)'
+$env:IDENTITY_MIGRATION_REQUIRE_VERIFY_FULL = 'false'
+dotnet ef database update --project .\src\Identity.Infrastructure\Identity.Infrastructure.csproj --context Identity.Infrastructure.Persistence.Database.IdentityDbContext --no-build
+Remove-Item Env:\IDENTITY_MIGRATION_CONNECTION
+Remove-Item Env:\IDENTITY_MIGRATION_REQUIRE_VERIFY_FULL
 ```
 
-`TrustServerCertificate=True` and the disabled verification requirement are **only for local development**, such as LocalDB or the self-signed SQL container. For Azure or other non-development environments, set `AUTH_MIGRATION_REQUIRE_VERIFY_FULL=true`, use `Encrypt=True;TrustServerCertificate=False`, and use a separately privileged migration identity. The API does not automatically apply production migrations. The initial migration is intended for a new database; never reset an applied production migration history.
+`TrustServerCertificate=True` and the disabled verification requirement are **only for local development**, such as LocalDB or the self-signed SQL container. For Azure or other non-development environments, set `IDENTITY_MIGRATION_REQUIRE_VERIFY_FULL=true`, use `Encrypt=True;TrustServerCertificate=False`, and use a separately privileged migration identity. The API does not automatically apply production migrations. The initial migration is intended for a new database; never reset an applied production migration history.
 
 ### 3. Provision runtime identities
 
@@ -135,17 +145,17 @@ The migration creates `ApiRuntime`, `WorkerRuntime`, and `ProviderLogRuntime` ro
 
 For Windows LocalDB, the instance owner normally has administrative privileges. Using that same Windows account for migration, API, and worker is convenient for local development but does **not** validate the restricted runtime roles or separation of identities. Use separately provisioned identities on SQL Server or Azure SQL to verify those security boundaries; the integration tests also exercise restricted database identities.
 
-For local SQL authentication, create separate logins in `master` using your SQL administration tool, then users in `auth`. The following is a template, not a script with usable credentials:
+For local SQL authentication, create separate logins in `master` using your SQL administration tool, then users in `identity`. The following is a template, not a script with usable credentials:
 
 ```sql
 USE [master];
-CREATE LOGIN [auth_api_local] WITH PASSWORD = '<unique-api-password>';
-CREATE LOGIN [auth_worker_local] WITH PASSWORD = '<unique-worker-password>';
-USE [auth];
-CREATE USER [auth_api_local] FOR LOGIN [auth_api_local];
-CREATE USER [auth_worker_local] FOR LOGIN [auth_worker_local];
-ALTER ROLE ApiRuntime ADD MEMBER [auth_api_local];
-ALTER ROLE WorkerRuntime ADD MEMBER [auth_worker_local];
+CREATE LOGIN [identity_api_local] WITH PASSWORD = '<unique-api-password>';
+CREATE LOGIN [identity_worker_local] WITH PASSWORD = '<unique-worker-password>';
+USE [identity];
+CREATE USER [identity_api_local] FOR LOGIN [identity_api_local];
+CREATE USER [identity_worker_local] FOR LOGIN [identity_worker_local];
+ALTER ROLE ApiRuntime ADD MEMBER [identity_api_local];
+ALTER ROLE WorkerRuntime ADD MEMBER [identity_worker_local];
 ```
 
 Keep passwords in a secure local source, not committed SQL files. Add a distinct `ProviderLogRuntime` user only if log ingestion is enabled.
@@ -162,7 +172,7 @@ Repeat with distinct worker and provider-log identities and their roles. Resolve
 A user-assigned managed-identity runtime connection has this shape:
 
 ```text
-Server=tcp:<server>.database.windows.net,1433;Database=auth;Authentication=Active Directory Managed Identity;User ID=<identity-client-id>;Encrypt=True;TrustServerCertificate=False
+Server=tcp:<server>.database.windows.net,1433;Database=identity;Authentication=Active Directory Managed Identity;User ID=<identity-client-id>;Encrypt=True;TrustServerCertificate=False
 ```
 
 Verify private networking, DNS, effective database permissions, backups, and restore before release. See [Azure SQL managed identity authentication](https://learn.microsoft.com/en-us/sql/connect/ado-net/sql/azure-active-directory-authentication?view=sql-server-ver17).
@@ -171,9 +181,9 @@ Verify private networking, DNS, effective database permissions, backups, and res
 
 ### 1. Register the API and end-user application
 
-1. In the Auth0 Dashboard, create an **API** with a stable Identifier, such as `https://auth-api.example.com`, and **RS256** signing. The Identifier becomes `Iam:Audience`; it is not necessarily the API's listening URL.
-2. Create a **Single Page Application** or the appropriate native/web application for your frontend. Configure its exact allowed callback URLs, logout URLs, and web origins. These belong to your frontend, not the Auth API.
-3. Use an Auth0 client SDK and **Universal Login** with the authorization code flow and PKCE for public clients. Request an access token for the API Identifier. Use the **access token**, not an ID token, when calling Auth.
+1. In the Auth0 Dashboard, create an **API** with a stable Identifier, such as `https://identity-api.example.com`, and **RS256** signing. The Identifier becomes `Iam:Audience`; it is not necessarily the API's listening URL. Keep an existing Identifier unchanged unless its consumers and provider configuration are migrated together.
+2. Create a **Single Page Application** or the appropriate native/web application for your frontend. Configure its exact allowed callback URLs, logout URLs, and web origins. These belong to your frontend, not the Identity API.
+3. Use an Auth0 client SDK and **Universal Login** with the authorization code flow and PKCE for public clients. Request an access token for the API Identifier. Use the **access token**, not an ID token, when calling Identity.
 4. Enable email verification in your identity connection and verify the user's email before onboarding or invitation acceptance. The backend retrieves the trusted profile from Auth0; client-submitted email or verification flags are not accepted.
 
 The issuer is the exact HTTPS origin ending in `/`, for example `https://your-tenant.us.auth0.com/`. If using a custom domain, verify that token issuer, discovery, audience, and Management API access are consistent. Do not assume similar-looking issuers are interchangeable.
@@ -207,14 +217,14 @@ References: [Auth0 API registration](https://auth0.com/docs/get-started/apis), [
 
 .NET configuration uses `Section:Key` names in JSON and user secrets, or `Section__Key` names in environment variables. Environment variables override JSON. Keep real credentials out of every tracked appsettings file; user secrets are development-only and are not encrypted.
 
-Merge this **non-secret example** into `src\Auth.Api\appsettings.Development.json`, replacing the public identifiers:
+Merge this **non-secret example** into `src\Identity.Api\appsettings.Development.json`, replacing the public identifiers:
 
 ```json
 {
   "Iam": {
     "Enabled": true,
     "Issuer": "https://your-tenant.us.auth0.com/",
-    "Audience": "https://auth-api.example.com",
+    "Audience": "https://identity-api.example.com",
     "Auth0ClientId": "YOUR_MANAGEMENT_CLIENT_ID",
     "TenantMfaClaimNamespace": "https://claims.example.com/auth/",
     "TenantMfaAllowedClients": ["YOUR_BROWSER_CLIENT_ID"],
@@ -223,25 +233,25 @@ Merge this **non-secret example** into `src\Auth.Api\appsettings.Development.jso
 }
 ```
 
-This example leaves `ConnectionStrings:Auth` unchanged. The development appsettings already points to Windows-authenticated LocalDB. If a user secret or environment variable overrides that connection, update or remove the override to use LocalDB. The LocalDB owner account does not verify restricted runtime permissions.
+This example leaves `ConnectionStrings:Identity` unchanged. The development appsettings already points to Windows-authenticated LocalDB. If a user secret or environment variable overrides that connection, update or remove the override to use LocalDB. The LocalDB owner account does not verify restricted runtime permissions.
 
-For a separate SQL Server connection, such as the restricted `auth_api_local` login created earlier, store the complete connection string in user secrets:
+For a separate SQL Server connection, such as the restricted `identity_api_local` login created earlier, store the complete connection string in user secrets:
 
 ```powershell
-dotnet user-secrets set 'ConnectionStrings:Auth' (Read-Host -MaskInput 'Full API SQL connection string') --project .\src\Auth.Api\Auth.Api.csproj
+dotnet user-secrets set 'ConnectionStrings:Identity' (Read-Host -MaskInput 'Full API SQL connection string') --project .\src\Identity.Api\Identity.Api.csproj
 ```
 
 For the Compose SQL Server accessed from a Windows-hosted API, that connection has this shape:
 
 ```text
-Server=127.0.0.1,14333;Database=auth;User ID=auth_api_local;Password=<api-password>;Encrypt=True;TrustServerCertificate=True
+Server=127.0.0.1,14333;Database=identity;User ID=identity_api_local;Password=<api-password>;Encrypt=True;TrustServerCertificate=True
 ```
 
 For either database option, set the Auth0 secret and start the API:
 
 ```powershell
-dotnet user-secrets set 'Iam:Auth0ClientSecret' (Read-Host -MaskInput 'Auth0 Management client secret') --project .\src\Auth.Api\Auth.Api.csproj
-dotnet run --project .\src\Auth.Api\Auth.Api.csproj --launch-profile https
+dotnet user-secrets set 'Iam:Auth0ClientSecret' (Read-Host -MaskInput 'Auth0 Management client secret') --project .\src\Identity.Api\Identity.Api.csproj
+dotnet run --project .\src\Identity.Api\Identity.Api.csproj --launch-profile https
 ```
 
 Outside Development, require verified SQL TLS and a separate management listener. For example, configure `Health__ManagementPort=8081` and `ASPNETCORE_URLS=http://+:8080;http://+:8081` **behind a controlled TLS-terminating edge**. Restrict port 8081 to platform probes, configure only the actual trusted proxy networks, and do not expose it to clients. A management port alone is not authentication. `/health` readiness and `/alive` liveness are available only there; application routes are unavailable there. The [Azure workload example](infra/azure/api-workload.bicep) has not been verified live.
@@ -270,7 +280,7 @@ References: [sender verification](https://www.twilio.com/docs/sendgrid/ui/sendin
 
 ### 3. Configure the worker, then enable API invitations
 
-The worker loads .NET appsettings from its working directory. Create a non-secret `Auth.Worker\appsettings.Development.json` for a managed-identity-enabled development host, or supply equivalent environment variables:
+The worker loads .NET appsettings from its working directory. Create a non-secret `src\Identity.Worker\appsettings.Development.json` for a managed-identity-enabled development host, or supply equivalent environment variables:
 
 ```json
 {
@@ -285,7 +295,7 @@ The worker loads .NET appsettings from its working directory. Create a non-secre
     "InvitationMaxAttempts": 5
   },
   "ConnectionStrings": {
-    "Auth": ""
+    "Identity": ""
   }
 }
 ```
@@ -294,9 +304,9 @@ The empty worker connection is intentional: supply the full restricted connectio
 
 ```powershell
 $env:DOTNET_ENVIRONMENT = 'Development'
-$env:ConnectionStrings__Auth = Read-Host -MaskInput 'Full restricted worker SQL connection string'
+$env:ConnectionStrings__Identity = Read-Host -MaskInput 'Full restricted worker SQL connection string'
 $env:Worker__SendGridApiKey = Read-Host -MaskInput 'SendGrid Mail Send API key'
-Push-Location .\Auth.Worker
+Push-Location .\src\Identity.Worker
 try { dotnet run } finally { Pop-Location }
 ```
 
@@ -413,7 +423,7 @@ The API and worker are separate hosts: configure each independently. All feature
 
 | Setting | Purpose |
 |---|---|
-| `ConnectionStrings:Auth` | The host's restricted SQL connection |
+| `ConnectionStrings:Identity` | The host's restricted SQL connection |
 | `Iam:Enabled` | Enables authenticated `/v1` features |
 | `Iam:Issuer`, `Iam:Audience` | Exact trusted Auth0 issuer and API Identifier |
 | `Iam:Auth0ClientId`, `Iam:Auth0ClientSecret` | Server-only Management API profile-read credentials |
@@ -433,7 +443,7 @@ The API and worker are separate hosts: configure each independently. All feature
 | `Worker:MonitoringIntervalSeconds` | Default 60; range 5-3600 |
 | `Worker:OldestDueWarningSeconds` | Default 300; range 1-604800; failed deliveries also warn |
 
-Use double underscores in environment variables, for example `Iam__Enabled=true`, `ConnectionStrings__Auth`, and `Iam__TenantMfaAllowedClients__0`. Do not store passwords, provider secrets, or invitation keys in committed JSON, Compose files, scripts, telemetry, or container images.
+Use double underscores in environment variables, for example `Iam__Enabled=true`, `ConnectionStrings__Identity`, and `Iam__TenantMfaAllowedClients__0`. Do not store passwords, provider secrets, or invitation keys in committed JSON, Compose files, scripts, telemetry, or container images.
 
 ### Browser CORS and trusted proxies
 
@@ -452,10 +462,10 @@ Worker:Auth0Issuer = https://your-tenant.us.auth0.com/
 Worker:Auth0ClientId = <log-reader-client-id>
 Worker:Auth0ClientSecret = <securely-supplied-secret>
 Worker:Auth0InitialLogId = <known-starting-log-id>
-ConnectionStrings:AuthProviderLogs = <restricted-provider-log-connection>
+ConnectionStrings:IdentityProviderLogs = <restricted-provider-log-connection>
 ```
 
-`Auth` and `AuthProviderLogs` must target the same SQL server/database with distinct explicit identities and verified TLS outside Development. On Azure, attach both identities to the single worker and select the provider identity in its SQL connection. Both credentials remain in one process; database role separation is not process isolation.
+`Identity` and `IdentityProviderLogs` must target the same SQL server/database with distinct explicit identities and verified TLS outside Development. On Azure, attach both identities to the single worker and select the provider identity in its SQL connection. Both credentials remain in one process; database role separation is not process isolation.
 
 Polling starts **after** the initial log ID unless a checkpoint already exists. `Worker:ProviderLogPollSeconds` defaults to 15 (5-3600), `Worker:ProviderLogAgeWarningSeconds` to 300 (1-604800), and `Worker:ProviderLogCheckpointAgeWarningSeconds` to 600 (1-604800). Set checkpoint-age thresholds above the polling interval. `Worker:MonitorProviderCheckpoints=true` additionally requires `Worker:MonitoringEnabled=true`.
 
@@ -466,15 +476,16 @@ Pages, receipts, checkpoint changes, and applicable audit are atomic. URLs are r
 Build first, then run the suites individually. Integration tests require a running Docker daemon and apply the migration to disposable SQL Server containers; they do not target your configured application database.
 
 ```powershell
-dotnet build .\Auth.sln
-dotnet test .\Auth.UnitTests\Auth.UnitTests.csproj --no-build
-dotnet test .\Auth.IntegrationTests\Auth.IntegrationTests.csproj --no-build
+dotnet build .\Identity.sln
+dotnet test .\tests\Identity.UnitTests\Identity.UnitTests.csproj --no-build
+dotnet test .\tests\Identity.IntegrationTests\Identity.IntegrationTests.csproj --no-build
 node --test .\infra\auth0\step-up-evidence.test.js
 ```
 
 The Action test command requires Node.js; CI uses Node 22. Additional checks use the built Debug worker and restored EF tooling:
 
 ```powershell
+& .\infra\solution-rename.test.ps1
 & .\infra\compose-scope.test.ps1
 & .\infra\operational-monitor-worker.test.ps1
 & .\infra\operational-cleanup-worker.test.ps1
@@ -486,8 +497,8 @@ The worker checks create and clean up their own disposable containers and valida
 To test the migration image against a disposable SQL Server, build it and run:
 
 ```powershell
-docker build --file .\infra\Dockerfile.migrate --tag auth-ci:migrate .
-& .\infra\migration-image.test.ps1 -Image auth-ci:migrate
+docker build --file .\infra\Dockerfile.migrate --tag identity-ci:migrate .
+& .\infra\migration-image.test.ps1 -Image identity-ci:migrate
 ```
 
 The image contains an EF Core migration bundle rather than the SDK; it uses the same migration environment variables and validates them at startup. The test verifies migration application, repeat execution, and connection validation.
@@ -514,7 +525,7 @@ All three runtime images update their OS packages during the build. Rebuild regu
 ### Monitoring, audit, and retries
 
 - Monitor queue age, failed deliveries, email-provider failures, individual failed checks, missing worker activity, database health, and Auth0 log availability. Monitoring checks are independent but run sequentially, so timeouts can delay subsequent checks. Tune thresholds to the workload and test actual alert delivery.
-- The API emits fixed `AUTH_SECURITY_FAILURE` markers for `/v1` authentication failures, forbidden responses, and intentional tenant-inaccessible 404s. Ordinary 404s and rate-limited 429s are not counted; these are API response signals, not Auth0 login events. Do not enable request scopes or attach identity/request data through other logging providers.
+- The API emits fixed `IDENTITY_SECURITY_FAILURE` markers for `/v1` authentication failures, forbidden responses, and intentional tenant-inaccessible 404s. Ordinary 404s and rate-limited 429s are not counted; these are API response signals, not Auth0 login events. Do not enable request scopes or attach identity/request data through other logging providers.
 - The alert example starts at 20 matching responses in five minutes with one-minute evaluation. It expects resource-specific `ContainerAppConsoleLogs`, the configured environment/app, and an existing action group. Verify fresh log ingestion before deployment; missing logs cannot trigger a count alert. Monitor alert and ingestion health separately.
 - Audit is append-only for runtime identities and must be retained. The trigger metadata check does not prove historical integrity, privileged-activity coverage, or recoverability. Establish retention and recovery objectives, independently audit privileged access, and perform a documented restore test including encryption keys.
 - Invitation hashes validate acceptance; encrypted delivery material is removed after successful send or expiry. Keep required historical encryption keys until recovery and retention needs are satisfied. Maintenance does not delete audit records. Idempotency records expire after 24 hours but remain reserved until cleanup removes them.
@@ -555,20 +566,20 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full scope, deferred capabilities
 
 | Location | Responsibility |
 |---|---|
-| `src\Auth.Api\Features` | Feature endpoints and response mapping |
-| `Auth.Contracts\V1` | Versioned HTTP request and response contracts |
-| `Auth.Application\Features` | Use cases, provider-neutral ports, and results |
-| `Auth.Domain` | Pure membership/ownership rules and fixed permission catalog |
-| `Auth.Infrastructure\Persistence` | Feature stores/readers, EF entities/configuration, and SQL safeguards |
-| `Auth.Infrastructure\Security`, `Email` | Key Vault encryption and SendGrid adapters |
-| `Auth.Auth0` | Auth0-specific identity, MFA evidence, and log adapters |
-| `Auth.Worker` | Background-service host |
-| `src\Auth.ServiceDefaults`, `src\Auth.AppHost` | Shared hosting/telemetry and local orchestration |
-| `Auth.UnitTests`, `Auth.IntegrationTests` | Feature tests, HTTP/SQL tests, and composition checks |
+| `src\Identity.Api\Features` | Feature endpoints and response mapping |
+| `src\Identity.Contracts\V1` | Versioned HTTP request and response contracts |
+| `src\Identity.Application\Features` | Use cases, provider-neutral ports, and results |
+| `src\Identity.Domain` | Pure membership/ownership rules and fixed permission catalog |
+| `src\Identity.Infrastructure\Persistence` | Feature stores/readers, EF entities/configuration, and SQL safeguards |
+| `src\Identity.Infrastructure\Security`, `src\Identity.Infrastructure\Email` | Key Vault encryption and SendGrid adapters |
+| `src\Identity.Auth0` | Auth0-specific identity, MFA evidence, and log adapters |
+| `src\Identity.Worker` | Background-service host |
+| `src\Identity.ServiceDefaults`, `src\Identity.AppHost` | Shared hosting/telemetry and local orchestration |
+| `tests\Identity.UnitTests`, `tests\Identity.IntegrationTests` | Feature tests, HTTP/SQL tests, and composition checks |
 
 Features are organized within architectural boundaries. Endpoints call services or readers directly; there is **no mediator**. Larger features use meaningful use-case subfolders, not mandatory commands/queries/services layers. Shared types stay at the narrowest scope that needs them; use one type per matching file and folder-aligned namespaces.
 
-For example, invitation creation runs from `src\Auth.Api\Features\Invitations\Create` through `Auth.Application\Features\Invitations\Create` to `Auth.Infrastructure\Persistence\Invitations\Create`, with wire contracts in `Auth.Contracts\V1\Invitations`.
+For example, invitation creation runs from `src\Identity.Api\Features\Invitations\Create` through `src\Identity.Application\Features\Invitations\Create` to `src\Identity.Infrastructure\Persistence\Invitations\Create`, with wire contracts in `src\Identity.Contracts\V1\Invitations`.
 
 ### Adding an operation
 

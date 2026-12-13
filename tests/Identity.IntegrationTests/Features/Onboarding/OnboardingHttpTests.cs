@@ -1,0 +1,99 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using CreateOrganizationResponse = Identity.Contracts.V1.Onboarding.CreateOrganizationResponse;
+
+namespace Identity.IntegrationTests.Features.Onboarding;
+
+/// <summary>Verifies onboarding HTTP authentication, validation, and rate limiting.</summary>
+/// <param name="fixture">The migrated disposable database fixture.</param>
+[Collection(DatabaseCollection.Name)]
+public sealed class OnboardingHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
+{
+    /// <summary>Verifies bearer-authenticated registration and replay use the trusted provider profile.</summary>
+    [Fact]
+    public async Task ValidBearerCreatesAndReplaysRegistrationWithoutTrustingClientProfile()
+    {
+        using var key = RSA.Create(2048);
+        var identity = new FakeIdentityProvider();
+        using var factory = CreateFactory(key, identity);
+        using var client = CreateClient(factory);
+        using var health = await client.GetAsync("/health");
+        using var alive = await client.GetAsync("/alive");
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, alive.StatusCode);
+        var subject = Guid.NewGuid().ToString("N");
+        var token = Token(key, subject);
+        using var first = await Send(client, token, "request-1", " Example ");
+        using var replay = await Send(client, token, "request-1", "Example");
+        using var conflict = await Send(client, token, "request-1", "Different");
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal("no-store", first.Headers.CacheControl!.ToString());
+        Assert.True(first.Headers.Contains("X-Correlation-Id"));
+        var created = await first.Content.ReadFromJsonAsync<CreateOrganizationResponse>();
+        Assert.NotNull(created);
+        Assert.NotEqual(Guid.Empty, created.UserId);
+        Assert.NotEqual(Guid.Empty, created.OrganizationId);
+        Assert.NotEqual(Guid.Empty, created.MembershipId);
+        Assert.Equal(created, await replay.Content.ReadFromJsonAsync<CreateOrganizationResponse>());
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        await using var db = CreateContext();
+        var user = await db.Users.SingleAsync(x => x.Id == created.UserId);
+        Assert.Equal("verified@example.invalid", user.Email);
+        Assert.Equal("Provider Name", user.DisplayName);
+        Assert.Equal("Example", (await db.Organizations.SingleAsync(x => x.Id == created.OrganizationId)).Name);
+        Assert.Equal(3, await db.AuditRecords.CountAsync(x => x.OrganizationId == created.OrganizationId));
+    }
+
+    /// <summary>Verifies invalid requests and provider failures return non-disclosing problem details.</summary>
+    [Fact]
+    public async Task ValidationAndProviderFailuresReturnSafeProblemDetails()
+    {
+        using var key = RSA.Create(2048);
+        var identity = new FakeIdentityProvider { Verified = false };
+        using var factory = CreateFactory(key, identity);
+        using var client = CreateClient(factory);
+        var token = Token(key, Guid.NewGuid().ToString("N"));
+        using var noKey = await Send(client, token, null, "Name");
+        using var invalidName = await Send(client, token, "invalid-name", " ");
+        using var unverified = await Send(client, token, "unverified", "Name");
+        identity.Fail = true;
+        using var unavailable = await Send(client, token, "unavailable", "Name");
+        Assert.Equal(HttpStatusCode.BadRequest, noKey.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidName.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, unverified.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+        Assert.Equal("30", unavailable.Headers.RetryAfter!.ToString());
+        Assert.DoesNotContain("sensitive", await unavailable.Content.ReadAsStringAsync());
+        Assert.Contains("correlationId", await unavailable.Content.ReadAsStringAsync());
+        Assert.Equal(2, identity.Calls);
+    }
+
+    /// <summary>Verifies anonymous and authenticated onboarding requests have separate rate-limit quotas.</summary>
+    [Fact]
+    public async Task RateLimitsAnonymousAndAuthenticatedRequestsSeparately()
+    {
+        using var key = RSA.Create(2048);
+        var identity = new FakeIdentityProvider();
+        using var factory = CreateFactory(key, identity, anonymousLimit: 2, authenticatedLimit: 2);
+        using var client = CreateClient(factory);
+        using var first = await Send(client, null, null, "Name");
+        using var second = await Send(client, null, null, "Name");
+        using var limited = await Send(client, null, null, "Name");
+        Assert.Equal(HttpStatusCode.Unauthorized, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, second.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        var token = Token(key, Guid.NewGuid().ToString("N"));
+        using var authFirst = await Send(client, token, null, "Name");
+        using var authSecond = await Send(client, token, null, "Name");
+        using var authLimited = await Send(client, token, null, "Name");
+        Assert.Equal(HttpStatusCode.BadRequest, authFirst.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, authSecond.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, authLimited.StatusCode);
+        Assert.Equal(0, identity.Calls);
+    }
+
+}

@@ -1,10 +1,10 @@
-# Auth first-release architecture
+# Identity first-release architecture
 
 **Status:** This is the target architecture, not a claim of production readiness. The API, worker, migration and local development infrastructure use SQL; disposable-container tests do not establish Azure SQL compatibility. Release depends on target-environment verification and the operational decisions below.
 
 ## Scope and shape
 
-Auth is a multi-tenant IAM backend shared by SaaS applications. The first release targets **one API, one Azure SQL Database and one worker**, primarily for invitation email and durable retries. These are deployment components, not separate domain services. Aspire or Docker Compose may support local development; neither changes the production topology. Keep the existing .NET, EF Core and observability foundation where useful, without adding infrastructure solely for architectural symmetry.
+Identity is a multi-tenant IAM backend shared by SaaS applications. The first release targets **one API, one Azure SQL Database and one worker**, primarily for invitation email and durable retries. These are deployment components, not separate domain services. Aspire or Docker Compose may support local development; neither changes the production topology. Keep the existing .NET, EF Core and observability foundation where useful, without adding infrastructure solely for architectural symmetry.
 
 Auth0 hosts login, password reset and MFA. The API owns tenant authorization and business data; Auth0 owns authentication credentials and MFA enrollment. SendGrid, or an approved equivalent, sends invitation email. An Azure deployment can use managed secrets and application monitoring; no Azure resources or deployment currently exist.
 
@@ -13,7 +13,7 @@ The code is organized feature-first within the API, application, contracts and p
 ```mermaid
 flowchart LR
     User[User / application] -->|Hosted login| Auth0[Auth0]
-    User -->|Bearer token| API[Auth API]
+    User -->|Bearer token| API[Identity API]
     API --> DB[(Azure SQL Database)]
     Worker[Invitation worker] --> DB
     Worker --> Mail[Email provider]

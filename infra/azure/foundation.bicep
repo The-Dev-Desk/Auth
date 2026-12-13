@@ -97,8 +97,8 @@ resource database 'Microsoft.Sql/servers@2026-08-01-preview' = {
 
 resource databaseName 'Microsoft.Sql/servers/databases@2026-08-01-preview' = {
   parent: database
-  name: 'auth'
-	location: location
+  name: 'identity'
+  location: location
   sku: { name: 'GP_Gen5_2', tier: 'GeneralPurpose', family: 'Gen5', capacity: 2 }
   properties: { requestedBackupStorageRedundancy: 'Geo' }
 }

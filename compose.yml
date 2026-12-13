@@ -1,3 +1,5 @@
+name: identity
+
 services:
   database:
     image: mcr.microsoft.com/mssql/server:2022-latest@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
@@ -14,19 +16,21 @@ services:
       timeout: 3s
       retries: 20
   migrate:
+    image: identity-migrate
     build:
       context: .
       dockerfile: infra/Dockerfile.migrate
     environment:
-      AUTH_MIGRATION_CONNECTION: ${AUTH_MIGRATION_CONNECTION:?Set a local migration connection string}
+      IDENTITY_MIGRATION_CONNECTION: ${IDENTITY_MIGRATION_CONNECTION:?Set a local migration connection string}
     depends_on:
       database:
         condition: service_healthy
     restart: "no"
   api:
+    image: identity-api
     build:
       context: .
-      dockerfile: src/Auth.Api/Dockerfile
+      dockerfile: src/Identity.Api/Dockerfile
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       Iam__Enabled: ${IAM_ENABLED:-false}
@@ -39,16 +43,17 @@ services:
       Iam__InvitationsEnabled: ${IAM_INVITATIONS_ENABLED:-false}
       Iam__KeyVaultUri: ${IAM_KEYVAULT_URI:-}
       Iam__KeyVaultInvitationKeySecretName: ${IAM_KEYVAULT_INVITATION_KEY_SECRET_NAME:-}
-      ConnectionStrings__Auth: ${AUTH_API_CONNECTION:-}
+      ConnectionStrings__Identity: ${IDENTITY_API_CONNECTION:-}
     ports:
       - "127.0.0.1:${API_PORT:-18080}:8080"
     depends_on:
       migrate:
         condition: service_completed_successfully
   worker:
+    image: identity-worker
     build:
       context: .
-      dockerfile: Auth.Worker/Dockerfile
+      dockerfile: src/Identity.Worker/Dockerfile
     environment:
       DOTNET_ENVIRONMENT: Development
       Worker__InvitationDeliveryEnabled: ${INVITATION_DELIVERY_ENABLED:-false}
@@ -62,7 +67,7 @@ services:
       Worker__InvitationKeySecretName: ${IAM_KEYVAULT_INVITATION_KEY_SECRET_NAME:-}
       Worker__SendGridApiKey: ${SENDGRID_API_KEY:-}
       Worker__SendGridSenderEmail: ${SENDGRID_SENDER_EMAIL:-}
-      ConnectionStrings__Auth: ${AUTH_WORKER_CONNECTION:-}
+      ConnectionStrings__Identity: ${IDENTITY_WORKER_CONNECTION:-}
       Worker__ProviderLogsEnabled: ${PROVIDER_LOGS_ENABLED:-false}
       Worker__Auth0Issuer: ${AUTH0_LOG_ISSUER:-}
       Worker__Auth0ClientId: ${AUTH0_LOG_CLIENT_ID:-}
@@ -70,7 +75,7 @@ services:
       Worker__Auth0InitialLogId: ${AUTH0_LOG_INITIAL_ID:-}
       Worker__ProviderLogPollSeconds: ${AUTH0_LOG_POLL_SECONDS:-15}
       Worker__ProviderLogAgeWarningSeconds: ${AUTH0_LOG_AGE_WARNING_SECONDS:-300}
-      ConnectionStrings__AuthProviderLogs: ${AUTH_PROVIDER_LOG_CONNECTION:-}
+      ConnectionStrings__IdentityProviderLogs: ${IDENTITY_PROVIDER_LOG_CONNECTION:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
