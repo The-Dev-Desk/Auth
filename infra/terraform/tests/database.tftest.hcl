@@ -208,6 +208,8 @@ run "development_workloads_keep_api_private" {
       azurerm_container_app.api[0].template[0].max_replicas == 10 &&
       azurerm_container_app.web[0].template[0].min_replicas == 0 &&
       azurerm_container_app.web[0].template[0].max_replicas == 10 &&
+      azurerm_container_app.web[0].template[0].container[0].cpu == 0.25 &&
+      azurerm_container_app.web[0].template[0].container[0].memory == "0.5Gi" &&
       contains([for value in azurerm_container_app.api[0].template[0].container[0].env : "${value.name}=${value.value}"], "Iam__Enabled=false") &&
       length(azurerm_role_assignment.development_registry_secret) == 2
     )
@@ -356,6 +358,8 @@ run "invitation_delivery_is_private_and_secret_scoped" {
       length(azurerm_container_app.worker[0].ingress) == 0 &&
       azurerm_container_app.worker[0].template[0].min_replicas == 1 &&
       azurerm_container_app.worker[0].template[0].max_replicas == 1 &&
+      azurerm_container_app.worker[0].template[0].container[0].cpu == 0.5 &&
+      azurerm_container_app.worker[0].template[0].container[0].memory == "1Gi" &&
       length(azurerm_role_assignment.invitation_key) == 2 &&
       length(azurerm_role_assignment.worker_secrets) == 2 &&
       length(azurerm_role_assignment.development_registry_secret) == 4 &&
@@ -397,6 +401,8 @@ run "worker_can_remain_idle_during_adoption" {
     condition = (
       length(azurerm_container_app.worker[0].ingress) == 0 &&
       azurerm_container_app.worker[0].template[0].min_replicas == 0 &&
+      azurerm_container_app.worker[0].template[0].container[0].cpu == 0.25 &&
+      azurerm_container_app.worker[0].template[0].container[0].memory == "0.5Gi" &&
       length(azurerm_role_assignment.invitation_key) == 0 &&
       length(azurerm_role_assignment.worker_secrets) == 1
     )
@@ -481,6 +487,8 @@ run "production_apps_use_private_registry" {
       azurerm_container_app.api[0].template[0].max_replicas == 4 &&
       azurerm_container_app.web[0].template[0].min_replicas == 1 &&
       azurerm_container_app.web[0].template[0].max_replicas == 4 &&
+      azurerm_container_app.web[0].template[0].container[0].cpu == 0.5 &&
+      azurerm_container_app.web[0].template[0].container[0].memory == "1Gi" &&
       azurerm_container_app.api[0].registry[0].server == "example.azurecr.io" &&
       length(azurerm_role_assignment.registry_pull) == 4 &&
       azapi_resource.migration_job[0].body.properties.configuration.triggerType == "Manual"

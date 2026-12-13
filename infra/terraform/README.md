@@ -17,7 +17,8 @@ the Container Apps ingress.
   when its free allowance is exhausted. Container Apps use an external
   registry and the SQL and vault endpoints use restricted public networking
   and subnet service endpoints. The API and web apps scale to zero, which can
-  cause cold-start delays.
+  cause cold-start delays. The development web app and idle worker use
+  0.25 vCPU and 0.5 GiB; an active worker uses 0.5 vCPU and 1 GiB.
 - **Production:** provisioned SQL with geo-redundant backups, a Premium Azure
   Container Registry, and private SQL, Key Vault, and registry endpoints. The
   public HTTPS SPA and internal API share a VNet-integrated Container Apps

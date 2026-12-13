@@ -1,6 +1,9 @@
 locals {
   deliver_invitations = local.deploy_apps && var.invitation_delivery != null
   manage_worker       = local.deploy_apps && var.worker != null
+  worker_active = var.worker == null ? false : (
+    var.invitation_delivery != null || var.worker.maintenance_enabled || var.worker.monitoring_enabled || var.worker.provider_logs != null
+  )
   worker_secret_names = merge(
     var.worker == null ? {} : { database = var.worker.database_secret_name },
     var.invitation_delivery == null ? {} : { sendgrid = var.invitation_delivery.sendgrid_secret_name },
@@ -72,13 +75,13 @@ resource "azurerm_container_app" "worker" {
     }
   }
   template {
-    min_replicas = var.invitation_delivery != null || var.worker.maintenance_enabled || var.worker.monitoring_enabled || var.worker.provider_logs != null ? 1 : 0
+    min_replicas = local.worker_active ? 1 : 0
     max_replicas = 1
     container {
       name   = "worker"
       image  = var.app_images.worker
-      cpu    = 0.5
-      memory = "1Gi"
+      cpu    = local.development && !local.worker_active ? 0.25 : 0.5
+      memory = local.development && !local.worker_active ? "0.5Gi" : "1Gi"
       dynamic "env" {
         for_each = merge(
           {
