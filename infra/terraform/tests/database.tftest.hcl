@@ -212,6 +212,7 @@ run "development_workloads_keep_api_private" {
       azurerm_container_app.web[0].template[0].max_replicas == 10 &&
       azurerm_container_app.web[0].template[0].container[0].cpu == 0.25 &&
       azurerm_container_app.web[0].template[0].container[0].memory == "0.5Gi" &&
+      one([for value in azurerm_container_app.web[0].template[0].container[0].env : value.value if value.name == "API_FORWARDED_FOR_HEADER"]) == "\"\"" &&
       contains([for value in azurerm_container_app.api[0].template[0].container[0].env : "${value.name}=${value.value}"], "Iam__Enabled=false") &&
       length(azurerm_role_assignment.development_registry_secret) == 2
     )
@@ -491,6 +492,7 @@ run "production_apps_use_private_registry" {
       azurerm_container_app.web[0].template[0].max_replicas == 4 &&
       azurerm_container_app.web[0].template[0].container[0].cpu == 0.5 &&
       azurerm_container_app.web[0].template[0].container[0].memory == "1Gi" &&
+      one([for value in azurerm_container_app.web[0].template[0].container[0].env : value.value if value.name == "API_FORWARDED_FOR_HEADER"]) == "\"\"" &&
       azurerm_container_app.api[0].registry[0].server == "example.azurecr.io" &&
       length(azurerm_role_assignment.registry_pull) == 4 &&
       azapi_resource.migration_job[0].body.properties.configuration.triggerType == "Manual"

@@ -45,6 +45,11 @@ jobs:
       - run: npm run lint
       - run: npm run test
       - run: npm run build
+      - name: Build web image for proxy test
+        run: docker build --file Dockerfile --tag identity-proxy-verification:local --build-arg VITE_AUTH0_DOMAIN --build-arg VITE_AUTH0_CLIENT_ID --build-arg VITE_AUTH0_AUDIENCE ..
+      - name: Verify web proxy headers
+        shell: pwsh
+        run: ./nginx-proxy.test.ps1
 
   build-and-test:
     runs-on: ubuntu-latest
