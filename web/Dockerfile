@@ -9,6 +9,9 @@ ARG VITE_AUTH0_AUDIENCE
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
+USER root
+RUN apk upgrade --no-cache
+USER 101
 ENV API_FORWARDED_FOR_HEADER='$remote_addr'
 ENV NGINX_ENVSUBST_FILTER=^(API_UPSTREAM|API_FORWARDED_FOR_HEADER)$
 COPY web/nginx.conf.template /etc/nginx/templates/default.conf.template

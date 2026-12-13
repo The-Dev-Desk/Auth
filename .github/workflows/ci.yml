@@ -50,6 +50,23 @@ jobs:
       - name: Verify web proxy headers
         shell: pwsh
         run: ./nginx-proxy.test.ps1
+      - name: Report all high and critical web image vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: identity-proxy-verification:local
+          version: v0.76.1
+          severity: HIGH,CRITICAL
+          exit-code: '0'
+      - name: Scan web image for vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: identity-proxy-verification:local
+          version: v0.76.1
+          severity: HIGH,CRITICAL
+          ignore-unfixed: 'true'
+          exit-code: '1'
 
   build-and-test:
     runs-on: ubuntu-latest
