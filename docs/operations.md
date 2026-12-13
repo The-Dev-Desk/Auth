@@ -10,7 +10,7 @@ resources until its deployment behavior and plan have been reviewed.
 
 Provision existing subnets/private DNS, database users and role memberships, secret values, image access, backups, and alert destinations separately. Principal IDs are used for role assignments; Client IDs select user-assigned identities. Review obsolete grants, egress, regional availability, cost, and effective permissions. Serialize migration executions and restrict migration-job permissions. Mock-plan checks do not verify Azure identity, networking, permissions, or probe isolation.
 
-The API, worker, and migration images update their OS packages during the build. The web image uses its Nginx base image without a separate package upgrade step. Rebuild all images regularly with fresh base images and without cached package-update layers (for example, `docker build --pull --no-cache` with the appropriate Dockerfile), then scan and review each resulting image before deploying its digest. Previously built images are not patched automatically.
+The API, web, worker, and migration images update their OS packages during the build. Rebuild all images regularly with fresh base images and without cached package-update layers (for example, `docker build --pull --no-cache` with the appropriate Dockerfile), then scan and review each resulting image before deploying its digest. Previously built images are not patched automatically.
 
 ### Deployment automation
 
