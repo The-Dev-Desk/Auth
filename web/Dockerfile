@@ -1,0 +1,15 @@
+FROM node:24-alpine AS build
+WORKDIR /app
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+ARG VITE_AUTH0_DOMAIN
+ARG VITE_AUTH0_CLIENT_ID
+ARG VITE_AUTH0_AUDIENCE
+RUN npm run build
+
+FROM nginxinc/nginx-unprivileged:1.29-alpine
+ENV NGINX_ENVSUBST_FILTER=^API_UPSTREAM$
+COPY web/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /app/dist/ /usr/share/nginx/html/
+EXPOSE 8080

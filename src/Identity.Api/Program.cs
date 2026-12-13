@@ -69,6 +69,9 @@ public class Program
 
         if (iamEnabled)
         {
+            if (!builder.Configuration.GetValue("Iam:TenantMfaRequired", true))
+                app.Logger.LogWarning("MFA enforcement is disabled for tenant administration and organization creation.");
+
             app.UseMiddleware<SecurityFailureMonitoringMiddleware>();
             app.Use(async (context, next) =>
             {

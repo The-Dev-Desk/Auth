@@ -1,0 +1,87 @@
+# Identity web
+
+The approved scope and stack are in [PLAN.md](PLAN.md). This is a pre-release
+React SPA; it is not ready to protect real users or data. The API remains the
+authority for authentication evidence, permissions, and tenant isolation.
+
+The SPA uses an indigo, slate, and sky-blue brand palette. The reusable
+desk-shaped SVG marks are in [public/brand](public/brand): `mark.svg` is for
+light backgrounds and `mark-dark.svg` is for dark backgrounds. The SPA itself
+currently uses the light theme. This branding does not change Auth0's hosted
+login or email templates.
+
+To customize the SPA, update the name, mark URL, and palette in
+[`src/brand.ts`](src/brand.ts), and replace the image under `public/brand`.
+The browser title and favicon use the configured name and mark after the
+application starts.
+
+## Local setup
+
+Prerequisites: Node.js and npm, the Identity API running at
+`https://localhost:7225`, and the API's SQL and Auth0 configuration described
+in the [repository README](../README.md). IAM routes are disabled until the
+API is configured. Trust the .NET development HTTPS certificate locally
+(`dotnet dev-certs https --trust`).
+
+1. In your own Auth0 tenant, create a **Single Page Application** for this
+   frontend. Set Allowed Callback URLs, Allowed Logout
+   URLs, and Allowed Web Origins to `http://localhost:5173`. Enable the
+   appropriate database connection and Universal Login sign-up.
+2. Copy `.env.example` to `.env.local` and fill in your Auth0 domain, SPA client
+   ID, and existing Identity API Identifier (audience). These values are public client
+   configuration, not secrets. Never put a client secret or Management API
+   credential in any `VITE_` variable.
+3. Configure the API's issuer and audience to match the tenant and API
+   Identifier. Add the SPA client ID to the API's allowed MFA clients. For
+   test-only local MVP development, MFA enforcement is disabled; verified email
+   remains required. See the repository README for the security risk and the
+   MFA release gate. The SPA does not itself enforce or manufacture MFA evidence.
+4. From `web`, run `npm ci`, then `npm run dev`. Open
+   `http://localhost:5173`.
+
+Vite proxies `/v1` to the HTTPS API, so the browser uses the same local origin.
+The proxy verifies the API certificate; if Node does not use the Windows trust
+store, set `NODE_USE_SYSTEM_CA=1` in the shell before starting Vite. Do not
+disable certificate verification. The local HTTP address is for loopback
+development only. Deployments need HTTPS, an SPA fallback for deep links, and
+a same-origin `/v1` reverse proxy; the Vite development proxy is not a
+production server.
+
+## Invitations
+
+Invitation creation requires `Iam:InvitationsEnabled` and the configured
+worker, SendGrid and Key Vault described in the repository README. The current
+worker needs managed identity for Key Vault, so real delivery is not available
+on an ordinary local desktop. Point `Worker:AcceptanceUri` to the deployed
+HTTPS SPA's `/invitations/accept` route. The SPA removes the secret from the
+URL immediately, retains it in tab-scoped session storage across Auth0
+redirects, and clears it after acceptance or sign-out. No analytics or
+third-party scripts should be added to the acceptance page.
+
+For hosted development, [Dockerfile](Dockerfile) builds the SPA with the three
+public `VITE_AUTH0_*` build arguments and serves it on port 8080. Rebuild the
+image when these values change. Set `API_UPSTREAM` to the
+internal API's hostname (without a scheme or port); the server proxies `/v1/`
+over HTTPS with certificate validation. Place it behind an HTTPS-terminating
+ingress and configure Auth0 for the resulting SPA origin. The container does
+not expose an API or provide HTTPS by itself. Use test data only.
+Each deployment must supply its own Auth0 values. GitHub Actions can provide
+these public values as environment variables at build time; they are embedded
+in the browser bundle and are not secrets. Keep server credentials in a secret
+manager, not in frontend build arguments or source control. The repository's
+CI builds with example values and does not deploy to Azure.
+
+The frontend retains an idempotency key and the original payload in tab-scoped
+session storage when creation is uncertain, and reuses them for the same
+request. After 23 hours it refuses to retry that request automatically: inspect
+the organization or invitation in the API first before starting a new request.
+After reconciling, close the browser tab to remove this retry state if you need
+to begin the same request again. Do not assume a network error means a creation
+failed.
+
+## Checks
+
+Run `npm run test`, `npm run lint`, and `npm run build`. The build requires the
+three public Auth0 values from `.env.local` or the build environment. These
+checks do not verify the live Auth0 configuration, MFA, email delivery, or the
+end-to-end API workflow.
