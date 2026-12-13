@@ -225,8 +225,8 @@ resource "azurerm_container_app" "web" {
     container {
       name   = "web"
       image  = var.app_images.web
-      cpu    = 0.5
-      memory = "1Gi"
+      cpu    = local.development ? 0.25 : 0.5
+      memory = local.development ? "0.5Gi" : "1Gi"
       env {
         name  = "API_UPSTREAM"
         value = azurerm_container_app.api[0].ingress[0].fqdn
