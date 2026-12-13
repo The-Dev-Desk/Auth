@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-azure-foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+      - name: Install pinned Bicep compiler
+        run: az bicep install --version v0.49.2
+      - name: Compile and validate the foundation
+        shell: pwsh
+        run: ./infra/azure/foundation.test.ps1
+      - name: Compile and validate secret-level runtime access
+        shell: pwsh
+        run: ./infra/azure/keyvault-runtime-access.test.ps1
+      - name: Compile and validate migration job
+        shell: pwsh
+        run: ./infra/azure/migration-job.test.ps1
+      - name: Compile and validate API workload
+        shell: pwsh
+        run: ./infra/azure/api-workload.test.ps1
+      - name: Compile and validate the security failure alert
+        shell: pwsh
+        run: ./infra/azure/security-failure-alert.test.ps1
+      - name: Compile and validate the single worker workload
+        shell: pwsh
+        run: ./infra/azure/delivery-workload.test.ps1
+
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Auth0 Action tests
+        run: node --test infra/auth0/step-up-evidence.test.js
+      - name: Verify Compose scope
+        shell: pwsh
+        run: ./infra/compose-scope.test.ps1
+      - name: Check temporary solution membership parity
+        shell: pwsh
+        run: |
+          $classic = @(dotnet sln Auth.sln list)
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list Auth.sln projects.' }
+          $openSolution = @(dotnet sln Auth.slnx list)
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list Auth.slnx projects.' }
+          if (($classic -join "`n") -cne ($openSolution -join "`n")) {
+            throw 'Auth.sln and the temporary Auth.slnx compatibility solution differ.'
+          }
+      - name: Restore
+        run: dotnet restore Auth.sln
+      - name: Restore migration tooling
+        run: dotnet tool restore
+      - name: Build
+        run: dotnet build Auth.sln --configuration Release --no-restore
+      - name: Verify monitoring failure isolation
+        shell: pwsh
+        run: ./infra/operational-monitor-worker.test.ps1 -Configuration Release
+      - name: Verify cleanup failure isolation
+        shell: pwsh
+        run: ./infra/operational-cleanup-worker.test.ps1 -Configuration Release
+      - name: Verify single worker co-hosting
+        shell: pwsh
+        run: ./infra/single-worker.test.ps1 -Configuration Release
+      - name: Unit tests
+        run: dotnet test Auth.UnitTests/Auth.UnitTests.csproj --configuration Release --no-build --logger "trx;LogFileName=unit.trx" --results-directory TestResults
+      - name: SQL integration tests
+        run: dotnet test Auth.IntegrationTests/Auth.IntegrationTests.csproj --configuration Release --no-build --logger "trx;LogFileName=integration.trx" --results-directory TestResults
+      - name: Verify test discovery
+        shell: pwsh
+        run: |
+          foreach ($file in @('TestResults/unit.trx', 'TestResults/integration.trx')) {
+            [xml]$result = Get-Content -Raw $file
+            $counters = $result.TestRun.ResultSummary.Counters
+            if ([int]$counters.executed -lt 1 -or [int]$counters.failed -ne 0) {
+              throw "Tests did not execute successfully: $file"
+            }
+          }
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-results
+          path: TestResults/*.trx
+          if-no-files-found: warn
+
+  scan-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            dockerfile: src/Auth.Api/Dockerfile
+          - name: worker
+            dockerfile: Auth.Worker/Dockerfile
+          - name: migrate
+            dockerfile: infra/Dockerfile.migrate
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+      - name: Build image
+        run: docker build --file "${{ matrix.dockerfile }}" --tag "auth-ci:${{ matrix.name }}" .
+      - name: Report all high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: auth-ci:${{ matrix.name }}
+          version: v0.76.1
+          severity: HIGH,CRITICAL
+          exit-code: '0'
+      - name: Scan image for vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: auth-ci:${{ matrix.name }}
+          version: v0.76.1
+          severity: HIGH,CRITICAL
+          ignore-unfixed: 'true'
+          exit-code: '1'

@@ -1,0 +1,78 @@
+services:
+  database:
+    image: mcr.microsoft.com/mssql/server:2022-latest@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in a local secret source}
+    volumes:
+      - database-data:/var/opt/mssql
+    ports:
+      - "127.0.0.1:${DATABASE_PORT:-14333}:1433"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' -b >/dev/null"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.migrate
+    environment:
+      AUTH_MIGRATION_CONNECTION: ${AUTH_MIGRATION_CONNECTION:?Set a local migration connection string}
+    depends_on:
+      database:
+        condition: service_healthy
+    restart: "no"
+  api:
+    build:
+      context: .
+      dockerfile: src/Auth.Api/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      Iam__Enabled: ${IAM_ENABLED:-false}
+      Iam__Issuer: ${IAM_ISSUER:-}
+      Iam__Audience: ${IAM_AUDIENCE:-}
+      Iam__Auth0ClientId: ${IAM_AUTH0_CLIENT_ID:-}
+      Iam__Auth0ClientSecret: ${IAM_AUTH0_CLIENT_SECRET:-}
+      Iam__TenantMfaClaimNamespace: ${IAM_TENANT_MFA_CLAIM_NAMESPACE:-}
+      Iam__TenantMfaAllowedClients__0: ${IAM_TENANT_MFA_ALLOWED_CLIENT_ID:-}
+      Iam__InvitationsEnabled: ${IAM_INVITATIONS_ENABLED:-false}
+      Iam__KeyVaultUri: ${IAM_KEYVAULT_URI:-}
+      Iam__KeyVaultInvitationKeySecretName: ${IAM_KEYVAULT_INVITATION_KEY_SECRET_NAME:-}
+      ConnectionStrings__Auth: ${AUTH_API_CONNECTION:-}
+    ports:
+      - "127.0.0.1:${API_PORT:-18080}:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  worker:
+    build:
+      context: .
+      dockerfile: Auth.Worker/Dockerfile
+    environment:
+      DOTNET_ENVIRONMENT: Development
+      Worker__InvitationDeliveryEnabled: ${INVITATION_DELIVERY_ENABLED:-false}
+      Worker__MaintenanceEnabled: ${WORKER_MAINTENANCE_ENABLED:-false}
+      Worker__MonitoringEnabled: ${WORKER_MONITORING_ENABLED:-false}
+      Worker__MonitoringIntervalSeconds: ${WORKER_MONITORING_INTERVAL_SECONDS:-60}
+      Worker__OldestDueWarningSeconds: ${WORKER_OLDEST_DUE_WARNING_SECONDS:-300}
+      Worker__MonitorProviderCheckpoints: ${WORKER_MONITOR_PROVIDER_CHECKPOINTS:-false}
+      Worker__AcceptanceUri: ${INVITATION_ACCEPTANCE_URI:-}
+      Worker__KeyVaultUri: ${IAM_KEYVAULT_URI:-}
+      Worker__InvitationKeySecretName: ${IAM_KEYVAULT_INVITATION_KEY_SECRET_NAME:-}
+      Worker__SendGridApiKey: ${SENDGRID_API_KEY:-}
+      Worker__SendGridSenderEmail: ${SENDGRID_SENDER_EMAIL:-}
+      ConnectionStrings__Auth: ${AUTH_WORKER_CONNECTION:-}
+      Worker__ProviderLogsEnabled: ${PROVIDER_LOGS_ENABLED:-false}
+      Worker__Auth0Issuer: ${AUTH0_LOG_ISSUER:-}
+      Worker__Auth0ClientId: ${AUTH0_LOG_CLIENT_ID:-}
+      Worker__Auth0ClientSecret: ${AUTH0_LOG_CLIENT_SECRET:-}
+      Worker__Auth0InitialLogId: ${AUTH0_LOG_INITIAL_ID:-}
+      Worker__ProviderLogPollSeconds: ${AUTH0_LOG_POLL_SECONDS:-15}
+      Worker__ProviderLogAgeWarningSeconds: ${AUTH0_LOG_AGE_WARNING_SECONDS:-300}
+      ConnectionStrings__AuthProviderLogs: ${AUTH_PROVIDER_LOG_CONNECTION:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+volumes:
+  database-data:

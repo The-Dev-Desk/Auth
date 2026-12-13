@@ -1,0 +1,345 @@
+using Auth.Domain;
+using Auth.Infrastructure.Persistence;
+using Auth.Infrastructure.Persistence.Configurations;
+using Auth.Infrastructure.Persistence.Database;
+using Auth.Infrastructure.Persistence.Entities;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Xunit;
+
+namespace Auth.IntegrationTests.Persistence;
+
+/// <summary>Integration tests for database migrations, schema constraints, and seeded authorization data.</summary>
+/// <param name="fixture">The shared database fixture used by the tests.</param>
+[Collection(DatabaseCollection.Name)]
+public sealed class DatabaseTests(DatabaseFixture fixture)
+{
+    private static readonly string[] ExpectedTables =
+    [
+        "AuditRecords", "ExternalIdentities", "IdempotencyRecords", "Invitations", "Memberships",
+        "Organizations", "OutboxSecrets", "Permissions", "ProviderEventReceipts", "ProviderIngestionCheckpoints",
+        "RolePermissions", "Roles", "Users", "__EFMigrationsHistory"
+    ];
+
+    /// <summary>Verifies that the migrated baseline contains exactly the expected application tables.</summary>
+    [Fact]
+    public async Task BaselineContainsOnlyExpectedApplicationTables()
+    {
+        await using var db = fixture.CreateContext();
+        var names = await db.Database.SqlQueryRaw<string>("""
+            SELECT name AS [Value] FROM sys.tables
+            WHERE schema_id = SCHEMA_ID(N'dbo')
+            ORDER BY name COLLATE Latin1_General_100_BIN2
+            """).ToArrayAsync();
+        Assert.Equal(ExpectedTables, names);
+    }
+
+    /// <summary>Applies the initial migration and executes a core procedure under a case-sensitive collation.</summary>
+    [Fact]
+    public async Task InitialMigrationAndCoreProcedureWorkWithCaseSensitiveIdentifiers()
+    {
+        var databaseName = $"AuthCaseSensitive_{Guid.NewGuid():N}";
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString) { InitialCatalog = "master" };
+        await using var master = new SqlConnection(connection.ConnectionString);
+        await master.OpenAsync();
+        await using (var create = new SqlCommand($"CREATE DATABASE [{databaseName}] COLLATE Latin1_General_100_CS_AS_SC", master))
+        {
+            await create.ExecuteNonQueryAsync();
+        }
+
+        connection.InitialCatalog = databaseName;
+        var options = new DbContextOptionsBuilder<AuthDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(AuthDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var context = new AuthDbContext(options);
+        try
+        {
+            await context.Database.MigrateAsync();
+            var names = await context.Database.SqlQueryRaw<string>("""
+                SELECT name AS [Value] FROM sys.tables
+                WHERE schema_id = SCHEMA_ID(N'dbo')
+                ORDER BY name COLLATE Latin1_General_100_BIN2
+                """).ToArrayAsync();
+            Assert.Equal(ExpectedTables, names);
+            await AssertSchemaObjectNames(context);
+
+            var userId = Guid.NewGuid();
+            var organizationId = Guid.NewGuid();
+            var membershipId = Guid.NewGuid();
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateUserAndOrganization
+                    @UserId={userId}, @DisplayName={"Owner"}, @Email={"owner@example.invalid"},
+                    @NormalizedEmail={"OWNER@EXAMPLE.INVALID"}, @OrganizationId={organizationId},
+                    @OrganizationName={"Organization"}, @MembershipId={membershipId};
+                """);
+            Assert.True(await context.Users.AnyAsync(user => user.Id == userId));
+            Assert.True(await context.Memberships.AnyAsync(membership => membership.Id == membershipId));
+        }
+        finally
+        {
+            await context.Database.EnsureDeletedAsync();
+        }
+    }
+
+    /// <summary>Verifies the expected procedure, trigger, role, constraint, and naming inventories.</summary>
+    /// <param name="context">The migrated database context to inspect.</param>
+    /// <returns>A task that completes after all schema object names are verified.</returns>
+    private static async Task AssertSchemaObjectNames(AuthDbContext context)
+    {
+        (string Sql, string[] Expected)[] inventories =
+        [
+            ("SELECT name AS [Value] FROM sys.procedures WHERE schema_id = SCHEMA_ID(N'dbo')",
+            [
+                "usp_AddMembership", "usp_ChangeMembershipRole", "usp_CreateOrganization", "usp_CreateUserAndMembership",
+                "usp_CreateUserAndOrganization", "usp_GetAuditHealth", "usp_GetProviderCheckpointHealth", "usp_LockCore",
+                "usp_ReconcileProviderReceipts", "usp_RemoveMembership", "usp_ReplayFailedInvitationDelivery",
+                "usp_ReplayProviderLogs", "usp_TransferOwnership", "usp_UpdateOrganization", "usp_UpdateTenantDisplayName",
+                "usp_ValidateMemberRole"
+            ]),
+            ("SELECT name AS [Value] FROM sys.objects WHERE type = 'TR' AND schema_id = SCHEMA_ID(N'dbo')",
+            ["TR_AuditRecords_AppendOnly", "TR_Permissions_Protect", "TR_RolePermissions_Protect", "TR_Roles_Protect"]),
+            ("SELECT name AS [Value] FROM sys.database_principals WHERE type = 'R' AND is_fixed_role = 0 AND principal_id > 4",
+            ["ApiRuntime", "CoreRuntime", "ProviderLogRuntime", "WorkerRuntime"]),
+            ("SELECT name AS [Value] FROM sys.table_types WHERE schema_id = SCHEMA_ID(N'dbo')",
+            ["ProviderEventIds"]),
+            ("SELECT name AS [Value] FROM sys.check_constraints WHERE schema_id = SCHEMA_ID(N'dbo')",
+            [
+                "CK_AuditRecords_AfterJson", "CK_AuditRecords_BeforeJson", "CK_ExternalIdentities_Issuer",
+                "CK_ExternalIdentities_Subject", "CK_IdempotencyRecords_Key", "CK_IdempotencyRecords_Operation",
+                "CK_IdempotencyRecords_PrincipalHash", "CK_IdempotencyRecords_RequestHash", "CK_IdempotencyRecords_ResponseJson",
+                "CK_Invitations_Acceptance", "CK_Invitations_NormalizedEmail", "CK_Invitations_Role", "CK_Invitations_Status",
+                "CK_Invitations_TokenHash", "CK_Memberships_RoleCode", "CK_Memberships_TenantDisplayName",
+                "CK_Organizations_Status", "CK_OutboxSecrets_Ciphertext", "CK_OutboxSecrets_DeliveryLease",
+                "CK_OutboxSecrets_DeliveryStatus", "CK_OutboxSecrets_KeyVersion", "CK_OutboxSecrets_Nonce", "CK_OutboxSecrets_Tag",
+                "CK_Permissions_Code", "CK_ProviderEventReceipts_EventId", "CK_ProviderEventReceipts_Issuer",
+                "CK_ProviderIngestionCheckpoints_Issuer", "CK_ProviderIngestionCheckpoints_Url", "CK_Roles_Code", "CK_Users_Status"
+            ]),
+            ("SELECT name AS [Value] FROM sys.default_constraints WHERE schema_id = SCHEMA_ID(N'dbo')",
+            [
+                "DF_Invitations_Version", "DF_Memberships_Version", "DF_Organizations_InvariantRevision", "DF_Organizations_Version",
+                "DF_OutboxSecrets_DeliveryAttempts", "DF_OutboxSecrets_DeliveryAvailableAt", "DF_OutboxSecrets_DeliveryStatus",
+                "DF_ProviderIngestionCheckpoints_Version", "DF_Users_InvariantRevision"
+            ])
+        ];
+
+        foreach (var (sql, expected) in inventories)
+        {
+            var actual = await context.Database.SqlQueryRaw<string>(sql).ToArrayAsync();
+            Assert.Equal(expected.Order(StringComparer.Ordinal), actual.Order(StringComparer.Ordinal));
+        }
+
+        var columns = await context.Database.SqlQueryRaw<string>("""
+            SELECT t.name + N'.' + c.name AS [Value] FROM sys.columns c
+            JOIN sys.tables t ON c.object_id = t.object_id
+            WHERE t.schema_id = SCHEMA_ID(N'dbo') AND t.name <> N'__EFMigrationsHistory'
+            """).ToArrayAsync();
+        Assert.NotEmpty(columns);
+        Assert.All(columns, name => Assert.Matches("^[A-Z][A-Za-z0-9]*\\.[A-Z][A-Za-z0-9]*$", name));
+
+        var primaryKeys = await context.Database.SqlQueryRaw<string>("""
+            SELECT k.name AS [Value] FROM sys.key_constraints k
+            JOIN sys.tables t ON k.parent_object_id = t.object_id
+            WHERE k.type = 'PK' AND t.schema_id = SCHEMA_ID(N'dbo') AND t.name <> N'__EFMigrationsHistory'
+            """).ToArrayAsync();
+        Assert.Equal(ExpectedTables.Where(name => name != "__EFMigrationsHistory").Select(name => $"PK_{name}").Order(StringComparer.Ordinal),
+            primaryKeys.Order(StringComparer.Ordinal));
+
+        var invalidNames = await context.Database.SqlQueryRaw<string>("""
+            SELECT ObjectName AS [Value]
+            FROM (
+                SELECT k.name AS ObjectName, N'AK_' + t.name + N'_' AS ExpectedPrefix
+                FROM sys.key_constraints k JOIN sys.tables t ON k.parent_object_id = t.object_id
+                WHERE k.type = 'UQ' AND t.schema_id = SCHEMA_ID(N'dbo')
+                UNION ALL
+                SELECT f.name, N'FK_' + t.name + N'_' FROM sys.foreign_keys f
+                JOIN sys.tables t ON f.parent_object_id = t.object_id WHERE t.schema_id = SCHEMA_ID(N'dbo')
+                UNION ALL
+                SELECT i.name, N'IX_' + t.name + N'_' FROM sys.indexes i
+                JOIN sys.tables t ON i.object_id = t.object_id
+                WHERE t.schema_id = SCHEMA_ID(N'dbo') AND i.name IS NOT NULL
+                    AND i.is_primary_key = 0 AND i.is_unique_constraint = 0
+                    AND t.name <> N'__EFMigrationsHistory'
+            ) AS objects
+            WHERE LEFT(ObjectName, LEN(ExpectedPrefix)) COLLATE Latin1_General_100_BIN2
+                <> ExpectedPrefix COLLATE Latin1_General_100_BIN2
+            """).ToArrayAsync();
+        Assert.Empty(invalidNames);
+    }
+
+    /// <summary>Verifies that the initial migration can be reversed to the empty migration state.</summary>
+    [Fact]
+    public async Task InitialMigrationCanBeReversed()
+    {
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            InitialCatalog = $"AuthMigrationRollback_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<AuthDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(AuthDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var context = new AuthDbContext(options);
+        try
+        {
+            await context.Database.MigrateAsync();
+            await context.GetService<IMigrator>().MigrateAsync("0");
+            Assert.Empty(await context.Database.GetAppliedMigrationsAsync());
+        }
+        finally
+        {
+            await context.Database.EnsureDeletedAsync();
+        }
+    }
+
+    /// <summary>Verifies migrated columns, fixed role seeds, permission seeds, and absence of model drift.</summary>
+    [Fact]
+    public async Task MigrationCreatesExpectedColumnsAndSeedsFixedRoles()
+    {
+        await using var context = fixture.CreateContext();
+        Assert.Empty(await context.Database.GetPendingMigrationsAsync());
+        Assert.Single(await context.Database.GetAppliedMigrationsAsync());
+        Assert.False(context.Database.HasPendingModelChanges());
+
+        var expected = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["Users"] = ["Id", "Status", "DisplayName", "Email", "NormalizedEmail", "InvariantRevision"],
+            ["Organizations"] = ["Id", "Name", "Status", "OwnerUserId", "Version", "InvariantRevision"],
+            ["Memberships"] = ["Id", "OrganizationId", "UserId", "RoleCode", "IsActive", "TenantDisplayName", "Version"],
+            ["Roles"] = ["Id", "Code"]
+        };
+        var actual = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var connection = context.Database.GetDbConnection();
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME IN ('Users', 'Organizations', 'Memberships', 'Roles')";
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                var table = reader.GetString(0);
+                if (!actual.TryGetValue(table, out var columns))
+                {
+                    columns = [];
+                    actual.Add(table, columns);
+                }
+
+                columns.Add(reader.GetString(1));
+            }
+        }
+
+        Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), actual.Keys.Order(StringComparer.Ordinal));
+        foreach (var (table, columns) in expected)
+        {
+            Assert.Equal(columns.Order(StringComparer.Ordinal), actual[table].Order(StringComparer.Ordinal));
+        }
+
+        await connection.CloseAsync();
+        var roles = await context.Set<Role>().AsNoTracking().ToListAsync();
+        Assert.Equal(DefaultRolePermissions.Catalog.Keys.Order(StringComparer.Ordinal), roles.Select(role => role.Code).Order(StringComparer.Ordinal));
+        foreach (var role in roles)
+        {
+            Assert.Equal(CatalogSeedId.Create("role", role.Code), role.Id);
+        }
+        var grants = await (from role in context.Roles
+                            join grant in context.RolePermissions on role.Id equals grant.RoleId
+                            join permission in context.Permissions on grant.PermissionId equals permission.Id
+                            select new { Role = role.Code, Permission = permission.Code }).ToListAsync();
+        Assert.Equal(DefaultRolePermissions.Catalog.Values.SelectMany(x => x).Distinct().Count(), await context.Permissions.CountAsync());
+        foreach (var role in DefaultRolePermissions.Catalog)
+            Assert.True(role.Value.SetEquals(grants.Where(x => x.Role == role.Key).Select(x => x.Permission)));
+    }
+
+    /// <summary>Rejects user status values that are not in canonical form.</summary>
+    /// <param name="status">The noncanonical status value to insert.</param>
+    [Theory]
+    [InlineData("active ")]
+    [InlineData("ACTIVE")]
+    [InlineData("unknown")]
+    public async Task UserStatusConstraintRejectsNoncanonicalValues(string status)
+    {
+        await using var context = fixture.CreateContext();
+        context.Add(new User
+        {
+            Id = Guid.NewGuid(),
+            Status = status,
+            DisplayName = "Example",
+            Email = "test@example.invalid",
+            NormalizedEmail = "TEST@EXAMPLE.INVALID"
+        });
+
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        Assert.Equal(547, Assert.IsType<SqlException>(exception.InnerException).Number);
+    }
+
+    /// <summary>Rejects a role code containing a trailing space.</summary>
+    [Fact]
+    public async Task RoleCodeConstraintRejectsTrailingSpace()
+    {
+        await using var context = fixture.CreateContext();
+        context.Add(new Role { Id = Guid.NewGuid(), Code = "Unseeded " });
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        Assert.Equal(547, Assert.IsType<SqlException>(exception.InnerException).Number);
+    }
+
+    /// <summary>Rejects an organization whose owner user does not exist.</summary>
+    [Fact]
+    public async Task OrganizationRequiresAnExistingOwnerUser()
+    {
+        await using var context = fixture.CreateContext();
+        context.Add(new Organization { Id = Guid.NewGuid(), Name = "Example", Status = "active", OwnerUserId = Guid.NewGuid() });
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        Assert.Equal(547, Assert.IsType<SqlException>(exception.InnerException).Number);
+    }
+
+    /// <summary>Enforces known membership roles, unique organization-user pairs, and valid foreign keys.</summary>
+    [Fact]
+    public async Task MembershipSchemaRequiresKnownRoleAndUniqueOrganizationUserPair()
+    {
+        var userId = Guid.NewGuid();
+        var organizationId = Guid.NewGuid();
+        await using (var context = fixture.CreateContext())
+        {
+            context.Add(new User
+            {
+                Id = userId,
+                Status = "active",
+                DisplayName = "Example",
+                Email = "test@example.invalid",
+                NormalizedEmail = "TEST@EXAMPLE.INVALID"
+            });
+            context.Add(new Organization { Id = organizationId, Name = "Example", Status = "active", OwnerUserId = userId });
+            context.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = organizationId, UserId = userId, RoleCode = RoleCodes.Owner, IsActive = true });
+            await context.SaveChangesAsync();
+        }
+
+        await using (var context = fixture.CreateContext())
+        {
+            context.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = organizationId, UserId = userId, RoleCode = RoleCodes.User, IsActive = true });
+            var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+            Assert.Contains(Assert.IsType<SqlException>(exception.InnerException).Number, new[] { 2601, 2627 });
+        }
+
+        var otherUserId = Guid.NewGuid();
+        await using (var context = fixture.CreateContext())
+        {
+            context.Add(new User { Id = otherUserId, Status = "active", DisplayName = "Other", Email = "other@example.invalid", NormalizedEmail = "OTHER@EXAMPLE.INVALID" });
+            await context.SaveChangesAsync();
+        }
+
+        foreach (var roleCode in new[] { "owner", "Owner " })
+        {
+            await using var context = fixture.CreateContext();
+            context.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = organizationId, UserId = otherUserId, RoleCode = roleCode, IsActive = true });
+            var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+            Assert.Equal(547, Assert.IsType<SqlException>(exception.InnerException).Number);
+        }
+
+        await using (var context = fixture.CreateContext())
+        {
+            context.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = Guid.NewGuid(), UserId = otherUserId, RoleCode = RoleCodes.User, IsActive = true });
+            var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+            Assert.Equal(547, Assert.IsType<SqlException>(exception.InnerException).Number);
+        }
+    }
+}

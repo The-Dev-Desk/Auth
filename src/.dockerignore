@@ -1,0 +1,10 @@
+**/bin
+**/obj
+**/.vs
+**/.vscode
+**/.env
+**/.env.*
+**/*.*proj.user
+**/secrets*.json
+**/secrets*.yaml
+**/secrets*.yml

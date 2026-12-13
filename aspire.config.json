@@ -1,0 +1,5 @@
+{
+  "appHost": {
+    "path": "src/Auth.AppHost/Auth.AppHost.csproj"
+  }
+}

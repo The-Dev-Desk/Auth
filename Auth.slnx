@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="Auth.Application/Auth.Application.csproj" Id="c47a3b27-e25f-4f21-898d-6535c343d857" />
+    <Project Path="Auth.Auth0/Auth.Auth0.csproj" Id="a51997f2-ddcc-493d-a0e5-475b9eb5d79d" />
+    <Project Path="Auth.Contracts/Auth.Contracts.csproj" Id="eb02ae61-dff6-4ca9-aa0e-2abd5e5d2a4f" />
+    <Project Path="Auth.Domain/Auth.Domain.csproj" Id="14ca59f8-f720-4d81-81e1-a19f7a23a94e" />
+    <Project Path="Auth.Infrastructure/Auth.Infrastructure.csproj" Id="db4804c0-2288-41e6-a4be-866f0153c868" />
+    <Project Path="Auth.Worker/Auth.Worker.csproj" Id="8824a591-33c7-49ab-b782-896c2ff5f30c" />
+    <Project Path="src/Auth.Api/Auth.Api.csproj" />
+    <Project Path="src/Auth.AppHost/Auth.AppHost.csproj" />
+    <Project Path="src/Auth.ServiceDefaults/Auth.ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="Auth.IntegrationTests/Auth.IntegrationTests.csproj" Id="7343bb53-7377-4c0e-a608-1cdc44af1ab3" />
+    <Project Path="Auth.UnitTests/Auth.UnitTests.csproj" Id="3c26635e-fcf0-4abf-960e-5cdfd89a6cc5" />
+  </Folder>
+</Solution>
