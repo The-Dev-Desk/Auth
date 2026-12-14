@@ -7,11 +7,20 @@
 1. Create a SendGrid account and protect administrative access with MFA.
 2. Under **Settings > Sender Authentication**, complete Domain Authentication for your sending domain. Single Sender Verification is suitable for initial testing only; complete its verification email before sending.
 3. Create a **Restricted Access API key** with **Mail Send > Full Access** only. Store it as `Worker:SendGridApiKey` through a secure source; do not use or expose an account-wide key.
-4. Set `Worker:SendGridSenderEmail` to the verified sender address. Review provider tracking, retention, and logging settings. The adapter sends plaintext links and disables click/open tracking per message.
+4. Set `Worker:SendGridSenderEmail` to the verified sender address. Review provider tracking, retention, and logging settings. The adapter disables click/open tracking per message.
+5. In **Email API > Dynamic Templates**, create a template and an active version. Set its subject, for example `Your invitation`, and include the worker's `{{invitation_url}}` variable in the HTML and plain-text versions. For example:
+
+   ```html
+   <p>You have been invited.</p>
+   <p><a href="{{invitation_url}}">Accept your invitation</a></p>
+   <p>If the button does not work, open {{invitation_url}}.</p>
+   ```
+
+   Use only a fictitious URL in template previews. Do not enable link tracking or place invitation links in analytics. Copy the dynamic template ID (beginning with `d-`) to `Worker:SendGridTemplateId`. The worker supplies only `invitation_url`; organization names and other variables are not currently available. Changes to the active template apply independently of application deployments, so review and test each version before activation.
 
 A SendGrid HTTP `202` means accepted for processing, **not delivered**. The worker retries transient failures with bounded backoff. Crashes and timeouts can produce duplicate emails; invitation acceptance remains single-use. Revocation cannot recall an email already in flight.
 
-References: [sender verification](https://www.twilio.com/docs/sendgrid/ui/sending-email/sender-verification), [domain authentication](https://www.twilio.com/docs/sendgrid/ui/account-and-settings/how-to-set-up-domain-authentication), and [API keys](https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys).
+References: [sender verification](https://www.twilio.com/docs/sendgrid/ui/sending-email/sender-verification), [domain authentication](https://www.twilio.com/docs/sendgrid/ui/account-and-settings/how-to-set-up-domain-authentication), [dynamic templates](https://www.twilio.com/docs/sendgrid/ui/sending-email/how-to-send-an-email-with-dynamic-templates), and [API keys](https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys).
 
 ### 2. Provision the invitation encryption key
 
@@ -36,6 +45,7 @@ The worker loads .NET appsettings from its working directory. Create a non-secre
     "InvitationKeySecretName": "invitation-encryption-key",
     "AcceptanceUri": "https://console.example.com/invitations/accept",
     "SendGridSenderEmail": "invitations@example.com",
+    "SendGridTemplateId": "d-f43daeeaef504760851f727007e0b5d0",
     "InvitationMaxAttempts": 5
   },
   "ConnectionStrings": {
@@ -69,6 +79,32 @@ After verifying the worker's configuration, add the following API settings and r
 ```
 
 These JSON snippets are merged examples, not replacements for the other required settings. Do not commit secrets or environment-specific private configuration. SQL and Key Vault identity selection are separate settings.
+
+For a low-use development Container App, a worker with no ingress or scale rule
+does not wake automatically from zero replicas. Start one replica when testing
+delivery, then scale it back to zero. While running, the worker polls SQL every
+five seconds and can keep a serverless database awake, consuming its free
+allowance; pending invitations are not delivered while the worker is stopped.
+Use a tested event-driven delivery setup before relying on unattended delivery.
+
+For a manually operated development worker, activate its latest revision only
+after deploying a template-capable image, configuring its template and sender,
+and enabling delivery. Start it only when you are ready to process **all pending
+invitations**, then deactivate it:
+
+```powershell
+$group = '<resource-group>'
+$app = '<worker-container-app>'
+$revision = az containerapp show -g $group -n $app --query properties.latestRevisionName -o tsv
+az containerapp revision activate -g $group -n $app --revision $revision -o none
+# After delivery testing:
+az containerapp revision deactivate -g $group -n $app --revision $revision -o none
+az containerapp revision list -g $group -n $app --query "[].{revision:name,active:properties.active,replicas:properties.replicas}" -o table
+```
+
+Confirm no worker revisions remain active. Updating the Container App can
+reactivate revisions, so check and stop them again after configuration changes.
+An active worker may send queued emails immediately.
 
 ### 4. Configure the acceptance frontend
 

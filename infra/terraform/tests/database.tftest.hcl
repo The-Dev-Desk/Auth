@@ -344,6 +344,7 @@ run "invitation_delivery_is_private_and_secret_scoped" {
       sendgrid_secret_name    = "sendgrid-key"
       sendgrid_secret_version = "44444444444444444444444444444444"
       sender_email            = "invites@example.invalid"
+      sendgrid_template_id    = "d-f43daeeaef504760851f727007e0b5d0"
       acceptance_uri          = "https://web.example.invalid/invitations/accept"
     }
     migration = {
@@ -363,6 +364,7 @@ run "invitation_delivery_is_private_and_secret_scoped" {
       azurerm_container_app.worker[0].template[0].max_replicas == 1 &&
       azurerm_container_app.worker[0].template[0].container[0].cpu == 0.5 &&
       azurerm_container_app.worker[0].template[0].container[0].memory == "1Gi" &&
+      anytrue([for env in azurerm_container_app.worker[0].template[0].container[0].env : env.name == "Worker__SendGridTemplateId" && env.value == "d-f43daeeaef504760851f727007e0b5d0"]) &&
       length(azurerm_role_assignment.invitation_key) == 2 &&
       length(azurerm_role_assignment.worker_secrets) == 2 &&
       length(azurerm_role_assignment.development_registry_secret) == 4 &&

@@ -4,16 +4,29 @@ The approved scope and stack are in [PLAN.md](PLAN.md). This is a pre-release
 React SPA; it is not ready to protect real users or data. The API remains the
 authority for authentication evidence, permissions, and tenant isolation.
 
+## Branding
+
 The SPA uses an indigo, slate, and sky-blue brand palette. The reusable
 desk-shaped SVG marks are in [public/brand](public/brand): `mark.svg` is for
 light backgrounds and `mark-dark.svg` is for dark backgrounds. The SPA itself
 currently uses the light theme. This branding does not change Auth0's hosted
 login or email templates.
 
-To customize the SPA, update the name, mark URL, and palette in
-[`src/brand.ts`](src/brand.ts), and replace the image under `public/brand`.
-The browser title and favicon use the configured name and mark after the
-application starts.
+To replace the branding:
+
+1. Update the name, mark URL, and palette in [`src/brand.ts`](src/brand.ts).
+2. Replace the SVG images in [public/brand](public/brand), or add your own
+   images there and update the mark URL. Remove unused original marks if you
+   do not want them included in your build.
+3. Update the fallback title and favicon in [`index.html`](index.html). The
+   running app sets these from `brand.ts`, but the fallback appears before
+   JavaScript starts or if it fails.
+4. Configure your own logo and colors in Auth0 Universal Login. Update the
+   invitation email template and its hosted images separately in SendGrid.
+   Use assets you are authorized to distribute and accessible HTTPS URLs for
+   provider-hosted pages and email.
+5. Run the [checks](#checks) and verify the sign-in page, app header, browser
+   title, favicon, and an invitation template preview.
 
 ## Local setup
 
@@ -62,8 +75,13 @@ third-party scripts should be added to the acceptance page.
 For hosted development, [Dockerfile](Dockerfile) builds the SPA with the three
 public `VITE_AUTH0_*` build arguments and serves it on port 8080. Rebuild the
 image when these values change. Set `API_UPSTREAM` to the
-internal API's hostname (without a scheme or port); the server proxies `/v1/`
-over HTTPS with certificate validation. Place it behind an HTTPS-terminating
+internal API's hostname, with a port if needed and no scheme; the server proxies
+`/v1/` over HTTPS with certificate and hostname validation. It trusts the system
+CA bundle by default. For a private development CA, mount its public certificate
+and set `API_UPSTREAM_CA_FILE` to that file; never disable verification or mount
+the API's private key in the web container. Coordinate certificate rotation so
+the trusted bundle includes both old and new certificates during the change.
+Place the web app behind an HTTPS-terminating
 ingress and configure Auth0 for the resulting SPA origin. The container does
 not expose an API or provide HTTPS by itself. Use test data only.
 By default the proxy overwrites `X-Forwarded-For` with its immediate client's
@@ -75,11 +93,15 @@ which is incompatible with the API's symmetric forwarded-header requirement.
 The API consequently sees the web app's address, not the browser's, for
 source-based rate limiting. This does not establish a trusted proxy boundary:
 verify the immediate proxy and restrict environment routing before enabling IAM.
+When the API terminates TLS itself behind internal TCP ingress, it can leave
+forwarded-header processing disabled instead. In that case the API uses the
+connection's source address, not the browser address, for rate limiting.
 Each deployment must supply its own Auth0 values. GitHub Actions can provide
 these public values as environment variables at build time; they are embedded
 in the browser bundle and are not secrets. Keep server credentials in a secret
-manager, not in frontend build arguments or source control. The repository's
-CI builds with example values and does not deploy to Azure.
+manager, not in frontend build arguments or source control. CI builds the SPA
+with example values; its development deployment workflow targets the worker,
+not the SPA.
 
 The frontend retains an idempotency key and the original payload in tab-scoped
 session storage when creation is uncertain, and reuses them for the same

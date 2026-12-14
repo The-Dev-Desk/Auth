@@ -106,7 +106,8 @@ if (deliveryEnabled)
 
     var keys = KeyVaultInvitationEncryptionKeyProvider.CreateForManagedIdentity(vaultUri, Required("Worker:InvitationKeySecretName"), TimeProvider.System,
         builder.Configuration["Worker:KeyVaultManagedIdentityClientId"]);
-    var emailSettings = new SendGridSettings(Required("Worker:SendGridApiKey"), Required("Worker:SendGridSenderEmail"));
+    var emailSettings = new SendGridSettings(Required("Worker:SendGridApiKey"), Required("Worker:SendGridSenderEmail"),
+        Required("Worker:SendGridTemplateId"));
     builder.Services.AddSingleton<IInvitationEncryptionKeyProvider>(keys);
     builder.Services.AddSingleton<IInvitationSecretProtector, InvitationSecretProtector>();
     builder.Services.AddSingleton<IInvitationEmailProvider>(_ => new SendGridInvitationEmailProvider(emailSettings));

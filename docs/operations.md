@@ -15,12 +15,78 @@ The API, web, worker, and migration images update their OS packages during the b
 ### Deployment automation
 
 The public repository's CI builds and tests the API and SPA, validates
-Terraform, and scans backend images. It does not deploy infrastructure.
-Deployment automation must use reviewed code, immutable image digests,
-least-privilege short-lived credentials, protected state, and a reviewed saved
-plan. A private-network runner and image publication path must be configured
-and verified separately; never run untrusted public pull requests on a
-privileged self-hosted runner.
+Terraform, and scans images. Verify the development worker deployment in
+`.github/workflows/ci.yml` end to end for your environment. After all CI jobs
+pass on a push to `main`, it builds and scans the worker again,
+publishes it to GHCR, and deploys the resulting digest. It does not deploy the
+API, web app, production, or infrastructure, and never applies Terraform.
+
+The `development-worker` GitHub environment must allow deployments only from
+protected `main`. Configure its non-secret `AZURE_CLIENT_ID`,
+`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `WORKER_RESOURCE_GROUP`, and
+`WORKER_NAME` variables. Its Azure federated identity must trust only that
+repository and environment; the assigned role needs Container App read/write
+and revision read/deactivate, scoped to the development worker. Container App
+write permits more than an image change, so protect workflow and environment
+changes. Ensure the private GHCR `identity-worker` package grants this
+repository's Actions token write access, and the worker's existing registry
+credential can pull it. A package's Actions access is separate from linking it
+to a repository. Verify these permissions and the first run; do not assume they
+work merely because the workflow exists.
+
+Deployment refuses an active worker, command overrides, or any of the four
+processing flags not explicitly set to `false`. It checks that `main` has not
+advanced before deployment, waits up to 10 minutes for the new revision to
+become ready, and attempts to deactivate every revision afterward, including
+on an update failure. An already configured image is not restarted. A new push
+can still occur during an in-progress deployment. Check the Actions result and inspect revisions after any failure or
+cancellation: runner termination, Azure errors, or asynchronous updates can
+prevent cleanup, so a stopped state is not guaranteed. Never enable invitation
+delivery as part of this automation; an enabled worker may send pending mail.
+Starting and testing delivery requires separate operational approval.
+
+Production deployment still requires reviewed code, immutable image digests,
+least-privilege short-lived credentials, protected state, a reviewed saved plan,
+and a separately verified private-network runner and image publication path.
+Never run untrusted public pull requests on a privileged self-hosted runner.
+
+### Credential rotation and expiry
+
+Maintain an environment-specific inventory for each credential in use. Record
+its purpose, owner, where it is managed, expiry status, next review or
+rotation, affected services, and verification and rollback results. Keep actual
+expiry and rotation dates in private operations records, not this public guide.
+Never record credential values, private keys, or key IDs in the inventory. A
+rotation date is not necessarily a provider-enforced expiry. Reconcile the
+inventory with each environment; the list below is not proof that every live
+credential has been found.
+
+| Credential or key | Expiry to check | Rotation and verification |
+|---|---|---|
+| Internal API TLS certificate and private key | Certificates have an expiry. | Monitor expiry, update web trust before changing the API certificate, verify TLS and rollback, then retire old trust. |
+| Public web and other external TLS certificates | Certificates have an expiry. | Identify provider-managed and custom certificates, monitor renewal, and verify browser and service TLS after renewal. |
+| Auth0 token-signing keys and certificates | Check provider certificate expiry and the active/next key status. | Test rotation in development; verify JWKS refresh and validation of still-valid tokens before retiring an old key. |
+| Auth0 Management API application credentials | Provider settings may include credential expiry. Check profile lookup and provider-log clients separately where used. | Replace the affected client credential, update its consumers securely, verify the integration, then revoke the old credential. |
+| SendGrid API keys | Check the provider and any secret-store expiry metadata. Inventory invitation delivery and Auth0 email credentials separately if both are configured. | Replace each key with appropriately restricted access, update its consumers, and verify the corresponding email flow before revoking the old key. |
+| Registry pull credentials | GitHub tokens can have an expiry. | Replace and update affected registry references; verify image pulls before revoking the old credential. |
+| Invitation encryption key | Key Vault secret expiry is optional. An expiry attribute does not by itself guarantee that retrieval is blocked. | Rotate with a new version while retaining old versions needed for queued invitations and backups. Test delivery and recovery before retiring historical keys. |
+| SQL passwords or other database credentials | Check expiry wherever password authentication is used; local and migration credentials may differ. | Rotate each applicable credential and verify the affected connection and permissions. Do not introduce passwords where managed identity is used. |
+| Other provider, deployment, backup, or recovery credentials | Check each configured service for expiry. | Assign an owner and review date, document the affected systems, and rehearse replacement and recovery. |
+
+Also track expiration and renewal ownership for any domains used by the
+application, Auth0, and email.
+
+The GitHub-to-Azure deployment identity uses OIDC rather than a stored client
+secret. Managed identities and short-lived access tokens do not require manual
+rotation of a stored client secret, but their trust and permissions still need
+review. A SendGrid template ID is configuration, not a credential.
+
+An authorized operator should check Key Vault expiry metadata without
+retrieving or copying secret values. For versioned Container Apps secret
+references, update the reference and restart or deploy the affected revision,
+then verify it before revoking the old credential; see the
+[Terraform guide](../infra/terraform/README.md#azure-terraform). Verify expiry
+monitoring and establish reminders for your environment.
 
 ### Cost planning
 
@@ -38,6 +104,19 @@ privileged self-hosted runner.
 
 Estimate for your actual region and usage, set budget alerts, and monitor
 spending. Alerts are not hard spending caps.
+
+For test-only Azure development, an internal TCP ingress can carry TLS directly
+to the API, avoiding reliance on forwarded headers. The web proxy must verify
+the API certificate and hostname, and the API's management port must not be
+exposed through ingress. A private development certificate needs a tested
+rotation procedure and expiry monitoring. Internal TCP scaling from zero
+requires a TCP scale rule. With no trusted client address, anonymous callers
+can share a rate-limit bucket; limits also remain per replica.
+
+Health checks and the invitation worker can keep a serverless SQL database
+awake. A free-tier database configured to pause at its allowance limit becomes
+unavailable until the allowance resets; scale-to-zero does not guarantee
+availability or a fixed Azure bill.
 
 ### Monitoring, audit, and retries
 
@@ -66,12 +145,16 @@ These procedures require target-environment provisioning and rehearsal. Preserve
 
 ### Release checklist
 
+For a development-versus-production comparison and trackable tasks, see
+[development and production readiness](production-readiness.md).
+
 Before protecting real data, verify:
 
 - Tenant isolation and the role matrix, including MFA and delegated permissions.
 - Ownership, last-membership, invitation, and audit invariants under concurrency and restricted SQL identities.
 - Live Auth0 verified-email/MFA behavior, SendGrid delivery, Key Vault rotation, and real-provider log pagination.
 - Azure SQL semantics, private networking, TLS, effective permissions, and isolated health probes.
+- Automated certificate renewal and rotation, and rate limiting that remains effective across clients and replicas.
 - Container Apps environment-level HTTP routes do not directly expose the internal API, and route-management permissions are restricted.
 - Backup restoration, required keys, audit retention, operator procedures, and end-to-end alerts.
 - Controlled migrations, deployable images, image scans, and actual CI results.

@@ -198,6 +198,7 @@ The API and worker are separate hosts: configure each independently. Feature fla
 | `Worker:KeyVaultManagedIdentityClientId` | Optional worker-specific user-assigned Key Vault identity |
 | `Worker:AcceptanceUri` | Trusted HTTPS frontend acceptance URL |
 | `Worker:SendGridApiKey`, `Worker:SendGridSenderEmail` | Restricted sending credentials and verified sender |
+| `Worker:SendGridTemplateId` | Active SendGrid dynamic invitation template ID |
 | `Worker:InvitationMaxAttempts` | Delivery retry limit, default 5; range 1-100 |
 | `Worker:MaintenanceEnabled` | Expire pending invitations and clean expired idempotency records; does not delete audit |
 | `Worker:MonitoringEnabled` | Monitor queue health, audit storage, and append-only trigger metadata |

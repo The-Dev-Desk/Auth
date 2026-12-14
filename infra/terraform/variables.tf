@@ -182,6 +182,7 @@ variable "invitation_delivery" {
     sendgrid_secret_name    = string
     sendgrid_secret_version = string
     sender_email            = string
+    sendgrid_template_id    = string
     acceptance_uri          = string
   })
   default = null
@@ -195,6 +196,7 @@ variable "invitation_delivery" {
       can(regex("^[a-zA-Z0-9-]+$", var.invitation_delivery.sendgrid_secret_name)) &&
       can(regex("^[a-fA-F0-9]{32}$", var.invitation_delivery.sendgrid_secret_version)) &&
       can(regex("^[^@\\s]+@[^@\\s]+$", var.invitation_delivery.sender_email)) &&
+      can(regex("^d-[a-fA-F0-9]{1,126}$", var.invitation_delivery.sendgrid_template_id)) &&
       can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?(/[^?#]*)?$", var.invitation_delivery.acceptance_uri)) &&
       length(toset([
         for name in [
@@ -209,7 +211,7 @@ variable "invitation_delivery" {
         ] : lower(name) if name != ""
       ])) == 5 + (var.development_registry == null ? 0 : 1) + (var.worker == null ? 0 : (var.worker.provider_logs == null ? 0 : 2))
     )
-    error_message = "Invitation delivery requires IAM, images, distinct secret names and versions, a sender, and an HTTPS acceptance URL."
+    error_message = "Invitation delivery requires IAM, images, distinct secret names and versions, a sender, a SendGrid dynamic template ID, and an HTTPS acceptance URL."
   }
 }
 

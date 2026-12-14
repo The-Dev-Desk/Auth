@@ -30,8 +30,11 @@ Assert-Names @($model.services.worker.environment.PSObject.Properties.Name) @(
 	'Worker__KeyVaultUri', 'Worker__MaintenanceEnabled', 'Worker__MonitorProviderCheckpoints',
 	'Worker__MonitoringEnabled', 'Worker__MonitoringIntervalSeconds', 'Worker__OldestDueWarningSeconds',
 	'Worker__ProviderLogAgeWarningSeconds', 'Worker__ProviderLogPollSeconds', 'Worker__ProviderLogsEnabled',
-	'Worker__SendGridApiKey', 'Worker__SendGridSenderEmail'
+	'Worker__SendGridApiKey', 'Worker__SendGridSenderEmail', 'Worker__SendGridTemplateId'
 ) 'worker environment settings'
+if ($model.services.worker.environment.Worker__SendGridTemplateId -cne '${SENDGRID_TEMPLATE_ID:-}') {
+	throw 'Unexpected Compose SendGrid template ID interpolation.'
+}
 Assert-Names @($model.services.migrate.environment.PSObject.Properties.Name) @('IDENTITY_MIGRATION_CONNECTION') 'migration environment settings'
 Assert-Names @($model.services.database.environment.PSObject.Properties.Name) @('ACCEPT_EULA', 'MSSQL_SA_PASSWORD') 'Database environment settings'
 $connections = @(
