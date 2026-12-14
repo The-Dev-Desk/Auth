@@ -1,12 +1,13 @@
-import { Alert, Button, CircularProgress, List, ListItemButton, ListItemText, Stack, TextField, Typography } from '@mui/material'
+import { Alert, Button, Chip, CircularProgress, List, ListItemButton, ListItemText, Paper, Stack, TextField, Typography } from '@mui/material'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { allPages, ApiError, type ApiRequest, type Organization } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { pendingRequest } from '../../shared/idempotency'
+import { VerifyEmail } from '../onboarding/VerifyEmail'
 
-export function Organizations({ api, subject }: { api: ApiRequest; subject: string }) {
+export function Organizations({ api, subject, emailVerified }: { api: ApiRequest; subject: string; emailVerified: boolean | undefined }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [name, setName] = useState('')
@@ -40,32 +41,39 @@ export function Organizations({ api, subject }: { api: ApiRequest; subject: stri
 
   if (profile.isLoading) return <CircularProgress aria-label="Loading organizations" />
   if (profile.error && !unregistered) return <ErrorAlert error={profile.error} />
+  if (unregistered && emailVerified !== true) return <VerifyEmail returnTo="/" />
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     create.mutate()
   }
   return (
-    <Stack spacing={3}>
-      <Typography variant="h4">Organizations</Typography>
+    <Stack spacing={4}>
+      <Stack spacing={1}>
+        <Typography component="h1" variant="h4">Organizations</Typography>
+        <Typography color="text.secondary">Choose an organization to view its members and invite people.</Typography>
+      </Stack>
       {unregistered && <Alert severity="info">Create your first organization to finish setting up your account. Your Auth0 email must be verified.</Alert>}
       {organizations.isLoading && profile.isSuccess && <CircularProgress aria-label="Loading organizations" />}
       {organizations.error && <ErrorAlert error={organizations.error} />}
       {organizations.data && (organizations.data.length ? (
-        <List aria-label="Your organizations">
+        <List aria-label="Your organizations" disablePadding sx={{ display: 'grid', gap: 1 }}>
           {organizations.data.map((organization) => (
-            <ListItemButton key={organization.id} component={Link} to={`/organizations/${organization.id}`}>
-              <ListItemText primary={organization.name} secondary={organization.role} />
+            <ListItemButton key={organization.id} component={Link} to={`/organizations/${organization.id}`} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, gap: 2 }}>
+              <ListItemText primary={organization.name} />
+              <Chip label={organization.role} size="small" variant="outlined" />
             </ListItemButton>
           ))}
         </List>
       ) : <Typography>You don't have any available organizations.</Typography>)}
-      <Stack component="form" onSubmit={submit} spacing={2} sx={{ alignItems: 'flex-start' }}>
-        <Typography variant="h6">{unregistered ? 'Create your organization' : 'Create another organization'}</Typography>
-        <TextField label="Organization name" required slotProps={{ htmlInput: { maxLength: 200 } }} value={name} onChange={(event) => setName(event.target.value)} />
-        {create.error && <ErrorAlert error={create.error} />}
-        <Button type="submit" variant="contained" disabled={create.isPending || !name.trim()}>{create.isPending ? 'Creating…' : 'Create organization'}</Button>
-      </Stack>
+      <Paper component="section" aria-labelledby="create-organization-heading" variant="outlined" sx={{ p: { xs: 2, sm: 3 }, bgcolor: 'background.default' }}>
+        <Stack component="form" onSubmit={submit} spacing={2} sx={{ alignItems: 'flex-start' }}>
+          <Typography id="create-organization-heading" component="h2" variant="h6">{unregistered ? 'Create your organization' : 'Create another organization'}</Typography>
+          <TextField label="Organization name" required slotProps={{ htmlInput: { maxLength: 200 } }} value={name} onChange={(event) => setName(event.target.value)} sx={{ width: '100%', maxWidth: 400 }} />
+          {create.error && <ErrorAlert error={create.error} />}
+          <Button type="submit" variant="contained" disabled={create.isPending || !name.trim()}>{create.isPending ? 'Creating…' : 'Create organization'}</Button>
+        </Stack>
+      </Paper>
     </Stack>
   )
 }
