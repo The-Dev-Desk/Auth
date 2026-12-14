@@ -90,6 +90,9 @@ jobs:
       - name: Verify development worker deployment safeguards
         shell: pwsh
         run: ./infra/deploy-dev-worker.test.ps1
+      - name: Verify development worker publishing
+        shell: pwsh
+        run: ./infra/publish-dev-worker.test.ps1
       - name: Restore
         run: dotnet restore Identity.sln
       - name: Restore migration tooling
@@ -202,13 +205,14 @@ jobs:
           tag="${image}:${GITHUB_SHA}"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker tag identity-worker:release "$tag"
-          docker push "$tag"
-          digest="$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')"
-          if [[ ! "$digest" =~ ^ghcr\.io/[a-z0-9._-]+/identity-worker@sha256:[a-f0-9]{64}$ ]]; then
+          push_output="$(docker push "$tag")"
+          printf '%s\n' "$push_output"
+          digest="$(printf '%s\n' "$push_output" | awk -v tag="${GITHUB_SHA}:" '$1 == tag && $2 == "digest:" && $4 == "size:" && NF == 5 && $5 ~ /^[0-9]+$/ { print $3 }')"
+          if [[ ! "${image}@${digest}" =~ ^ghcr\.io/[a-z0-9._-]+/identity-worker@sha256:[a-f0-9]{64}$ ]]; then
             echo "::error::Registry did not return a valid worker image digest."
             exit 1
           fi
-          echo "image=$digest" >> "$GITHUB_OUTPUT"
+          echo "image=${image}@${digest}" >> "$GITHUB_OUTPUT"
 
   deploy-dev-worker:
     needs: publish-dev-worker

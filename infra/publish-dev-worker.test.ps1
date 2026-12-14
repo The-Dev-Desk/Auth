@@ -1,0 +1,57 @@
+$ErrorActionPreference = 'Stop'
+$workflow = Get-Content -Raw (Join-Path $PSScriptRoot '..\.github\workflows\ci.yml')
+$match = [regex]::Match($workflow, '(?ms)^      - name: Publish worker image\r?\n.*?^        run: \|\r?\n(?<body>(?:^          [^\r\n]*(?:\r?\n|$))+)')
+if (!$match.Success) { throw 'Worker publish step was not found.' }
+$publishScript = [regex]::Replace($match.Groups['body'].Value, '(?m)^ {10}', '')
+$mock = @'
+docker() {
+  case "$1" in
+    login) cat >/dev/null ;;
+    tag) ;;
+    push) printf '%s\n' "$MOCK_PUSH_OUTPUT"; return "$MOCK_PUSH_STATUS" ;;
+    *) echo "Unexpected docker command: $*" >&2; return 1 ;;
+  esac
+}
+'@
+
+$env:GH_TOKEN = 'test-token'
+$env:GITHUB_ACTOR = 'test-actor'
+$env:GITHUB_REPOSITORY_OWNER = 'Example-Org'
+$env:GITHUB_SHA = '1' * 40
+$outputPath = [System.IO.Path]::GetTempFileName()
+$env:GITHUB_OUTPUT = $outputPath.Replace('\', '/')
+$digest = 'sha256:' + ('a' * 64)
+$line = "$($env:GITHUB_SHA): digest: $digest size: 856"
+
+function Invoke-Publish([string]$PushOutput, [int]$PushStatus = 0) {
+    $env:MOCK_PUSH_OUTPUT = $PushOutput
+    $env:MOCK_PUSH_STATUS = "$PushStatus"
+    [System.IO.File]::WriteAllText($outputPath, '')
+    $output = @(& bash -c ($mock + "`n" + $publishScript) 2>&1)
+    return @{ Output = (($output -join "`n") + "`n" + [System.IO.File]::ReadAllText($outputPath)); ExitCode = $LASTEXITCODE }
+}
+
+try {
+    $result = Invoke-Publish "layer: Pushed`n$line"
+    $expected = "image=ghcr.io/example-org/identity-worker@$digest"
+    if ($result.ExitCode -ne 0 -or $result.Output -notmatch ('(?m)^' + [regex]::Escape($expected) + '\r?$')) {
+        throw "Valid registry digest was not emitted: $($result.Output)"
+    }
+
+    foreach ($invalid in @('', "$($env:GITHUB_SHA): digest: sha256:bad size: 856", "$('2' * 40): digest: $digest size: 856", "$line`n$line")) {
+        $result = Invoke-Publish $invalid
+        if ($result.ExitCode -eq 0 -or $result.Output -match '(?m)^image=') {
+            throw 'Invalid or ambiguous push output was accepted.'
+        }
+    }
+
+    $result = Invoke-Publish $line 1
+    if ($result.ExitCode -eq 0 -or $result.Output -match '(?m)^image=') {
+        throw 'A failed image push was accepted.'
+    }
+}
+finally {
+    Remove-Item -LiteralPath $outputPath
+}
+
+Write-Output 'Worker publish digest checks passed.'
