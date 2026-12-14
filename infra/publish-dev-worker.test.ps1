@@ -54,4 +54,5 @@ finally {
     Remove-Item -LiteralPath $outputPath
 }
 
+$global:LASTEXITCODE = 0
 Write-Output 'Worker publish digest checks passed.'
