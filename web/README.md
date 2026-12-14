@@ -61,6 +61,19 @@ development only. Deployments need HTTPS, an SPA fallback for deep links, and
 a same-origin `/v1` reverse proxy; the Vite development proxy is not a
 production server.
 
+New users must verify their Auth0 email before the SPA shows the first
+organization form or invitation acceptance. After following the verification
+email, use **I've verified my email** to refresh the Auth0 session; if the
+browser blocks silent authentication, use **Sign in again**. The API independently
+checks the provider's verified email before onboarding or accepting invitations.
+The SPA does not currently offer a verification-email resend.
+For hosted verification emails, configure Auth0's verification-link redirect to
+the public HTTPS SPA's `/email-verification` page. It displays the reported
+result without requiring a session and asks users to return to the original
+app tab, so the same page works for local development and hosted environments.
+The result page does not itself verify an account; the original app and API
+check the provider's verification status.
+
 ## Invitations
 
 Invitation creation requires `Iam:InvitationsEnabled` and the configured

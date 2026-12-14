@@ -6,6 +6,7 @@ import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { brand } from '../brand'
 import { AcceptInvitation } from '../features/invitations/AcceptInvitation'
 import { clearInvitation } from '../features/invitations/invitationToken'
+import { VerifyEmail } from '../features/onboarding/VerifyEmail'
 import { OrganizationPage } from '../features/organizations/OrganizationPage'
 import { Organizations } from '../features/organizations/Organizations'
 import { createApi } from '../shared/api'
@@ -54,9 +55,11 @@ export function App() {
             </Stack>
           ) : !user?.sub ? <Alert severity="error">Your authenticated identity has no subject.</Alert> : (
             <Routes>
-              <Route path="/" element={<Organizations api={api} subject={user.sub} />} />
+              <Route path="/" element={<Organizations api={api} subject={user.sub} emailVerified={user.email_verified} />} />
               <Route path="/organizations/:organizationId" element={<OrganizationPage api={api} subject={user.sub} />} />
-              <Route path="/invitations/accept" element={<AcceptInvitation api={api} subject={user.sub} />} />
+              <Route path="/invitations/accept" element={user.email_verified === true
+                ? <AcceptInvitation api={api} subject={user.sub} />
+                : <VerifyEmail returnTo="/invitations/accept" />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           )}

@@ -8,6 +8,7 @@ import { App } from './app/App'
 import { Auth0ProviderWithRouter } from './app/Auth0ProviderWithRouter'
 import { brand } from './brand'
 import { captureInvitation } from './features/invitations/invitationToken'
+import { VerificationResult } from './features/onboarding/VerificationResult'
 
 captureInvitation()
 document.title = brand.name
@@ -34,7 +35,16 @@ const theme = createTheme({
 })
 
 if (!root) throw new Error('Application root not found')
-if (!domain || !clientId || !audience) {
+if (window.location.pathname === '/email-verification') {
+  createRoot(root).render(
+    <StrictMode>
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        <VerificationResult search={window.location.search} />
+      </ThemeProvider>
+    </StrictMode>,
+  )
+} else if (!domain || !clientId || !audience) {
   createRoot(root).render(<p>Missing Auth0 configuration. See the web setup instructions.</p>)
 } else {
   const queryClient = new QueryClient({

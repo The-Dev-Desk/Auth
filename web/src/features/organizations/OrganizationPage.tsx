@@ -1,8 +1,8 @@
-import { Alert, Button, CircularProgress, MenuItem, Stack, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Chip, CircularProgress, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { allPages, type ApiRequest, type Organization, type Role, type TenantUser } from '../../shared/api'
+import { allPages, ApiError, type ApiRequest, type Organization, type Role, type TenantUser } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { pendingRequest } from '../../shared/idempotency'
 
@@ -47,27 +47,58 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
   if (!selected) return <Alert severity="error">This organization is not available. <Link to="/">Return to organizations</Link></Alert>
   const submit = (event: FormEvent) => { event.preventDefault(); setSent(false); invitation.mutate() }
   return (
-    <Stack spacing={3}>
+    <Stack spacing={4}>
       <Link to="/">All organizations</Link>
-      <Typography variant="h4">{selected.name}</Typography>
-      <Typography>Your role: {selected.role}</Typography>
-      <Typography variant="h5">Members</Typography>
-      {users.isLoading && <CircularProgress aria-label="Loading members" />}
-      {users.error && <ErrorAlert error={users.error} />}
-      {users.data?.map((user) => <Typography key={user.id}>{user.displayName} — {user.email} ({user.status})</Typography>)}
+      <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
+        <Typography component="h1" variant="h4">{selected.name}</Typography>
+        <Chip label={`Your role: ${selected.role}`} size="small" color="primary" variant="outlined" />
+      </Stack>
+      <Box component="section" aria-labelledby="members-heading">
+        <Typography id="members-heading" component="h2" variant="h5" sx={{ mb: 2 }}>Members</Typography>
+        {users.isLoading && <CircularProgress aria-label="Loading members" />}
+        {users.error && <ErrorAlert error={users.error} />}
+        {users.data && (users.data.length === 0 ? (
+          <Typography color="text.secondary">No members are available to display.</Typography>
+        ) : (
+          <TableContainer component={Paper} variant="outlined">
+            <Table aria-label="Organization members" size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell scope="col">Name</TableCell>
+                  <TableCell scope="col">Email</TableCell>
+                  <TableCell scope="col">Status</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {users.data.map((user) => (
+                  <TableRow key={user.id}>
+                    <TableCell component="th" scope="row">{user.displayName}</TableCell>
+                    <TableCell>{user.email}</TableCell>
+                    <TableCell><Chip size="small" label={user.status} variant="outlined" /></TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        ))}
+      </Box>
       {roles.error && <ErrorAlert error={roles.error} />}
       {canInvite && (
-        <Stack component="form" onSubmit={submit} spacing={2} sx={{ alignItems: 'flex-start' }}>
-          <Typography variant="h5">Invite a user</Typography>
-          <Typography>Invitations expire after six days. The recipient must sign in with a verified matching email.</Typography>
-          <TextField label="Email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
-          <TextField select label="Role" required value={roleId} onChange={(event) => setRoleId(event.target.value)} sx={{ minWidth: 200 }}>
-            {roles.data?.filter((role) => role.code !== 'Owner').map((role) => <MenuItem key={role.id} value={role.id}>{role.code}</MenuItem>)}
-          </TextField>
-          {invitation.error && <ErrorAlert error={invitation.error} />}
-          {sent && <Alert severity="success">Invitation created for delivery. Email delivery is not guaranteed.</Alert>}
-          <Button type="submit" variant="contained" disabled={invitation.isPending || !email.trim() || !roleId}>{invitation.isPending ? 'Inviting…' : 'Send invitation'}</Button>
-        </Stack>
+        <Paper component="section" aria-labelledby="invite-heading" variant="outlined" sx={{ p: { xs: 2, sm: 3 }, bgcolor: 'background.default' }}>
+          <Stack component="form" onSubmit={submit} spacing={2} sx={{ alignItems: 'flex-start' }}>
+            <Typography id="invite-heading" component="h2" variant="h5">Invite a user</Typography>
+            <Typography color="text.secondary">Invitations expire after six days. The recipient must sign in with a verified matching email.</Typography>
+            <TextField label="Email" type="email" required value={email} onChange={(event) => { setEmail(event.target.value); setSent(false) }} sx={{ width: '100%', maxWidth: 400 }} />
+            <TextField select label="Role" required value={roleId} onChange={(event) => { setRoleId(event.target.value); setSent(false) }} sx={{ width: '100%', maxWidth: 400 }}>
+              {roles.data?.filter((role) => role.code !== 'Owner').map((role) => <MenuItem key={role.id} value={role.id}>{role.code}</MenuItem>)}
+            </TextField>
+            {invitation.error && (invitation.error instanceof ApiError && invitation.error.status === 404 ? (
+              <Alert severity="error">Invitations are unavailable or your access has changed. Contact your administrator.</Alert>
+            ) : <ErrorAlert error={invitation.error} />)}
+            {sent && <Alert severity="success">Invitation created for delivery. Email delivery is not guaranteed.</Alert>}
+            <Button type="submit" variant="contained" disabled={invitation.isPending || !email.trim() || !roleId}>{invitation.isPending ? 'Inviting…' : 'Send invitation'}</Button>
+          </Stack>
+        </Paper>
       )}
     </Stack>
   )
