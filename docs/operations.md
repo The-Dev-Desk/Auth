@@ -50,6 +50,45 @@ least-privilege short-lived credentials, protected state, a reviewed saved plan,
 and a separately verified private-network runner and image publication path.
 Never run untrusted public pull requests on a privileged self-hosted runner.
 
+### Credential rotation and expiry
+
+Maintain an environment-specific inventory for each credential in use. Record
+its purpose, owner, where it is managed, expiry status, next review or
+rotation, affected services, and verification and rollback results. Keep actual
+expiry and rotation dates in private operations records, not this public guide.
+Never record credential values, private keys, or key IDs in the inventory. A
+rotation date is not necessarily a provider-enforced expiry. Reconcile the
+inventory with each environment; the list below is not proof that every live
+credential has been found.
+
+| Credential or key | Expiry to check | Rotation and verification |
+|---|---|---|
+| Internal API TLS certificate and private key | Certificates have an expiry; development renewal is manual and untested. | Monitor expiry, update web trust before changing the API certificate, verify TLS and rollback, then retire old trust. |
+| Public web and other external TLS certificates | Certificates have an expiry; current dates and renewal ownership are **unknown**. | Identify provider-managed and custom certificates, monitor renewal, and verify browser and service TLS after renewal. |
+| Auth0 token-signing keys and certificates | Check provider certificate expiry and the active/next key status. | Test rotation in development; verify JWKS refresh and validation of still-valid tokens before retiring an old key. |
+| Auth0 Management API application credentials | Provider settings may include credential expiry; current dates are **unknown**. Check profile lookup and provider-log clients separately where used. | Replace the affected client credential, update its consumers securely, verify the integration, then revoke the old credential. |
+| SendGrid API keys | Check the provider and any secret-store expiry metadata; current expiry dates are **unknown**. Inventory invitation delivery and Auth0 email credentials separately if both are configured. | Replace each key with appropriately restricted access, update its consumers, and verify the corresponding email flow before revoking the old key. |
+| Registry pull credentials | GitHub tokens can have an expiry; the credential currently used by Container Apps has an **unknown** expiry. | Replace and update affected registry references; verify image pulls before revoking the old credential. |
+| Invitation encryption key | Key Vault secret expiry is optional; the current value is **unknown**. An expiry attribute does not by itself guarantee that retrieval is blocked. | Rotate with a new version while retaining old versions needed for queued invitations and backups. Test delivery and recovery before retiring historical keys. |
+| SQL passwords or other database credentials | Check expiry wherever password authentication is used; local and migration credentials may differ. Azure development uses Entra-only SQL authentication. | Rotate each applicable credential and verify the affected connection and permissions. Do not introduce passwords where managed identity is used. |
+| Other provider, deployment, backup, or recovery credentials | Check each configured service for expiry; inventory and dates are **not yet verified**. | Assign an owner and review date, document the affected systems, and rehearse replacement and recovery. |
+
+Also track expiration and renewal ownership for any domains used by the
+application, Auth0, and email. Domain registration dates are **not verified**.
+
+The GitHub-to-Azure deployment identity uses OIDC rather than a stored client
+secret. Managed identities and short-lived access tokens do not require manual
+rotation of a stored client secret, but their trust and permissions still need
+review. A SendGrid template ID is configuration, not a credential.
+
+The Key Vault invitation-key expiry could not be checked with the current
+operator's permissions. An authorized operator must check metadata without
+retrieving or copying the secret value. For versioned Container Apps secret
+references, update the reference and restart or deploy the affected revision,
+then verify it before revoking the old credential; see the
+[Terraform guide](../infra/terraform/README.md#azure-terraform). Monitor dates
+and establish reminders independently; no expiry monitoring is verified.
+
 ### Cost planning
 
 - **Azure:** Container Apps compute and networking, SQL compute and storage,

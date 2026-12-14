@@ -20,8 +20,8 @@ document or its evidence.
   Key Vault use restricted public networking and service endpoints; verify
   effective rules and identities rather than assuming either is private.
 - Browser traffic uses HTTPS. The web app verifies TLS to the internal API
-  using a development certificate. Its expiry is **2027-06-12 17:16 UTC**;
-  rotation is manual and has not been rehearsed or automated.
+  using a development certificate. Rotation is manual and has not been
+  rehearsed or automated. Track its expiry in private operations records.
 - The API and web apps can scale to zero. SQL uses a free serverless offer
   that can pause when its allowance is exhausted. Cold starts, SQL activity,
   networking, storage, and other resources can still affect availability and
