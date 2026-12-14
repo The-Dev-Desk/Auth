@@ -36,6 +36,7 @@ try {
 	$env:Worker__AcceptanceUri = 'https://example.com/invitations/accept'
 	$env:Worker__SendGridApiKey = 'local-test-key'
 	$env:Worker__SendGridSenderEmail = 'sender@example.com'
+	$env:Worker__SendGridTemplateId = 'd-0123456789abcdef0123456789abcdef'
 	$env:ConnectionStrings__Identity = "Server=127.0.0.1,$script:TestDatabasePort;Database=identitycheck;User ID=worker_test;Password=$workerPassword;Encrypt=True;TrustServerCertificate=True"
 	$env:ConnectionStrings__IdentityProviderLogs = "Server=127.0.0.1,$script:TestDatabasePort;Database=identitycheck;User ID=provider_test;Password=$providerPassword;Encrypt=True;TrustServerCertificate=True"
 	$worker = Start-Process dotnet -ArgumentList @("`"$workerPath`"") -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
