@@ -4,16 +4,29 @@ The approved scope and stack are in [PLAN.md](PLAN.md). This is a pre-release
 React SPA; it is not ready to protect real users or data. The API remains the
 authority for authentication evidence, permissions, and tenant isolation.
 
+## Branding
+
 The SPA uses an indigo, slate, and sky-blue brand palette. The reusable
 desk-shaped SVG marks are in [public/brand](public/brand): `mark.svg` is for
 light backgrounds and `mark-dark.svg` is for dark backgrounds. The SPA itself
 currently uses the light theme. This branding does not change Auth0's hosted
 login or email templates.
 
-To customize the SPA, update the name, mark URL, and palette in
-[`src/brand.ts`](src/brand.ts), and replace the image under `public/brand`.
-The browser title and favicon use the configured name and mark after the
-application starts.
+To replace the branding:
+
+1. Update the name, mark URL, and palette in [`src/brand.ts`](src/brand.ts).
+2. Replace the SVG images in [public/brand](public/brand), or add your own
+   images there and update the mark URL. Remove unused original marks if you
+   do not want them included in your build.
+3. Update the fallback title and favicon in [`index.html`](index.html). The
+   running app sets these from `brand.ts`, but the fallback appears before
+   JavaScript starts or if it fails.
+4. Configure your own logo and colors in Auth0 Universal Login. Update the
+   invitation email template and its hosted images separately in SendGrid.
+   Use assets you are authorized to distribute and accessible HTTPS URLs for
+   provider-hosted pages and email.
+5. Run the [checks](#checks) and verify the sign-in page, app header, browser
+   title, favicon, and an invitation template preview.
 
 ## Local setup
 
@@ -86,8 +99,9 @@ connection's source address, not the browser address, for rate limiting.
 Each deployment must supply its own Auth0 values. GitHub Actions can provide
 these public values as environment variables at build time; they are embedded
 in the browser bundle and are not secrets. Keep server credentials in a secret
-manager, not in frontend build arguments or source control. The repository's
-CI builds with example values and does not deploy to Azure.
+manager, not in frontend build arguments or source control. CI builds the SPA
+with example values; its development deployment workflow targets the worker,
+not the SPA.
 
 The frontend retains an idempotency key and the original payload in tab-scoped
 session storage when creation is uncertain, and reuses them for the same

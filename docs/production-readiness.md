@@ -1,39 +1,25 @@
 # Development and production readiness
 
-This checklist separates the low-cost, **test-only** Azure development setup
-from work required before using the product with real users or data. It is not
-an approval to release. Check each item against the actual production
-environment; a development test or Terraform mock plan is not production
-evidence.
+This checklist separates **test-only** development choices from work required
+before using the product with real users or data. It is not an approval to
+release. Check each item against your own environment; a development test or
+Terraform mock plan is not production evidence. Keep deployment-specific
+inventories, expiry dates, credentials, tokens, invitation links, private
+connection strings, and personal data out of this public documentation.
 
-The development observations below are a snapshot from **2026-12-14**. Recheck
-the live configuration before operating it. Do not copy credentials, tokens,
-invitation links, private connection strings, or personal data into this
-document or its evidence.
+## Development guidance
 
-## Development snapshot
-
-- IAM and the invitation API are enabled for testing. MFA enforcement is off;
-  use test accounts and data only.
-- An existing VNet-integrated Container Apps environment is still in use.
-  The current development deployment is **not** a no-VNet deployment. SQL and
-  Key Vault use restricted public networking and service endpoints; verify
-  effective rules and identities rather than assuming either is private.
-- Browser traffic uses HTTPS. The web app verifies TLS to the internal API
-  using a development certificate. Rotation is manual and has not been
-  rehearsed or automated. Track its expiry in private operations records.
-- The API and web apps can scale to zero. SQL uses a free serverless offer
-  that can pause when its allowance is exhausted. Cold starts, SQL activity,
-  networking, storage, and other resources can still affect availability and
-  cost.
-- The SendGrid dynamic template and worker template ID are configured, but the
-  deployed worker image predates template support. Worker delivery is disabled
-  and its revisions are stopped. Invitations can be queued but are not being
-  delivered. Deploy the updated worker and verify its configuration before
-  enabling delivery; activating an enabled worker can send all pending work.
-- Sign-in and organization creation were verified. New-user signup and
-  invitation delivery and acceptance have not been verified end to end. Obtain
-  separate approval before sending a test invitation.
+- IAM and invitation delivery are disabled by default. If MFA enforcement is
+  disabled, use test accounts and data only; MFA remains a production gate.
+- Verify your own networking, SQL and Key Vault access, TLS trust, and
+  certificate expiry. Development certificates and manual renewal are not a
+  substitute for tested production certificate management.
+- Scale-to-zero and free service allowances can introduce cold starts,
+  availability limits, and costs. Verify your actual configuration and budget.
+- Configure and verify the invitation worker, sender, and template before
+  enabling delivery. Starting an enabled worker can process all pending
+  invitations. Test sign-in, signup, delivery, and acceptance in your own
+  environment.
 
 See the [invitation guide](invitations.md) for development worker operation and
 the [operations guide](operations.md) for costs, monitoring, and recovery.
@@ -67,7 +53,7 @@ pointer to protected evidence in the appropriate private operations records.
   environment-level HTTP route exposes the API.
 - [ ] Use appropriate trusted TLS certificates for browser and service traffic;
   automate expiry monitoring and renewal, and rehearse rotation and rollback.
-  Do not rely on the manually rotated development certificate.
+  Do not rely on manually rotated development certificates.
 - [ ] Implement and test rate limiting that remains effective across clients
   and replicas. The development limits are per replica and anonymous callers
   can share a source bucket.

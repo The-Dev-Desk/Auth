@@ -5,10 +5,10 @@ hosted authentication; the API owns organizations, memberships, permissions,
 invitations, and audit records. A SQL-backed worker delivers invitations
 through SendGrid.
 
-> **Do not use with real users or data yet.** Some Azure development workflows
-> have been verified, but production controls and the complete invitation flow
-> remain unverified. IAM and invitation delivery are disabled by default; live
-> environment settings can differ. See [production readiness](docs/production-readiness.md).
+> **Do not use with real users or data yet.** Production controls and the
+> complete invitation flow must be verified in each deployment. IAM and
+> invitation delivery are disabled by default; environment settings can
+> differ. See [production readiness](docs/production-readiness.md).
 
 ## Get started
 
@@ -40,6 +40,7 @@ Use your own Auth0, SendGrid, Azure, and registry accounts. Never commit
 credentials, private configuration, Terraform state, or plans. Frontend
 Auth0 identifiers are embedded in the browser bundle and are **not secrets**;
 authorization and provider configuration must protect your resources.
+Replace the example branding using the [web branding guide](web/README.md#branding).
 
 Azure resources, networking, registry storage, logs, backups, alerts, and
 provider services may incur charges. Estimate costs and set budgets before
