@@ -15,12 +15,40 @@ The API, web, worker, and migration images update their OS packages during the b
 ### Deployment automation
 
 The public repository's CI builds and tests the API and SPA, validates
-Terraform, and scans backend images. It does not deploy infrastructure.
-Deployment automation must use reviewed code, immutable image digests,
-least-privilege short-lived credentials, protected state, and a reviewed saved
-plan. A private-network runner and image publication path must be configured
-and verified separately; never run untrusted public pull requests on a
-privileged self-hosted runner.
+Terraform, and scans images. The development worker deployment in
+`.github/workflows/ci.yml` is pending its first end-to-end verification. After
+all CI jobs pass on a push to `main`, it builds and scans the worker again,
+publishes it to GHCR, and deploys the resulting digest. It does not deploy the
+API, web app, production, or infrastructure, and never applies Terraform.
+
+The `development-worker` GitHub environment must allow deployments only from
+protected `main`. Configure its non-secret `AZURE_CLIENT_ID`,
+`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `WORKER_RESOURCE_GROUP`, and
+`WORKER_NAME` variables. Its Azure federated identity must trust only that
+repository and environment; the assigned role needs Container App read/write
+and revision read/deactivate, scoped to the development worker. Container App
+write permits more than an image change, so protect workflow and environment
+changes. Ensure the private GHCR `identity-worker` package grants this
+repository's Actions token write access, and the worker's existing registry
+credential can pull it. A package's Actions access is separate from linking it
+to a repository. Verify these permissions and the first run; do not assume they
+work merely because the workflow exists.
+
+Deployment refuses an active worker, command overrides, or any of the four
+processing flags not explicitly set to `false`. It checks that `main` has not
+advanced before deployment, waits up to 10 minutes for the new revision to
+become ready, and attempts to deactivate every revision afterward, including
+on an update failure. An already configured image is not restarted. A new push
+can still occur during an in-progress deployment. Check the Actions result and inspect revisions after any failure or
+cancellation: runner termination, Azure errors, or asynchronous updates can
+prevent cleanup, so a stopped state is not guaranteed. Never enable invitation
+delivery as part of this automation; an enabled worker may send pending mail.
+Starting and testing delivery requires separate operational approval.
+
+Production deployment still requires reviewed code, immutable image digests,
+least-privilege short-lived credentials, protected state, a reviewed saved plan,
+and a separately verified private-network runner and image publication path.
+Never run untrusted public pull requests on a privileged self-hosted runner.
 
 ### Cost planning
 
@@ -38,6 +66,19 @@ privileged self-hosted runner.
 
 Estimate for your actual region and usage, set budget alerts, and monitor
 spending. Alerts are not hard spending caps.
+
+For test-only Azure development, an internal TCP ingress can carry TLS directly
+to the API, avoiding reliance on forwarded headers. The web proxy must verify
+the API certificate and hostname, and the API's management port must not be
+exposed through ingress. A private development certificate needs a tested
+rotation procedure and expiry monitoring. Internal TCP scaling from zero
+requires a TCP scale rule. With no trusted client address, anonymous callers
+can share a rate-limit bucket; limits also remain per replica.
+
+Health checks and the invitation worker can keep a serverless SQL database
+awake. A free-tier database configured to pause at its allowance limit becomes
+unavailable until the allowance resets; scale-to-zero does not guarantee
+availability or a fixed Azure bill.
 
 ### Monitoring, audit, and retries
 
@@ -66,12 +107,16 @@ These procedures require target-environment provisioning and rehearsal. Preserve
 
 ### Release checklist
 
+For a development-versus-production comparison and trackable tasks, see
+[development and production readiness](production-readiness.md).
+
 Before protecting real data, verify:
 
 - Tenant isolation and the role matrix, including MFA and delegated permissions.
 - Ownership, last-membership, invitation, and audit invariants under concurrency and restricted SQL identities.
 - Live Auth0 verified-email/MFA behavior, SendGrid delivery, Key Vault rotation, and real-provider log pagination.
 - Azure SQL semantics, private networking, TLS, effective permissions, and isolated health probes.
+- Automated certificate renewal and rotation, and rate limiting that remains effective across clients and replicas.
 - Container Apps environment-level HTTP routes do not directly expose the internal API, and route-management permissions are restricted.
 - Backup restoration, required keys, audit retention, operator procedures, and end-to-end alerts.
 - Controlled migrations, deployable images, image scans, and actual CI results.

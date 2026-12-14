@@ -9,9 +9,11 @@ namespace Identity.UnitTests.Features.Invitations;
 /// <summary>Verifies SendGrid invitation email requests and failures.</summary>
 public sealed class SendGridInvitationEmailProviderTests
 {
-    /// <summary>Checks plain-text delivery disables tracking and marks the request sensitive.</summary>
+    private const string TemplateId = "d-f43daeeaef504760851f727007e0b5d0";
+
+    /// <summary>Checks dynamic template delivery disables tracking and marks the request sensitive.</summary>
     [Fact]
-    public async Task SendsPlainTextWithTrackingDisabledAndMarksRequestSensitive()
+    public async Task SendsDynamicTemplateWithTrackingDisabledAndMarksRequestSensitive()
     {
         var link = new Uri("https://app.example.invalid/invitations/accept#test-token");
         var handler = new Handler(async request =>
@@ -21,18 +23,25 @@ public sealed class SendGridInvitationEmailProviderTests
             Assert.Equal("Bearer", request.Headers.Authorization!.Scheme);
             Assert.Equal("test-api-key", request.Headers.Authorization.Parameter);
             Assert.True(request.Options.TryGetValue(new HttpRequestOptionsKey<bool>("Identity.SensitiveRequest"), out var sensitive) && sensitive);
+
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
             Assert.Equal("sender@example.invalid", body.RootElement.GetProperty("from").GetProperty("email").GetString());
-            Assert.Equal("person@example.invalid", body.RootElement.GetProperty("personalizations")[0].GetProperty("to")[0].GetProperty("email").GetString());
-            Assert.Equal("text/plain", body.RootElement.GetProperty("content")[0].GetProperty("type").GetString());
-            Assert.Contains(link.AbsoluteUri, body.RootElement.GetProperty("content")[0].GetProperty("value").GetString());
+
+            var personalization = body.RootElement.GetProperty("personalizations")[0];
+            Assert.Equal("person@example.invalid", personalization.GetProperty("to")[0].GetProperty("email").GetString());
+            Assert.Equal(TemplateId, body.RootElement.GetProperty("template_id").GetString());
+            Assert.Equal(link.AbsoluteUri, personalization.GetProperty("dynamic_template_data").GetProperty("invitation_url").GetString());
+            Assert.False(body.RootElement.TryGetProperty("subject", out _));
+            Assert.False(body.RootElement.TryGetProperty("content", out _));
+
             var tracking = body.RootElement.GetProperty("tracking_settings");
             Assert.False(tracking.GetProperty("click_tracking").GetProperty("enable").GetBoolean());
             Assert.False(tracking.GetProperty("click_tracking").GetProperty("enable_text").GetBoolean());
             Assert.False(tracking.GetProperty("open_tracking").GetProperty("enable").GetBoolean());
+
             return new HttpResponseMessage(HttpStatusCode.Accepted);
         });
-        using var provider = new SendGridInvitationEmailProvider(new SendGridSettings("test-api-key", "sender@example.invalid"), handler);
+        using var provider = new SendGridInvitationEmailProvider(new SendGridSettings("test-api-key", "sender@example.invalid", TemplateId), handler);
         await provider.SendAsync("person@example.invalid", link, CancellationToken.None);
         Assert.Equal(1, handler.Calls);
     }
@@ -48,7 +57,7 @@ public sealed class SendGridInvitationEmailProviderTests
     public async Task ProviderFailuresAreSanitizedAndClassified(HttpStatusCode status, bool retryable)
     {
         var handler = new Handler(_ => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent("secret provider response") }));
-        using var provider = new SendGridInvitationEmailProvider(new SendGridSettings("test-api-key", "sender@example.invalid"), handler);
+        using var provider = new SendGridInvitationEmailProvider(new SendGridSettings("test-api-key", "sender@example.invalid", TemplateId), handler);
         var error = await Assert.ThrowsAsync<InvitationEmailException>(() => provider.SendAsync("person@example.invalid", new Uri("https://app.example.invalid/#test-token"), CancellationToken.None));
         Assert.Equal(retryable, error.Retryable);
         Assert.DoesNotContain("secret provider response", error.Message);
@@ -61,11 +70,11 @@ public sealed class SendGridInvitationEmailProviderTests
     [Fact]
     public async Task RejectsUnsafeInputAndReportsNetworkErrorsWithoutLeakingDetails()
     {
-        Assert.Throws<ArgumentException>(() => new SendGridSettings("bad key", "sender@example.invalid"));
-        Assert.Throws<ArgumentException>(() => new SendGridSettings("test-key", "not-an-email"));
-        Assert.DoesNotContain("test-key", new SendGridSettings("test-key", "sender@example.invalid").ToString());
+        Assert.Throws<ArgumentException>(() => new SendGridSettings("bad key", "sender@example.invalid", TemplateId));
+        Assert.Throws<ArgumentException>(() => new SendGridSettings("test-key", "not-an-email", TemplateId));
+        Assert.DoesNotContain("test-key", new SendGridSettings("test-key", "sender@example.invalid", TemplateId).ToString());
         var handler = new Handler(_ => throw new HttpRequestException("secret network details"));
-        using var provider = new SendGridInvitationEmailProvider(new SendGridSettings("test-key", "sender@example.invalid"), handler);
+        using var provider = new SendGridInvitationEmailProvider(new SendGridSettings("test-key", "sender@example.invalid", TemplateId), handler);
         await Assert.ThrowsAsync<ArgumentException>(() => provider.SendAsync("invalid", new Uri("https://app.example.invalid"), CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => provider.SendAsync("person@example.invalid", new Uri("http://app.example.invalid"), CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => provider.SendAsync("person@example.invalid", new Uri("https://user:pass@app.example.invalid"), CancellationToken.None));
@@ -74,6 +83,17 @@ public sealed class SendGridInvitationEmailProviderTests
         Assert.True(error.Retryable);
         Assert.DoesNotContain("secret network details", error.Message);
     }
+
+    /// <summary>Checks malformed dynamic template IDs are rejected at startup.</summary>
+    /// <param name="templateId">The invalid template ID.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData("d-")]
+    [InlineData("not-a-template")]
+    [InlineData("d-invalid")]
+    [InlineData("d-123 ")]
+    public void RejectsInvalidTemplateIds(string templateId) =>
+        Assert.Throws<ArgumentException>(() => new SendGridSettings("test-key", "sender@example.invalid", templateId));
 
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {

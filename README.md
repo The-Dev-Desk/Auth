@@ -5,9 +5,10 @@ hosted authentication; the API owns organizations, memberships, permissions,
 invitations, and audit records. A SQL-backed worker delivers invitations
 through SendGrid.
 
-> **Do not use with real users or data yet.** Live provider behavior, MFA,
-> Azure deployment, and other [release checks](docs/operations.md#release-checklist)
-> remain unverified. IAM and invitation delivery are disabled by default.
+> **Do not use with real users or data yet.** Some Azure development workflows
+> have been verified, but production controls and the complete invitation flow
+> remain unverified. IAM and invitation delivery are disabled by default; live
+> environment settings can differ. See [production readiness](docs/production-readiness.md).
 
 ## Get started
 
@@ -28,6 +29,7 @@ through SendGrid.
 | [SendGrid and invitations](docs/invitations.md) | Sender verification, encryption, and worker setup |
 | [API usage](docs/api.md) | Authentication, onboarding, organizations, and invitations |
 | [Operations and deployment](docs/operations.md) | Azure, monitoring, recovery, and release checklist |
+| [Development and production readiness](docs/production-readiness.md) | Development limitations and production release tasks |
 | [Terraform](infra/terraform/README.md) | Azure configuration, state, adoption, and costs |
 | [Contributing](docs/contributing.md) | Project structure and development conventions |
 | [SPA plan](web/PLAN.md) | Approved frontend MVP scope |
@@ -42,4 +44,5 @@ authorization and provider configuration must protect your resources.
 Azure resources, networking, registry storage, logs, backups, alerts, and
 provider services may incur charges. Estimate costs and set budgets before
 provisioning; budgets are not spending limits. CI runs tests and validation;
-deployment automation and private-registry connectivity are not yet verified.
+the development worker deployment and private-registry connectivity still need
+an end-to-end verification.

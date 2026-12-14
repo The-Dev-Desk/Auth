@@ -62,8 +62,13 @@ third-party scripts should be added to the acceptance page.
 For hosted development, [Dockerfile](Dockerfile) builds the SPA with the three
 public `VITE_AUTH0_*` build arguments and serves it on port 8080. Rebuild the
 image when these values change. Set `API_UPSTREAM` to the
-internal API's hostname (without a scheme or port); the server proxies `/v1/`
-over HTTPS with certificate validation. Place it behind an HTTPS-terminating
+internal API's hostname, with a port if needed and no scheme; the server proxies
+`/v1/` over HTTPS with certificate and hostname validation. It trusts the system
+CA bundle by default. For a private development CA, mount its public certificate
+and set `API_UPSTREAM_CA_FILE` to that file; never disable verification or mount
+the API's private key in the web container. Coordinate certificate rotation so
+the trusted bundle includes both old and new certificates during the change.
+Place the web app behind an HTTPS-terminating
 ingress and configure Auth0 for the resulting SPA origin. The container does
 not expose an API or provide HTTPS by itself. Use test data only.
 By default the proxy overwrites `X-Forwarded-For` with its immediate client's
@@ -75,6 +80,9 @@ which is incompatible with the API's symmetric forwarded-header requirement.
 The API consequently sees the web app's address, not the browser's, for
 source-based rate limiting. This does not establish a trusted proxy boundary:
 verify the immediate proxy and restrict environment routing before enabling IAM.
+When the API terminates TLS itself behind internal TCP ingress, it can leave
+forwarded-header processing disabled instead. In that case the API uses the
+connection's source address, not the browser address, for rate limiting.
 Each deployment must supply its own Auth0 values. GitHub Actions can provide
 these public values as environment variables at build time; they are embedded
 in the browser bundle and are not secrets. Keep server credentials in a secret

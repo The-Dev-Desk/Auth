@@ -97,6 +97,7 @@ resource "azurerm_container_app" "worker" {
             Worker__InvitationKeySecretName         = var.invitation_delivery.encryption_secret_name
             Worker__AcceptanceUri                   = var.invitation_delivery.acceptance_uri
             Worker__SendGridSenderEmail             = var.invitation_delivery.sender_email
+            Worker__SendGridTemplateId              = var.invitation_delivery.sendgrid_template_id
           },
           var.worker.provider_logs == null ? {} : {
             Worker__Auth0Issuer       = var.worker.provider_logs.issuer

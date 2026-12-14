@@ -67,6 +67,7 @@ services:
       Worker__InvitationKeySecretName: ${IAM_KEYVAULT_INVITATION_KEY_SECRET_NAME:-}
       Worker__SendGridApiKey: ${SENDGRID_API_KEY:-}
       Worker__SendGridSenderEmail: ${SENDGRID_SENDER_EMAIL:-}
+      Worker__SendGridTemplateId: ${SENDGRID_TEMPLATE_ID:-}
       ConnectionStrings__Identity: ${IDENTITY_WORKER_CONNECTION:-}
       Worker__ProviderLogsEnabled: ${PROVIDER_LOGS_ENABLED:-false}
       Worker__Auth0Issuer: ${AUTH0_LOG_ISSUER:-}

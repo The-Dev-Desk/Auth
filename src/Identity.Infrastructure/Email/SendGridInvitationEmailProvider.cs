@@ -40,10 +40,16 @@ public sealed class SendGridInvitationEmailProvider : IInvitationEmailProvider, 
         {
             Content = JsonContent.Create(new
             {
-                personalizations = new[] { new { to = new[] { new { email = recipientEmail } } } },
+                personalizations = new[]
+                {
+                    new
+                    {
+                        to = new[] { new { email = recipientEmail } },
+                        dynamic_template_data = new { invitation_url = invitationLink.AbsoluteUri }
+                    }
+                },
                 from = new { email = settings.SenderEmail },
-                subject = "Your invitation",
-                content = new[] { new { type = "text/plain", value = $"You have been invited. Open this link to accept your invitation:\n\n{invitationLink.AbsoluteUri}\n" } },
+                template_id = settings.TemplateId,
                 tracking_settings = new { click_tracking = new { enable = false, enable_text = false }, open_tracking = new { enable = false } }
             })
         };
