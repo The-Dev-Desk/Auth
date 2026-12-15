@@ -70,7 +70,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
             var membershipId = Guid.NewGuid();
             await context.Database.ExecuteSqlInterpolatedAsync($"""
                 EXEC dbo.usp_CreateUserAndOrganization
-                    @UserId={userId}, @DisplayName={"Owner"}, @Email={"owner@example.invalid"},
+                    @UserId={userId}, @Email={"owner@example.invalid"},
                     @NormalizedEmail={"OWNER@EXAMPLE.INVALID"}, @OrganizationId={organizationId},
                     @OrganizationName={"Organization"}, @MembershipId={membershipId};
                 """);
@@ -95,7 +95,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
                 "usp_AddMembership", "usp_ChangeMembershipRole", "usp_CompleteAccountDeletion", "usp_CompleteAccountDeletionChecked", "usp_CreateOrganization", "usp_CreateUserAndMembership",
                 "usp_CreateUserAndOrganization", "usp_DeleteArchivedOrganization", "usp_GetAuditHealth", "usp_GetProviderCheckpointHealth", "usp_ListAccountDeletionRequests", "usp_ListOrganizationDeletionCandidates", "usp_ListOrganizationDeletionMarkers", "usp_LockCore",
                 "usp_PrepareAccountDeletion", "usp_PrepareAccountDeletionForUser", "usp_ReconcileProviderReceipts", "usp_RemoveMembership", "usp_ReplayFailedInvitationDelivery",
-                "usp_ReplayProviderLogs", "usp_RestoreOrganization", "usp_TransferOwnership", "usp_UpdateOrganization", "usp_UpdateTenantDisplayName",
+                "usp_ReplayProviderLogs", "usp_RestoreOrganization", "usp_TransferOwnership", "usp_UpdateOrganization",
                 "usp_ValidateMemberRole", "usp_VerifyAccountDeletion", "usp_VerifyOrganizationDeletion"
             ]),
             ("SELECT name AS [Value] FROM sys.objects WHERE type = 'TR' AND schema_id = SCHEMA_ID(N'dbo')",
@@ -110,7 +110,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
                 "CK_ExternalIdentities_Subject", "CK_IdempotencyRecords_Key", "CK_IdempotencyRecords_Operation",
                 "CK_IdempotencyRecords_PrincipalHash", "CK_IdempotencyRecords_RequestHash", "CK_IdempotencyRecords_ResponseJson",
                 "CK_Invitations_Acceptance", "CK_Invitations_NormalizedEmail", "CK_Invitations_Role", "CK_Invitations_Status",
-                "CK_Invitations_TokenHash", "CK_Memberships_RoleCode", "CK_Memberships_TenantDisplayName",
+                "CK_Invitations_TokenHash", "CK_Memberships_RoleCode",
                 "CK_Organizations_Status", "CK_OutboxSecrets_Ciphertext", "CK_OutboxSecrets_DeliveryLease",
                 "CK_OutboxSecrets_DeliveryStatus", "CK_OutboxSecrets_KeyVersion", "CK_OutboxSecrets_Nonce", "CK_OutboxSecrets_Tag",
                 "CK_Permissions_Code", "CK_ProviderEventReceipts_EventId", "CK_ProviderEventReceipts_Issuer",
@@ -182,9 +182,97 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
         await using var context = new IdentityDbContext(options);
         try
         {
-            await context.Database.MigrateAsync();
+            await context.GetService<IMigrator>().MigrateAsync("20261212075526_Initial");
             await context.GetService<IMigrator>().MigrateAsync("0");
             Assert.Empty(await context.Database.GetAppliedMigrationsAsync());
+        }
+        finally
+        {
+            await context.Database.EnsureDeletedAsync();
+        }
+    }
+
+    /// <summary>Removes names from an existing database while preserving users and memberships.</summary>
+    [Fact]
+    public async Task UserNameRemovalUpgradesExistingData()
+    {
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            InitialCatalog = $"IdentityRemoveNames_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var context = new IdentityDbContext(options);
+        try
+        {
+            var migrator = context.GetService<IMigrator>();
+            await migrator.MigrateAsync("20261215040000_OrganizationDeletionCandidates");
+            var user = Guid.NewGuid();
+            var organization = Guid.NewGuid();
+            var membership = Guid.NewGuid();
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateUserAndOrganization @UserId={user}, @DisplayName={"Personal name"}, @Email={"person@example.invalid"},
+                    @NormalizedEmail={"PERSON@EXAMPLE.INVALID"}, @OrganizationId={organization},
+                    @OrganizationName={"Organization"}, @MembershipId={membership};
+                UPDATE dbo.Memberships SET TenantDisplayName = N'Alias' WHERE Id = {membership};
+                """);
+
+            await migrator.MigrateAsync();
+            Assert.Equal("person@example.invalid", await context.Users.Where(x => x.Id == user).Select(x => x.Email).SingleAsync());
+            Assert.True(await context.Memberships.AnyAsync(x => x.Id == membership && x.UserId == user));
+            Assert.Equal(0, await context.Database.SqlQueryRaw<int>("""
+                SELECT COUNT(*) AS Value FROM sys.columns
+                WHERE (object_id = OBJECT_ID(N'dbo.Users') AND name = N'DisplayName')
+                   OR (object_id = OBJECT_ID(N'dbo.Memberships') AND name = N'TenantDisplayName')
+                """).SingleAsync());
+            await Assert.ThrowsAsync<NotSupportedException>(() => migrator.MigrateAsync("20261215040000_OrganizationDeletionCandidates"));
+        }
+        finally
+        {
+            await context.Database.EnsureDeletedAsync();
+        }
+    }
+
+    /// <summary>Refuses duplicate email migration without merging accounts and allows redacted tombstones.</summary>
+    [Fact]
+    public async Task EmailUniquenessMigrationRejectsDuplicatesAndExcludesRedactedUsers()
+    {
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            InitialCatalog = $"IdentityUniqueEmails_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var context = new IdentityDbContext(options);
+        try
+        {
+            var migrator = context.GetService<IMigrator>();
+            await migrator.MigrateAsync("20261215101213_RemoveUserNames");
+            var first = Guid.NewGuid();
+            var second = Guid.NewGuid();
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT dbo.Users (Id, Status, Email, NormalizedEmail) VALUES
+                    ({first}, N'active', N'person@example.invalid', N'PERSON@EXAMPLE.INVALID'),
+                    ({second}, N'disabled', N'person@example.invalid', N'PERSON@EXAMPLE.INVALID');
+                """);
+            var duplicate = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync());
+            Assert.Equal(51111, duplicate.Number);
+            Assert.Equal(2, await context.Users.CountAsync());
+
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE dbo.Users SET Email = N'', NormalizedEmail = N'' WHERE Id = {second};
+                INSERT dbo.Users (Id, Status, Email, NormalizedEmail)
+                    VALUES ({Guid.NewGuid()}, N'disabled', N'', N'');
+                """);
+            await migrator.MigrateAsync();
+            var error = await Assert.ThrowsAsync<SqlException>(() => context.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT dbo.Users (Id, Status, Email, NormalizedEmail)
+                    VALUES ({Guid.NewGuid()}, N'active', N'person@example.invalid', N'PERSON@EXAMPLE.INVALID');
+                """));
+            Assert.Contains(error.Number, DuplicateKeyErrorNumbers);
+            Assert.Equal(3, await context.Users.CountAsync());
         }
         finally
         {
@@ -231,7 +319,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
                 """));
             Assert.Equal(51004, original.Number);
 
-            await migrator.MigrateAsync();
+            await migrator.MigrateAsync("20261215040000_OrganizationDeletionCandidates");
             await context.Database.ExecuteSqlInterpolatedAsync($"""
                 EXEC dbo.usp_RemoveMembership @OrganizationId={organizationId}, @MembershipId={membershipId}, @ExpectedVersion={0L};
                 """);
@@ -286,7 +374,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
                     @OrganizationName={"Organization"}, @MembershipId={Guid.NewGuid()};
                 EXEC dbo.usp_UpdateOrganization @OrganizationId={organizationId}, @ExpectedVersion={0L}, @Name={null}, @Archive={true};
                 """);
-            await migrator.MigrateAsync();
+            await migrator.MigrateAsync("20261215040000_OrganizationDeletionCandidates");
             Assert.Null((await context.Organizations.AsNoTracking().SingleAsync(x => x.Id == organizationId)).ArchivedAt);
             await context.Database.ExecuteSqlInterpolatedAsync($"""
                 EXEC dbo.usp_RestoreOrganization @OrganizationId={organizationId}, @OwnerUserId={ownerId}, @ExpectedVersion={1L};
@@ -311,14 +399,14 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     {
         await using var context = fixture.CreateContext();
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
-        Assert.Equal(11, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(13, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.False(context.Database.HasPendingModelChanges());
 
         var expected = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            ["Users"] = ["Id", "Status", "DisplayName", "Email", "NormalizedEmail", "InvariantRevision"],
+            ["Users"] = ["Id", "Status", "Email", "NormalizedEmail", "InvariantRevision"],
             ["Organizations"] = ["Id", "Name", "Status", "ArchivedAt", "OwnerUserId", "Version", "InvariantRevision"],
-            ["Memberships"] = ["Id", "OrganizationId", "UserId", "RoleCode", "IsActive", "TenantDisplayName", "Version"],
+            ["Memberships"] = ["Id", "OrganizationId", "UserId", "RoleCode", "IsActive", "Version"],
             ["Roles"] = ["Id", "Code"]
         };
         var actual = new Dictionary<string, List<string>>(StringComparer.Ordinal);
@@ -376,7 +464,6 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
         {
             Id = Guid.NewGuid(),
             Status = status,
-            DisplayName = "Example",
             Email = "test@example.invalid",
             NormalizedEmail = "TEST@EXAMPLE.INVALID"
         });
@@ -417,7 +504,6 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
             {
                 Id = userId,
                 Status = "active",
-                DisplayName = "Example",
                 Email = "test@example.invalid",
                 NormalizedEmail = "TEST@EXAMPLE.INVALID"
             });
@@ -436,7 +522,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
         var otherUserId = Guid.NewGuid();
         await using (var context = fixture.CreateContext())
         {
-            context.Add(new User { Id = otherUserId, Status = "active", DisplayName = "Other", Email = "other@example.invalid", NormalizedEmail = "OTHER@EXAMPLE.INVALID" });
+            context.Add(new User { Id = otherUserId, Status = "active", Email = "other@example.invalid", NormalizedEmail = "OTHER@EXAMPLE.INVALID" });
             await context.SaveChangesAsync();
         }
 

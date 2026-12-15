@@ -141,7 +141,7 @@ public sealed class ProviderLogStoreTests(DatabaseFixture fixture) : IClassFixtu
     [Fact]
     public async Task CheckpointReceiptsAndLoginAuditCommitAtomicallyAndFenceStalePages()
     {
-        var profile = new IdentityProfile(Issuer, Guid.NewGuid().ToString(), "owner@example.invalid", true, "Owner");
+        var profile = new IdentityProfile(Issuer, Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Owner");
         await using var db = Context();
         var owner = await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, "Owner", "provider-logs", "test", CancellationToken.None);
         var store = new ProviderLogStore(db, TimeProvider.System, new Auth0ProviderLogUrlValidator());

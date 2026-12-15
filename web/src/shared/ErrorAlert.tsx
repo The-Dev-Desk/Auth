@@ -13,6 +13,7 @@ export function ErrorAlert({ error }: { error: unknown }) {
   const session = isSessionError(error)
   const stale = error instanceof ApiError && error.status === 412
   const membershipProtected = error instanceof ApiError && error.problemType?.endsWith(':membership-protected')
+  const emailRegistered = error instanceof ApiError && error.problemType?.endsWith(':email-already-registered')
   const signInAgain = async () => {
     setRedirectError(false)
     try {
@@ -28,7 +29,8 @@ export function ErrorAlert({ error }: { error: unknown }) {
   return (
     <Alert severity="error">
       <Stack spacing={1}>
-        <span>{stale ? 'This information has changed. Refresh the page and try again.' : membershipProtected
+        <span>{emailRegistered ? 'This email is already associated with another account. Sign in using your original account or contact support for help.'
+          : stale ? 'This information has changed. Refresh the page and try again.' : membershipProtected
           ? 'The organization owner cannot be removed. Transfer ownership first.'
           : verified ? 'Please verify your email, then try again.' : session
           ? 'Your session could not be refreshed. Sign in again to continue.'

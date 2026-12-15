@@ -46,14 +46,17 @@ internal sealed class OnboardingStore(IdentityDbContext db, TimeProvider timePro
         if (await db.Set<ExternalIdentity>().AnyAsync(x => x.Issuer == profile.Issuer && x.Subject == profile.Subject, cancellationToken))
             throw new IdentityAlreadyRegisteredException();
 
+        var normalizedEmail = profile.Email.ToUpperInvariant();
+        if (await db.Set<User>().AnyAsync(x => x.NormalizedEmail == normalizedEmail, cancellationToken))
+            throw new EmailAlreadyRegisteredException();
+
         var userId = Guid.NewGuid();
         var organizationId = Guid.NewGuid();
         var membershipId = Guid.NewGuid();
         var response = new OnboardingResult(userId, organizationId, membershipId);
-        var normalizedEmail = profile.Email.ToUpperInvariant();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             EXEC dbo.usp_CreateUserAndOrganization
-                @UserId={userId}, @DisplayName={profile.DisplayName}, @Email={profile.Email},
+                @UserId={userId}, @Email={profile.Email},
                 @NormalizedEmail={normalizedEmail}, @OrganizationId={organizationId},
                 @OrganizationName={organizationName}, @MembershipId={membershipId};
             """, cancellationToken);

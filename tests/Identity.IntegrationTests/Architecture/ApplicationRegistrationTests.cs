@@ -6,6 +6,7 @@ using Identity.Application.Features.Invitations;
 using Identity.Application.Features.Invitations.Accept;
 using Identity.Application.Features.Invitations.Create;
 using Identity.Application.Features.Invitations.Revoke;
+using Identity.Application.Features.Invitations.Resend;
 using Identity.Application.Features.Memberships;
 using Identity.Application.Features.Memberships.ChangeRole;
 using Identity.Application.Features.Memberships.Remove;
@@ -16,7 +17,6 @@ using Identity.Application.Features.Organizations.TransferOwnership;
 using Identity.Application.Features.Organizations.Update;
 using Identity.Application.Features.Users;
 using Identity.Application.Features.Users.Current;
-using Identity.Application.Features.Users.Update;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
@@ -60,11 +60,11 @@ public sealed class ApplicationRegistrationTests
         [
             typeof(OnboardingService), typeof(CreateOrganizationService), typeof(UpdateOrganizationService),
             typeof(OwnershipTransferService), typeof(ChangeMembershipRoleService), typeof(RemoveMembershipService),
-            typeof(UpdateTenantUserService), typeof(ICurrentUserStore), typeof(IOrganizationReader),
+            typeof(ICurrentUserStore), typeof(IOrganizationReader),
             typeof(ICatalogReader), typeof(ITenantUserReader), typeof(IMembershipReader), typeof(IAuditReader)
         ];
         Type[] invitationServices =
-        [typeof(CreateInvitationService), typeof(AcceptInvitationService), typeof(RevokeInvitationService), typeof(IInvitationReader)];
+        [typeof(CreateInvitationService), typeof(AcceptInvitationService), typeof(RevokeInvitationService), typeof(ResendInvitationService), typeof(IInvitationReader)];
         foreach (var type in alwaysEnabled)
             Assert.Single(scope.ServiceProvider.GetServices(type));
         foreach (var type in invitationServices)
@@ -86,7 +86,7 @@ public sealed class ApplicationRegistrationTests
                 authorization => authorization.AuthenticationSchemes == JwtBearerDefaults.AuthenticationScheme);
         });
         var invitations = routes.Where(endpoint => endpoint.RoutePattern.RawText!.StartsWith("/v1/invitations", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(invitationsEnabled ? 4 : 0, invitations.Length);
+        Assert.Equal(invitationsEnabled ? 5 : 0, invitations.Length);
     }
 
     /// <summary>Checks that disabling IAM prevents feature endpoint mapping.</summary>

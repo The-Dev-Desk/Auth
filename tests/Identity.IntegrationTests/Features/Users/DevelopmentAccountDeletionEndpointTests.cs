@@ -160,9 +160,13 @@ public sealed class DevelopmentAccountDeletionEndpointTests
     private sealed class UserStore : ICurrentUserStore
     {
         public Task<CurrentUserDetails?> FindAsync(string issuer, string subject, CancellationToken cancellationToken) =>
-            Task.FromResult<CurrentUserDetails?>(new(Guid.NewGuid(), "Test", "test@example.invalid"));
+            Task.FromResult<CurrentUserDetails?>(new(Guid.NewGuid(), "test@example.invalid"));
+        public Task<CurrentUserOrganizationDetails?> FindOrganizationAsync(string issuer, string subject, Guid organizationId,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<TenantPage<CurrentUserOrganizationDetails>?> FindOrganizationsAsync(string issuer, string subject, Guid? after,
             int pageSize, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<AlphabeticalPage<CurrentUserOrganizationDetails>?> SearchOrganizationsAsync(string issuer, string subject, string search,
+            AlphabeticalCursor? after, int pageSize, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class TestAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)

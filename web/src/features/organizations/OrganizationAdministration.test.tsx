@@ -7,7 +7,7 @@ import { ApiError, type ApiRequest } from '../../shared/api'
 import { OrganizationAdministration } from './OrganizationAdministration'
 
 vi.mock('@auth0/auth0-react', () => ({ useAuth0: () => ({}) }))
-afterEach(cleanup)
+afterEach(() => { cleanup(); sessionStorage.clear() })
 
 const permissions = ['organization.write', 'membership.read', 'membership.write', 'user.write', 'user.delete', 'invitation.read', 'invitation.write', 'audit.read']
 const roles = [{ id: 'owner', code: 'Owner', permissions }, { id: 'user', code: 'User', permissions: [] }, { id: 'admin', code: 'Admin', permissions: [] }]
@@ -21,6 +21,7 @@ function setup(grants = permissions, mutationError?: ApiError, roleCatalog = rol
       return {}
     }
     if (path === '/organizations/org') return { id: 'org', name: 'Example', version: 2 }
+    if (path.startsWith('/users?')) return { items: users, nextCursor: null }
     if (path.startsWith('/memberships?')) return { items: [{ id: 'member-1', userId: 'user-1', role: 'User', isActive: true, version: 3 }], nextCursor: null }
     if (path.startsWith('/invitations?')) return { items: [{ id: 'invite-1', email: 'invited@example.test', role: 'User', status: 'pending', expiresAt: '2099-01-01T00:00:00Z', version: 5 }], nextCursor: null }
     if (path.startsWith('/audit-records?')) return { items: [{ id: 'audit-1', action: 'membership.removed', actorType: 'user', actorId: 'actor', targetType: 'membership', targetId: 'target', occurredAt: '2026-01-01T00:00:00Z', reason: null }], nextCursor: null }
@@ -58,14 +59,9 @@ it('renames and transfers ownership with resource versions and confirmation', as
   })))
 })
 
-it('updates a member name and role using the membership version', async () => {
+it('updates a member role using the membership version without offering name editing', async () => {
   const api = setup()
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit name' }))
-  fireEvent.change(screen.getByRole('textbox', { name: 'Display name for alex@example.test' }), { target: { value: 'Alex Smith' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
-  await waitFor(() => expect(api).toHaveBeenCalledWith('/users/user-1', expect.objectContaining({
-    method: 'PATCH', expectedVersion: 3, body: { displayName: 'Alex Smith' },
-  })))
+  expect(screen.queryByRole('button', { name: 'Edit name' })).toBeNull()
   fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Role for alex@example.test' }))
   expect(screen.queryByRole('option', { name: 'Owner' })).toBeNull()
   fireEvent.click(screen.getByRole('option', { name: 'Admin' }))
@@ -94,6 +90,26 @@ it('lists audit events and confirms invitation revocation', async () => {
   await waitFor(() => expect(api).toHaveBeenCalledWith('/invitations/invite-1/revoke', expect.objectContaining({
     method: 'POST', tenantId: 'org', expectedVersion: 5,
   })))
+})
+
+it('requests pending invitations by default and switches to history', async () => {
+  const api = setup()
+  await screen.findByRole('button', { name: 'Revoke invited@example.test' })
+  expect(api).toHaveBeenCalledWith('/invitations?pageSize=25&view=pending', { tenantId: 'org' })
+  fireEvent.click(screen.getByRole('tab', { name: 'History' }))
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/invitations?pageSize=25&view=history', { tenantId: 'org' }))
+})
+
+it('confirms that resend replaces the link and uses a versioned idempotent request', async () => {
+  const api = setup()
+  fireEvent.click(await screen.findByRole('button', { name: 'Resend invited@example.test' }))
+  const dialog = screen.getByRole('dialog')
+  expect(within(dialog).getByText(/previous link will stop working/i)).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Resend invitation' }))
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/invitations/invite-1/resend', expect.objectContaining({
+    method: 'POST', tenantId: 'org', expectedVersion: 5, idempotencyKey: expect.any(String),
+  })))
+  expect(await screen.findByText(/Replacement invitation queued/)).toBeTruthy()
 })
 
 it('warns about conditional permanent deletion before confirming an archive', async () => {

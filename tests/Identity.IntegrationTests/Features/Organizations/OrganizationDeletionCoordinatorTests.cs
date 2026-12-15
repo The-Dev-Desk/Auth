@@ -287,8 +287,8 @@ public sealed class OrganizationDeletionCoordinatorTests(DatabaseFixture fixture
         var organization = Guid.NewGuid();
         var owner = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @DisplayName={"Owner"}, @Email={"owner@example.invalid"},
-                @NormalizedEmail={"OWNER@EXAMPLE.INVALID"}, @OrganizationId={organization}, @OrganizationName={"Organization"},
+            EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @Email={$"{owner:N}@example.invalid"},
+                @NormalizedEmail={$"{owner:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @OrganizationName={"Organization"},
                 @MembershipId={Guid.NewGuid()};
             """);
         var archived = DateTimeOffset.UtcNow.AddDays(-31);

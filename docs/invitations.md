@@ -40,6 +40,16 @@
 
 A SendGrid HTTP `202` means accepted for processing, **not delivered**. The worker retries transient failures with bounded backoff. Crashes and timeouts can produce duplicate emails; invitation acceptance remains single-use. Revocation cannot recall an email already in flight.
 
+The invitation list defaults to pending, unexpired invitations. Its history view
+shows accepted, revoked, and expired invitations without deleting them. The API
+supports `view=pending` and `view=history`; omitting `view` continues to return
+all statuses for existing clients. Expiry is evaluated when each page is read.
+An authorized administrator can resend an unexpired pending invitation. Resend
+rotates the link and extends its expiration to six days; previous links become
+invalid immediately, although an email already in flight cannot be recalled.
+Resends are idempotent and limited to one per invitation per minute. A queued
+replacement does not guarantee delivery.
+
 References: [sender verification](https://www.twilio.com/docs/sendgrid/ui/sending-email/sender-verification), [domain authentication](https://www.twilio.com/docs/sendgrid/ui/account-and-settings/how-to-set-up-domain-authentication), [dynamic templates](https://www.twilio.com/docs/sendgrid/ui/sending-email/how-to-send-an-email-with-dynamic-templates), and [API keys](https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys).
 
 ### 2. Provision the invitation encryption key

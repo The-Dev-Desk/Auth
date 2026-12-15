@@ -18,6 +18,9 @@ public enum InvitationAcceptanceStatus
     /// <summary>A concurrent identity registration conflicts with the request.</summary>
     IdentityConflict,
 
+    /// <summary>The verified email is already associated with another identity.</summary>
+    EmailAlreadyRegistered,
+
     /// <summary>Acceptance requires recent strong authentication.</summary>
     MfaRequired
 }

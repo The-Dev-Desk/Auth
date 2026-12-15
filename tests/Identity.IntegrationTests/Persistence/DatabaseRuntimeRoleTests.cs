@@ -4,6 +4,7 @@ using Identity.Application.Features.Invitations.Accept;
 using Identity.Application.Features.Invitations.Create;
 using Identity.Application.Features.Invitations.Delivery;
 using Identity.Application.Features.Invitations.Revoke;
+using Identity.Application.Features.Invitations.Resend;
 using Identity.Application.Features.Invitations.Secrets;
 using Identity.Application.Features.Onboarding;
 using Identity.Application.Features.Organizations.Create;
@@ -17,6 +18,7 @@ using Identity.Infrastructure.Persistence.Invitations;
 using Identity.Infrastructure.Persistence.Invitations.Accept;
 using Identity.Infrastructure.Persistence.Invitations.Create;
 using Identity.Infrastructure.Persistence.Invitations.Delivery;
+using Identity.Infrastructure.Persistence.Invitations.Resend;
 using Identity.Infrastructure.Persistence.Onboarding;
 using Identity.Infrastructure.Persistence.Operations;
 using Identity.Infrastructure.Persistence.Organizations;
@@ -40,7 +42,7 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
     [Fact]
     public async Task RestrictedApiAndWorkerRolesProcessRealInvitationWork()
     {
-        var profile = new IdentityProfile($"https://issuer-{Guid.NewGuid():N}.example.invalid/", Guid.NewGuid().ToString(), "owner@example.invalid", true, "Owner");
+        var profile = new IdentityProfile($"https://issuer-{Guid.NewGuid():N}.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Owner");
         await using var api = fixture.CreateContext();
         await api.Database.OpenConnectionAsync();
         await api.Database.ExecuteSqlRawAsync("EXECUTE AS USER = 'identity_api_test'");
@@ -52,6 +54,11 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
             var result = await service.CreateAsync(new(profile.Issuer, profile.Subject, owner.OrganizationId, "recipient@example.invalid", RoleCodes.User,
                 DateTimeOffset.UtcNow.AddHours(1), "invite", "test"));
             Assert.Equal(InvitationCreationStatus.Created, result.Status);
+            api.ChangeTracker.Clear();
+            var resend = await new ResendInvitationService(new InvitationResendStore(api, protector), TimeProvider.System)
+                .ResendAsync(new(profile.Issuer, profile.Subject, owner.OrganizationId, result.Invitation!.Id, 0, "resend", "test"));
+            Assert.Equal(InvitationResendStatus.Queued, resend.Status);
+            Assert.Equal(1, resend.Invitation!.Version);
             var expired = await service.CreateAsync(new(profile.Issuer, profile.Subject, owner.OrganizationId, "expired@example.invalid", RoleCodes.User,
                 DateTimeOffset.UtcNow.AddHours(1), "expired", "test"));
             Assert.Equal(InvitationCreationStatus.Created, expired.Status);
@@ -106,14 +113,14 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
         await db.Database.ExecuteSqlRawAsync("EXECUTE AS USER = 'identity_api_test'");
         try
         {
-            var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "user@example.invalid", true, "User");
+            var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "User");
             var result = await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, "Owner", "onboarding", "test", CancellationToken.None);
             db.ChangeTracker.Clear();
             Assert.Equal(OrganizationUpdateStatus.Updated, (await new UpdateOrganizationService(new OrganizationUpdateStore(db, TimeProvider.System))
                 .RenameAsync(profile.Issuer, profile.Subject, result.OrganizationId, "Updated", 0, "test", CancellationToken.None)).Status);
             foreach (var sql in new[]
             {
-                "UPDATE dbo.Users SET DisplayName = N'forbidden'", "DELETE FROM dbo.AuditRecords", "TRUNCATE TABLE dbo.AuditRecords",
+                "UPDATE dbo.Users SET Email = N'forbidden'", "DELETE FROM dbo.AuditRecords", "TRUNCATE TABLE dbo.AuditRecords",
                 "SELECT * FROM dbo.ProviderIngestionCheckpoints", "SELECT * FROM dbo.ProviderEventReceipts",
                 "EXEC dbo.usp_GetProviderCheckpointHealth", "EXEC dbo.usp_ReplayFailedInvitationDelivery", "EXEC dbo.usp_ReplayProviderLogs",
                 "EXEC dbo.usp_ReconcileProviderReceipts", "CREATE TABLE dbo.runtime_forbidden (Id int)"

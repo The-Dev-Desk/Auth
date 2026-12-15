@@ -47,6 +47,8 @@ internal sealed class InvitationCreationStoreFake : IInvitationCreationStore, II
         Task.FromResult<InvitationCreationResult?>(new(InvitationCreationStatus.Replayed,
             new InvitationMetadata(Guid.NewGuid(), Input!.Email, Input.Role, Input.ExpiresAt, "pending", 0)));
     /// <inheritdoc />
+    public Task<bool> IsActiveMemberAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("Unexpected member check.");
+    /// <inheritdoc />
     public Task<bool> ExpireAndCheckPendingAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("Unexpected pending check.");
     /// <inheritdoc />
     public Task<InvitationCreationResult> CompleteAsync(Guid actorUserId, PreparedInvitation material, CancellationToken cancellationToken) =>

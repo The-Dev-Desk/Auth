@@ -9,7 +9,6 @@ using Identity.Application.Features.Onboarding;
 using Identity.Application.Features.Organizations.Create;
 using Identity.Application.Features.Organizations.TransferOwnership;
 using Identity.Application.Features.Organizations.Update;
-using Identity.Application.Features.Users.Update;
 using Identity.Application.Identity;
 using Identity.Domain;
 using Xunit;
@@ -68,8 +67,7 @@ public sealed class RequestIdentifierValidationTests
             value => new CreateOrganizationService(dependencies).CreateAsync(Issuer, Subject, "Acme", "key", value),
             value => new OwnershipTransferService(dependencies).TransferAsync(new(Issuer, Subject, Id, Id, 0, "reason", value)),
             value => new UpdateOrganizationService(dependencies).RenameAsync(Issuer, Subject, Id, "Acme", 0, value),
-            value => new UpdateOrganizationService(dependencies).ArchiveAsync(Issuer, Subject, Id, 0, value),
-            value => new UpdateTenantUserService(dependencies).UpdateAsync(Issuer, Subject, Id, Id, "Name", 0, value)
+            value => new UpdateOrganizationService(dependencies).ArchiveAsync(Issuer, Subject, Id, 0, value)
         ];
 
         foreach (var operation in operations)
@@ -123,7 +121,7 @@ public sealed class RequestIdentifierValidationTests
 
     private sealed class ReachedDependency : IIdentityProvider, IInvitationAcceptanceStore, IInvitationCreationStore,
         IInvitationRevocationStore, IMembershipMutationStore, IOnboardingStore,
-        IOrganizationCreationStore, IOwnershipTransferStore, IOrganizationUpdateStore, ITenantUserUpdateStore
+        IOrganizationCreationStore, IOwnershipTransferStore, IOrganizationUpdateStore
     {
         private static InvalidOperationException Reached() => new("Dependency reached");
 
@@ -144,6 +142,5 @@ public sealed class RequestIdentifierValidationTests
         /// <inheritdoc />
         public Task<IOwnershipTransferTransaction> BeginAsync(CancellationToken cancellationToken) => throw Reached();
         Task<IOrganizationUpdateTransaction> IOrganizationUpdateStore.BeginAsync(CancellationToken cancellationToken) => throw Reached();
-        Task<ITenantUserUpdateTransaction> ITenantUserUpdateStore.BeginAsync(CancellationToken cancellationToken) => throw Reached();
     }
 }

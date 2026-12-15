@@ -133,12 +133,12 @@ public sealed class OrganizationDeletionPersistenceTests(DatabaseFixture fixture
         {
             var migrator = db.GetService<IMigrator>();
             await migrator.MigrateAsync("20261215023739_TrackOrganizationArchiveTime");
-            var (organization, owner, _) = await SeedAsync(db);
+            var (organization, owner, _) = await SeedAsync(db, legacy: true);
             var audit = AuditRecords.ForUser(organization, owner, "test.history", "organization", organization,
                 DateTimeOffset.UtcNow, "test");
             db.Add(audit);
             await db.SaveChangesAsync();
-            await migrator.MigrateAsync();
+            await migrator.MigrateAsync("20261215040000_OrganizationDeletionCandidates");
             Assert.True(await db.Set<AuditOrganization>().AnyAsync(x => x.Id == organization));
             var archived = DateTimeOffset.UtcNow.AddDays(-31);
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.Organizations SET Status = N'archived', ArchivedAt = {archived}, Version = 1 WHERE Id = {organization}");
@@ -204,17 +204,26 @@ public sealed class OrganizationDeletionPersistenceTests(DatabaseFixture fixture
     }
 
     private static async Task<(Guid Organization, Guid Owner, Guid Member)> SeedAsync(
-        IdentityDbContext db)
+        IdentityDbContext db, bool legacy = false)
     {
         var organization = Guid.NewGuid();
         var owner = Guid.NewGuid();
         var member = Guid.NewGuid();
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @DisplayName={"Owner"}, @Email={"owner@example.invalid"},
-                @NormalizedEmail={"OWNER@EXAMPLE.INVALID"}, @OrganizationId={organization}, @OrganizationName={"Private organization"},
+        if (legacy)
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @DisplayName={"Owner"}, @Email={$"{owner:N}@example.invalid"},
+                    @NormalizedEmail={$"{owner:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @OrganizationName={"Private organization"},
+                    @MembershipId={Guid.NewGuid()};
+                EXEC dbo.usp_CreateUserAndMembership @UserId={member}, @DisplayName={"Member"}, @Email={$"{member:N}@example.invalid"},
+                    @NormalizedEmail={$"{member:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()},
+                    @RoleCode={RoleCodes.User};
+                """);
+        else await db.Database.ExecuteSqlInterpolatedAsync($"""
+            EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @Email={$"{owner:N}@example.invalid"},
+                @NormalizedEmail={$"{owner:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @OrganizationName={"Private organization"},
                 @MembershipId={Guid.NewGuid()};
-            EXEC dbo.usp_CreateUserAndMembership @UserId={member}, @DisplayName={"Member"}, @Email={"member@example.invalid"},
-                @NormalizedEmail={"MEMBER@EXAMPLE.INVALID"}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()},
+            EXEC dbo.usp_CreateUserAndMembership @UserId={member}, @Email={$"{member:N}@example.invalid"},
+                @NormalizedEmail={$"{member:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()},
                 @RoleCode={RoleCodes.User};
             """);
         var invitation = Guid.NewGuid();

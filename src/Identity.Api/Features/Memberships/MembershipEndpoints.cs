@@ -25,7 +25,7 @@ internal static class MembershipEndpoints
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
             .RequireRateLimiting(IamHosting.OnboardingRateLimit)
             .AddEndpointFilter(new TenantAuthorizationFilter(PermissionCodes.Tenant.MembershipRead))
-            .DescribeTenantHeader().DescribePagination().Produces<PageResponse<MembershipResponse>>()
+            .DescribeTenantHeader().DescribePagination().DescribeMembershipUserIds().Produces<PageResponse<MembershipResponse>>()
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
         var group = app.MapGroup("/v1/memberships")
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
@@ -44,8 +44,26 @@ internal static class MembershipEndpoints
             .ProducesProblem(412).ProducesProblem(428).ProducesProblem(429);
     }
 
-    private static Task<IResult> ListAsync(HttpContext context, IMembershipReader reader, CancellationToken token) =>
-        Page<MembershipDetails, MembershipResponse>(context, (id, after, size) => reader.MembershipsAsync(id, after, size, token), membership => membership.ToResponse());
+    private static async Task<IResult> ListAsync(HttpContext context, IMembershipReader reader, CancellationToken token)
+    {
+        if (!context.Request.Query.TryGetValue("userId", out var values))
+            return await Page<MembershipDetails, MembershipResponse>(context, (id, after, size) => reader.MembershipsAsync(id, after, size, token), membership => membership.ToResponse());
+
+        context.Response.Headers.CacheControl = "no-store";
+        if (values.Count is < 1 or > 25 || context.Request.Query.ContainsKey("cursor") || context.Request.Query.ContainsKey("pageSize"))
+            return ApiProblems.Create(400, "invalid-user-ids", "Supply between 1 and 25 user IDs without pagination");
+
+        var ids = new List<Guid>(values.Count);
+        foreach (var value in values)
+        {
+            if (!Guid.TryParse(value, out var id) || id == Guid.Empty)
+                return ApiProblems.Create(400, "invalid-user-ids", "Supply between 1 and 25 valid user IDs");
+            ids.Add(id);
+        }
+
+        var memberships = await reader.MembershipsForUsersAsync(Tenant(context), ids, token);
+        return Results.Ok(new PageResponse<MembershipResponse>([.. memberships.Select(membership => membership.ToResponse())], null));
+    }
 
     private static async Task<IResult> ChangeRoleAsync(HttpContext context, Guid membershipId, ChangeMembershipRoleRequest request,
         ChangeMembershipRoleService service, CancellationToken cancellationToken)

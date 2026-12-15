@@ -25,7 +25,7 @@ public sealed class InvitationDeliveryStoreTests(DatabaseFixture fixture) : ICla
     [Fact]
     public async Task DeliveryClaimsFenceRetriesCompletionAndExpiry()
     {
-        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "owner@example.invalid", true, "Owner");
+        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Owner");
         Guid organizationId;
         await using (var db = Context())
             organizationId = (await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, "Test", "setup", "test", CancellationToken.None)).OrganizationId;
@@ -110,7 +110,7 @@ public sealed class InvitationDeliveryStoreTests(DatabaseFixture fixture) : ICla
     [Fact]
     public async Task ProcessorDeliversDecryptableInvitationAndDeletesOnlyDeliverySecret()
     {
-        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "owner@example.invalid", true, "Owner");
+        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Owner");
         var keys = new TestKeyProvider();
         await using var db = Context();
         var owner = await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, "R&D <Partners>", Guid.NewGuid().ToString("N"), "test", CancellationToken.None);

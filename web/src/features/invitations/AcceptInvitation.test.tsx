@@ -43,6 +43,21 @@ it('explains an unavailable invitation without revealing its status', async () =
   expect(getInvitation()).toBe('secret')
 })
 
+it('explains how to recover from an email identity conflict without discarding the invitation', async () => {
+  sessionStorage.clear()
+  history.replaceState({}, '', '/invitations/accept#secret')
+  captureInvitation()
+  const api = vi.fn().mockRejectedValue(new ApiError(409, 'urn:identity:errors:email-already-registered', 'Email already registered'))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <AcceptInvitation api={api} subject="test-subject" emailVerified />
+  </MemoryRouter></QueryClientProvider>)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }))
+  expect(await screen.findByText(/sign in using your original account or contact support/i)).toBeTruthy()
+  expect(getInvitation()).toBe('secret')
+})
+
 it.each([false, true, undefined])('retains the invitation after verification is rejected and accepts it on retry (%s)', async (emailVerified) => {
   sessionStorage.clear()
   history.replaceState({}, '', '/invitations/accept#secret')

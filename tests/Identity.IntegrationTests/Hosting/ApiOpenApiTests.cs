@@ -46,6 +46,7 @@ public sealed class ApiOpenApiTests
             new("/v1/invitations", "get", ["200"], true, Pagination: true),
             new("/v1/invitations", "post", ["200", "201"], true, Idempotency: true, ETags: ["200", "201"]),
             new("/v1/invitations/{invitationId}/revoke", "post", ["200"], true, Version: true, ETags: ["200"]),
+            new("/v1/invitations/{invitationId}/resend", "post", ["200"], true, Idempotency: true, Version: true, ETags: ["200"]),
             new("/v1/invitations/accept", "post", ["200"], false),
             new("/v1/memberships", "get", ["200"], true, Pagination: true),
             new("/v1/memberships/{membershipId}", "patch", ["200"], true, Version: true, ETags: ["200"]),
@@ -59,11 +60,11 @@ public sealed class ApiOpenApiTests
             new("/v1/organizations/{organizationId}/ownership-transfers", "post", ["200"], true, Version: true, ETags: ["200"]),
             new("/v1/users", "get", ["200"], true, Pagination: true),
             new("/v1/users/{userId}", "get", ["200"], true, ETags: ["200"]),
-            new("/v1/users/{userId}", "patch", ["200"], true, Version: true, ETags: ["200"]),
             new("/v1/me", "get", ["200"], false),
             new("/v1/me/archived-organizations", "get", ["200"], false, Pagination: true),
             new("/v1/me/verification-email", "post", ["202"], false),
-            new("/v1/me/organizations", "get", ["200"], false, Pagination: true)
+            new("/v1/me/organizations", "get", ["200"], false, Pagination: true),
+            new("/v1/me/organizations/{organizationId}", "get", ["200"], false)
         ];
 
         var paths = root.GetProperty("paths");
@@ -129,6 +130,12 @@ public sealed class ApiOpenApiTests
         Assert.Equal(43, ParameterSchema(listing, "cursor").GetProperty("maxLength").GetInt32());
         Assert.Equal(1, ParameterSchema(listing, "pageSize").GetProperty("minimum").GetInt32());
         Assert.Equal(100, ParameterSchema(listing, "pageSize").GetProperty("maximum").GetInt32());
+        AssertParameter(listing, "view", "query", true, false);
+        var sorted = paths.GetProperty("/v1/me/organizations").GetProperty("get");
+        AssertParameter(sorted, "sort", "query", true, false);
+        AssertParameter(sorted, "search", "query", true, false);
+        Assert.Equal(8192, ParameterSchema(sorted, "cursor").GetProperty("maxLength").GetInt32());
+        Assert.False(paths.GetProperty("/v1/users/{userId}").TryGetProperty("patch", out _));
     }
 
     private static JsonElement ParameterSchema(JsonElement operation, string name) => operation.GetProperty("parameters")

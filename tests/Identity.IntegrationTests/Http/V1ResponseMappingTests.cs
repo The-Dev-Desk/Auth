@@ -47,12 +47,12 @@ public sealed class V1ResponseMappingTests
             new CreatedOrganization(organization, membership, 9).ToResponse());
         AssertJson(new { id = organization, name = "Organization", version = 9L },
             new OrganizationDetails(organization, "Organization", 9).ToResponse());
-        AssertJson(new { id = user, displayName = "User", email = "user@example.invalid" },
-            new CurrentUserDetails(user, "User", "user@example.invalid").ToResponse());
+        AssertJson(new { id = user, email = "user@example.invalid" },
+            new CurrentUserDetails(user, "user@example.invalid").ToResponse());
         AssertJson(new { id = organization, name = "Organization", membershipId = membership, role = "Owner" },
             new CurrentUserOrganizationDetails(organization, "Organization", membership, "Owner").ToResponse());
-        AssertJson(new { id = user, displayName = "Tenant User", email = "user@example.invalid", status = "active", version = 4L },
-            new TenantUserDetails(user, "Tenant User", "user@example.invalid", "active", 4).ToResponse());
+        AssertJson(new { id = user, email = "user@example.invalid", status = "active", version = 4L },
+            new TenantUserDetails(user, "user@example.invalid", "active", 4).ToResponse());
         AssertJson(new { id = membership, userId = user, role = "User", isActive = true, version = 4L },
             new MembershipDetails(membership, user, "User", true, 4).ToResponse());
         AssertJson(new { id = membership, actorType = "user", actorId = "actor", action = "changed", targetType = "user", targetId = "target", occurredAt = timestamp, reason = (string?)null, correlationId = "correlation" },

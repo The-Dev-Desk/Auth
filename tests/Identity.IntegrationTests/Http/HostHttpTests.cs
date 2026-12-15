@@ -70,6 +70,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             "GET /v1/me/",
             "GET /v1/me/archived-organizations",
             "GET /v1/me/organizations",
+            "GET /v1/me/organizations/{organizationId:guid}",
             "GET /v1/memberships",
             "GET /v1/organizations/{organizationId:guid}",
             "GET /v1/permissions",
@@ -78,9 +79,9 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             "GET /v1/users/{userId:guid}",
             "PATCH /v1/memberships/{membershipId:guid}",
             "PATCH /v1/organizations/{organizationId:guid}",
-            "PATCH /v1/users/{userId:guid}",
             "POST /v1/invitations/",
             "POST /v1/invitations/accept",
+            "POST /v1/invitations/{invitationId:guid}/resend",
             "POST /v1/invitations/{invitationId:guid}/revoke",
             "POST /v1/me/verification-email",
             "POST /v1/onboarding/organizations",
@@ -184,8 +185,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             "POST /v1/organizations/{organizationId:guid}/archive",
             "POST /v1/organizations/{organizationId:guid}/restore",
             "PATCH /v1/memberships/{membershipId:guid}",
-            "DELETE /v1/memberships/{membershipId:guid}",
-            "PATCH /v1/users/{userId:guid}"
+            "DELETE /v1/memberships/{membershipId:guid}"
         };
         var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()

@@ -10,6 +10,13 @@ resources until its deployment behavior and plan have been reviewed.
 
 Provision existing subnets/private DNS, database users and role memberships, secret values, image access, backups, and alert destinations separately. Principal IDs are used for role assignments; Client IDs select user-assigned identities. Review obsolete grants, egress, regional availability, cost, and effective permissions. Serialize migration executions and restrict migration-job permissions. Mock-plan checks do not verify Azure identity, networking, permissions, or probe isolation.
 
+The user-name removal migration permanently drops stored names and cannot be
+rolled back. Verify a restorable backup before applying it. The subsequent
+normalized-email uniqueness migration stops with error 51111 if non-redacted
+accounts have duplicate normalized emails. Resolve duplicates through a
+verified administrative recovery process before retrying; do not merge
+identities based on email alone or put email addresses in logs or tickets.
+
 Apply the membership-removal migration before deploying an API that permits
 removing a user's final membership. Rolling that migration back is blocked
 while any user has no memberships; reconcile those users before attempting a

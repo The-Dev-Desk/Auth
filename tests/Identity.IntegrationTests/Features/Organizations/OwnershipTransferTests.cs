@@ -234,6 +234,6 @@ public sealed class OwnershipTransferTests(DatabaseFixture fixture)
     }
 
     private IdentityDbContext CreateContext() => fixture.CreateContext();
-    private static IdentityProfile Profile() => new("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "user@example.invalid", true, "Test User");
+    private static IdentityProfile Profile() => new("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Test User");
 
 }

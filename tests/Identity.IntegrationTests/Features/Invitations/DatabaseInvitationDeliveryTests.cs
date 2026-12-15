@@ -10,9 +10,8 @@ using Xunit;
 namespace Identity.IntegrationTests.Features.Invitations;
 
 /// <summary>Verifies invitation delivery leases against the database.</summary>
-/// <param name="fixture">The shared database fixture.</param>
-[Collection(DatabaseCollection.Name)]
-public sealed class DatabaseInvitationDeliveryTests(DatabaseFixture fixture)
+/// <param name="fixture">The isolated database fixture.</param>
+public sealed class DatabaseInvitationDeliveryTests(DatabaseFixture fixture) : IClassFixture<DatabaseFixture>
 {
     /// <summary>Checks exclusive claims and lease fencing for delivery completion and retries.</summary>
     [Fact]
@@ -25,7 +24,7 @@ public sealed class DatabaseInvitationDeliveryTests(DatabaseFixture fixture)
         {
             await using (var db = fixture.CreateContext())
             {
-                db.Add(new User { Id = userId, Status = "active", DisplayName = "Owner", Email = "owner@example.invalid", NormalizedEmail = "OWNER@EXAMPLE.INVALID" });
+                db.Add(new User { Id = userId, Status = "active", Email = "owner@example.invalid", NormalizedEmail = "OWNER@EXAMPLE.INVALID" });
                 db.Add(new Organization { Id = organizationId, Name = "Example", Status = "active", OwnerUserId = userId });
                 db.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = organizationId, UserId = userId, RoleCode = RoleCodes.Owner, IsActive = true });
                 foreach (var invitationId in invitationIds)

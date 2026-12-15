@@ -14,7 +14,7 @@ identity not yet linked to an account may still access onboarding.
 | `Authorization: Bearer <access-token>` | Every `/v1` request |
 | `X-Tenant-Id: <organization-id>` | Tenant-scoped operations |
 | `Idempotency-Key` | Onboarding, organization creation, and invitation creation; reuse the original key and request on retries |
-| `If-Match: "<version>"` | Versioned mutations; use the strong ETag from a read or previous response |
+| `If-Match: <ETag>` | Versioned mutations; use the quoted strong ETag from a read or previous response |
 | `X-Correlation-Id` | Optional non-sensitive correlation identifier, at most 64 characters |
 | `Content-Type: application/json` | Requests with JSON bodies |
 
@@ -56,7 +56,17 @@ $updateHeaders['If-Match'] = $organizationResponse.Headers['ETag'] -join ''
 $updated = Invoke-RestMethod -Method Patch -Uri $organizationUri -Headers $updateHeaders -ContentType 'application/json' -Body '{"name":"Renamed organization"}'
 ```
 
-A stale version returns `412`; a missing required precondition returns `428`. Read current state before retrying a versioned mutation, especially after an uncertain network failure. Archiving blocks tenant access but preserves ownership, memberships, and audit. Tenant-user updates change only the selected tenant's display name, not the global Auth0 profile.
+A stale version returns `412`; a missing required precondition returns `428`. Read current state before retrying a versioned mutation, especially after an uncertain network failure. Archiving blocks tenant access but preserves ownership, memberships, and audit.
+
+User names are not stored or exposed. The tenant-user name update endpoint has been removed.
+The name-removal migration permanently deletes stored names and cannot be rolled back;
+back up the database before applying it.
+
+Non-redacted users must have distinct normalized emails. Migration fails rather than
+merging existing duplicates; resolve duplicates through a verified administrative
+recovery process before retrying. A different provider identity with the same email
+receives `409 email-already-registered` and is never linked automatically. Sign in
+with the original account or contact support. Redacted accounts do not reserve emails.
 
 ### 4. Create an invitation
 
@@ -78,15 +88,28 @@ Expiry must be in the future and no more than seven days away. Invitations canno
 | Area | Routes |
 |---|---|
 | Onboarding | `POST /v1/onboarding/organizations` |
-| Current user | `GET /v1/me`, `GET /v1/me/organizations`, `GET /v1/me/archived-organizations`, optional `DELETE /v1/me` |
+| Current user | `GET /v1/me`, `GET /v1/me/organizations`, `GET /v1/me/organizations/{organizationId}`, `GET /v1/me/archived-organizations`, optional `DELETE /v1/me` |
 | Organizations | `POST /v1/organizations`; `GET/PATCH /v1/organizations/{organizationId}`; `POST .../{organizationId}/archive`; `POST .../{organizationId}/restore`; `POST .../{organizationId}/ownership-transfers` |
 | Catalog | `GET /v1/roles`, `GET /v1/permissions` |
-| Users | `GET /v1/users`; `GET/PATCH /v1/users/{userId}` |
+| Users | `GET /v1/users`; `GET /v1/users/{userId}` |
 | Memberships | `GET /v1/memberships`; `PATCH/DELETE /v1/memberships/{membershipId}` |
-| Invitations | `GET/POST /v1/invitations`; `POST /v1/invitations/{invitationId}/revoke`; `POST /v1/invitations/accept` |
+| Invitations | `GET/POST /v1/invitations`; `POST /v1/invitations/{invitationId}/revoke`; `POST /v1/invitations/{invitationId}/resend`; `POST /v1/invitations/accept` |
 | Audit | `GET /v1/audit-records` |
 
 Membership removal requires `user.delete`; other membership administration uses `membership.write`. The owner cannot be removed or assigned through ordinary role editing. Only the current owner may transfer ownership to an eligible active member. Removing the final membership leaves the account and external identity intact.
+
+For membership details for a visible set of users, `GET /v1/memberships` accepts
+up to 25 repeated `userId` parameters. This tenant-scoped lookup requires the
+usual membership-read permission and cannot be combined with `pageSize` or
+`cursor`; omit `userId` to use the existing paged listing.
+
+For alphabetical, server-side search, use `GET /v1/me/organizations?sort=name&search=...`
+to search organization names or IDs, or `GET /v1/users?sort=email&search=...` to
+search member emails within the authorized tenant. Both accept `pageSize` and
+the returned `nextCursor`. Repeat the same `sort` and `search` on subsequent
+pages; cursors are specific to the resource and search. Ordering uses the
+database collation and the ID as a tie-breaker. Concurrent renames can move
+items between pages. Omitting these parameters preserves existing ID ordering.
 
 `DELETE /v1/me` is available only in explicitly enabled, enrolled Development deployments. `GET /v1/capabilities` reports `accountDeletion: true` only while a matching retry worker is active. Recent strong MFA is required; ownership of any active or archived organization produces `409`. A durable request returns `202` with `{"status":"pending"}`. A lost guard or retry worker produces `503`. The worker deletes linked identities in its configured Auth0 tenant; use a dedicated test tenant and test accounts only. See [operations](operations.md#opt-in-local-development-deletion-and-purge) for configuration and recovery limitations.
 

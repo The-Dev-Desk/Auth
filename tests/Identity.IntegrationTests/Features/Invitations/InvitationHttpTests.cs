@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using Identity.Application.Features.Invitations;
 using Identity.Application.Features.Invitations.Delivery;
+using Identity.Application.Features.Invitations.Secrets;
 using Identity.Contracts.V1.Catalog;
 using Identity.Contracts.V1.Invitations;
 using Identity.Contracts.V1.Pagination;
@@ -21,6 +23,47 @@ namespace Identity.IntegrationTests.Features.Invitations;
 [Collection(DatabaseCollection.Name)]
 public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
+    /// <summary>Retains an invitation when a different identity presents an already registered email.</summary>
+    [Fact]
+    public async Task EmailConflictRetainsInvitationForOriginalIdentity()
+    {
+        using var key = RSA.Create(2048);
+        var keys = new FakeInvitationKeys();
+        var identity = new FakeIdentityProvider();
+        using var factory = CreateFactory(key, identity, invitationKeys: keys);
+        using var client = CreateClient(factory);
+        var ownerToken = Token(key, Guid.NewGuid().ToString("N"));
+        using var ownerResponse = await Send(client, ownerToken, "owner", "Owner");
+        var owner = (await ownerResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var invitedEmail = $"{Guid.NewGuid():N}@example.invalid";
+        identity.Email = invitedEmail;
+        var originalToken = Token(key, Guid.NewGuid().ToString("N"));
+        using var originalResponse = await Send(client, originalToken, "original", "Original");
+        Assert.Equal(HttpStatusCode.Created, originalResponse.StatusCode);
+        var unrelatedSubject = Guid.NewGuid().ToString("N");
+        var unrelatedToken = Token(key, unrelatedSubject);
+        using var rolesResponse = await GetTenant(client, "/v1/roles", "Bearer", ownerToken, owner.OrganizationId);
+        var roles = (await rolesResponse.Content.ReadFromJsonAsync<RoleResponse[]>())!;
+        var request = new CreateInvitationRequest(invitedEmail, roles.Single(x => x.Code == RoleCodes.User).Id, DateTimeOffset.UtcNow.AddDays(1));
+        using var created = await Mutate(client, HttpMethod.Post, "/v1/invitations", ownerToken, owner.OrganizationId, null, request, "conflict-invitation");
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var invitation = (await created.Content.ReadFromJsonAsync<InvitationResponse>())!;
+        await using var db = CreateContext();
+        var secret = await db.OutboxSecrets.AsNoTracking().SingleAsync(x => x.InvitationId == invitation.Id);
+        var plaintext = await new InvitationSecretProtector(keys).UnprotectAsync(owner.OrganizationId, invitation.Id, secret.MessageId,
+            new ProtectedInvitationSecret(secret.KeyVersion, secret.Nonce, secret.Ciphertext, secret.Tag), CancellationToken.None);
+        string invitationToken;
+        try { invitationToken = InvitationToken.Encode(invitation.Id, plaintext); }
+        finally { CryptographicOperations.ZeroMemory(plaintext); }
+        using var conflict = await Mutate(client, HttpMethod.Post, "/v1/invitations/accept", unrelatedToken, null, null, new AcceptInvitationRequest(invitationToken));
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        Assert.Contains("urn:identity:errors:email-already-registered", await conflict.Content.ReadAsStringAsync());
+        Assert.False(await db.ExternalIdentities.AnyAsync(x => x.Subject == unrelatedSubject));
+        Assert.Equal("pending", (await db.Invitations.AsNoTracking().SingleAsync(x => x.Id == invitation.Id)).Status);
+        using var accepted = await Mutate(client, HttpMethod.Post, "/v1/invitations/accept", originalToken, null, null, new AcceptInvitationRequest(invitationToken));
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+    }
+
     /// <summary>Verifies tenant isolation, delivery, acceptance, replay, and non-disclosure of invitation tokens.</summary>
     [Fact]
     public async Task InvitationHttpFlowIsTenantScopedAndDeliveredWithoutReturningToken()
@@ -35,6 +78,8 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
         var invitedToken = Token(key, Guid.NewGuid().ToString("N"), includeMfa: false);
         using var ownerResponse = await Send(client, ownerToken, "invite-owner", "Owner");
         using var outsiderResponse = await Send(client, outsiderToken, "invite-outsider", "Outsider");
+        var invitedEmail = $"{Guid.NewGuid():N}@example.invalid";
+        identity.Email = invitedEmail;
         var owner = (await ownerResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
         var outsider = (await outsiderResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
         using var rolesResponse = await GetTenant(client, "/v1/roles", "Bearer", ownerToken, owner.OrganizationId);
@@ -47,7 +92,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
         var permissions = (await permissionsResponse.Content.ReadFromJsonAsync<PermissionResponse[]>())!;
         Assert.Contains(permissions, permission => permission.Code == PermissionCodes.Tenant.InvitationWrite);
         Assert.DoesNotContain(permissions, permission => permission.Code.StartsWith("apikey.", StringComparison.Ordinal) || permission.Code.StartsWith("webhook.", StringComparison.Ordinal));
-        var request = new CreateInvitationRequest("verified@example.invalid", roles.Single(x => x.Code == RoleCodes.User).Id, DateTimeOffset.UtcNow.AddDays(1));
+        var request = new CreateInvitationRequest(invitedEmail, roles.Single(x => x.Code == RoleCodes.User).Id, DateTimeOffset.UtcNow.AddDays(1));
         using var invalidRole = await Mutate(client, HttpMethod.Post, "/v1/invitations", ownerToken, owner.OrganizationId, null,
             request with { RoleId = roles.Single(x => x.Code == RoleCodes.Owner).Id }, "bad-role");
         Assert.Equal(HttpStatusCode.BadRequest, invalidRole.StatusCode);
@@ -80,7 +125,30 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
         var email = new RecordingInvitationEmail();
         Assert.Equal(InvitationDeliveryOutcome.Sent, await new InvitationDeliveryProcessor(store, new InvitationSecretProtector(keys), email,
             new Uri("https://app.example.invalid/accept"), 3).ProcessAsync(lease, CancellationToken.None));
+        var oldInvitationToken = email.Link!.Fragment[1..];
+        using var foreignResend = await Mutate(client, HttpMethod.Post, $"/v1/invitations/{invitation.Id}/resend", outsiderToken,
+            owner.OrganizationId, "\"0\"", null, "foreign-resend");
+        Assert.Equal(HttpStatusCode.NotFound, foreignResend.StatusCode);
+        using var missingVersion = await Mutate(client, HttpMethod.Post, $"/v1/invitations/{invitation.Id}/resend", ownerToken,
+            owner.OrganizationId, null, null, "missing-version");
+        Assert.Equal((HttpStatusCode)428, missingVersion.StatusCode);
+        using var resend = await Mutate(client, HttpMethod.Post, $"/v1/invitations/{invitation.Id}/resend", ownerToken,
+            owner.OrganizationId, "\"0\"", null, "resend-http");
+        Assert.Equal(HttpStatusCode.OK, resend.StatusCode);
+        Assert.Equal("\"1\"", resend.Headers.ETag!.ToString());
+        using var resendReplay = await Mutate(client, HttpMethod.Post, $"/v1/invitations/{invitation.Id}/resend", ownerToken,
+            owner.OrganizationId, "\"0\"", null, "resend-http");
+        Assert.Equal(HttpStatusCode.OK, resendReplay.StatusCode);
+        using var resendTooSoon = await Mutate(client, HttpMethod.Post, $"/v1/invitations/{invitation.Id}/resend", ownerToken,
+            owner.OrganizationId, "\"1\"", null, "resend-too-soon");
+        Assert.Equal(HttpStatusCode.TooManyRequests, resendTooSoon.StatusCode);
+        using var oldLink = await Mutate(client, HttpMethod.Post, "/v1/invitations/accept", invitedToken, null, null, new AcceptInvitationRequest(oldInvitationToken));
+        Assert.Equal(HttpStatusCode.NotFound, oldLink.StatusCode);
+        var newLease = Assert.Single(await store.ClaimAsync("test", 1, 3, TimeSpan.FromMinutes(2), CancellationToken.None));
+        Assert.Equal(InvitationDeliveryOutcome.Sent, await new InvitationDeliveryProcessor(store, new InvitationSecretProtector(keys), email,
+            new Uri("https://app.example.invalid/accept"), 3).ProcessAsync(newLease, CancellationToken.None));
         var invitationToken = email.Link!.Fragment[1..];
+        Assert.NotEqual(oldInvitationToken, invitationToken);
         Assert.DoesNotContain(invitationToken, responseBody);
         using var malformed = await Mutate(client, HttpMethod.Post, "/v1/invitations/accept", invitedToken, null, null, new AcceptInvitationRequest("invalid"));
         Assert.Equal(HttpStatusCode.NotFound, malformed.StatusCode);
@@ -113,7 +181,31 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
         Assert.False((await revoke.Content.ReadFromJsonAsync<RevokeInvitationResponse>())!.AlreadyRevoked);
         using var revokeReplay = await Mutate(client, HttpMethod.Post, $"/v1/invitations/{second.Id}/revoke", ownerToken, owner.OrganizationId, "\"1\"", null);
         Assert.True((await revokeReplay.Content.ReadFromJsonAsync<RevokeInvitationResponse>())!.AlreadyRevoked);
+        using var revokedResend = await Mutate(client, HttpMethod.Post, $"/v1/invitations/{second.Id}/resend", ownerToken,
+            owner.OrganizationId, "\"1\"", null, "revoked-resend");
+        Assert.Equal(HttpStatusCode.Conflict, revokedResend.StatusCode);
         Assert.False(await db.OutboxSecrets.AnyAsync(x => x.InvitationId == second.Id));
+        using var expiredCreation = await Mutate(client, HttpMethod.Post, "/v1/invitations", ownerToken, owner.OrganizationId, null,
+            request with { Email = "expired@example.invalid" }, "expired-invite");
+        var expiredId = (await expiredCreation.Content.ReadFromJsonAsync<InvitationResponse>())!.Id;
+        await db.Invitations.Where(x => x.Id == expiredId)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.ExpiresAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
+        using var expiredResend = await Mutate(client, HttpMethod.Post, $"/v1/invitations/{expiredId}/resend", ownerToken,
+            owner.OrganizationId, "\"0\"", null, "expired-resend");
+        Assert.Equal(HttpStatusCode.Conflict, expiredResend.StatusCode);
+        using var pendingCreation = await Mutate(client, HttpMethod.Post, "/v1/invitations", ownerToken, owner.OrganizationId, null,
+            request with { Email = "pending@example.invalid" }, "pending-invite");
+        var pendingId = (await pendingCreation.Content.ReadFromJsonAsync<InvitationResponse>())!.Id;
+        using var pendingList = await GetTenant(client, "/v1/invitations?view=pending", "Bearer", ownerToken, owner.OrganizationId);
+        Assert.Equal(pendingId, Assert.Single((await pendingList.Content.ReadFromJsonAsync<PageResponse<InvitationResponse>>())!.Items).Id);
+        using var historyList = await GetTenant(client, "/v1/invitations?view=history", "Bearer", ownerToken, owner.OrganizationId);
+        var history = (await historyList.Content.ReadFromJsonAsync<PageResponse<InvitationResponse>>())!.Items;
+        Assert.Equal(3, history.Count);
+        Assert.Contains(history, x => x.Id == expiredId && x.Status == "expired");
+        Assert.Contains(history, x => x.Id == second.Id && x.Status == "revoked");
+        Assert.Contains(history, x => x.Id == invitation.Id && x.Status == "accepted");
+        using var invalidView = await GetTenant(client, "/v1/invitations?view=pending&view=history", "Bearer", ownerToken, owner.OrganizationId);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidView.StatusCode);
         keys.Fail = true;
         using var unavailableKey = await Mutate(client, HttpMethod.Post, "/v1/invitations", ownerToken, owner.OrganizationId, null,
             request with { Email = "key-error@example.invalid" }, "key-error");
@@ -141,14 +233,17 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
     {
         using var key = RSA.Create(2048);
         var keys = new FakeInvitationKeys();
-        using var factory = CreateFactory(key, new FakeIdentityProvider(), invitationKeys: keys, mfaRequired: mfaRequired);
+        var identity = new FakeIdentityProvider();
+        using var factory = CreateFactory(key, identity, invitationKeys: keys, mfaRequired: mfaRequired);
         using var client = CreateClient(factory);
         var ownerToken = Token(key, Guid.NewGuid().ToString("N"));
         using var ownerResponse = await Send(client, ownerToken, "admin-invite-owner", "Owner");
+        var invitedEmail = $"{Guid.NewGuid():N}@example.invalid";
+        identity.Email = invitedEmail;
         var owner = (await ownerResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
         using var rolesResponse = await GetTenant(client, "/v1/roles", "Bearer", ownerToken, owner.OrganizationId);
         var roles = (await rolesResponse.Content.ReadFromJsonAsync<RoleResponse[]>())!;
-        var request = new CreateInvitationRequest("verified@example.invalid", roles.Single(x => x.Code == RoleCodes.Admin).Id, DateTimeOffset.UtcNow.AddDays(1));
+        var request = new CreateInvitationRequest(invitedEmail, roles.Single(x => x.Code == RoleCodes.Admin).Id, DateTimeOffset.UtcNow.AddDays(1));
         using var created = await Mutate(client, HttpMethod.Post, "/v1/invitations", ownerToken, owner.OrganizationId, null, request, "admin-invitation");
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var invitation = (await created.Content.ReadFromJsonAsync<InvitationResponse>())!;

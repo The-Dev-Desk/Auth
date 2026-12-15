@@ -24,20 +24,22 @@ public sealed class DatabaseReadStoreTests(DatabaseFixture fixture)
     {
         var ownerId = Guid.NewGuid();
         var userId = Guid.NewGuid();
+        var ownerEmail = $"owner+{ownerId:N}@example.invalid";
+        var userEmail = $"user+{userId:N}@example.invalid";
         var organizationIds = new[] { Guid.NewGuid(), Guid.NewGuid() };
         var issuer = $"https://issuer.example.invalid/{Guid.NewGuid():N}";
         const string subject = "Subject";
         await using var db = fixture.CreateContext();
         db.AddRange(
-            new User { Id = ownerId, Status = "active", DisplayName = "Owner", Email = "owner@example.invalid", NormalizedEmail = "OWNER@EXAMPLE.INVALID" },
-            new User { Id = userId, Status = "active", DisplayName = "User", Email = "user@example.invalid", NormalizedEmail = "USER@EXAMPLE.INVALID" },
+            new User { Id = ownerId, Status = "active", Email = ownerEmail, NormalizedEmail = ownerEmail.ToUpperInvariant() },
+            new User { Id = userId, Status = "active", Email = userEmail, NormalizedEmail = userEmail.ToUpperInvariant() },
             new ExternalIdentity { Id = Guid.NewGuid(), UserId = ownerId, Issuer = issuer, Subject = subject });
         foreach (var id in organizationIds)
         {
             db.Add(new Organization { Id = id, Name = "Tenant", Status = "active", OwnerUserId = ownerId });
             db.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = id, UserId = ownerId, RoleCode = RoleCodes.Owner, IsActive = true });
         }
-        db.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = organizationIds[0], UserId = userId, RoleCode = RoleCodes.User, IsActive = true, TenantDisplayName = "Tenant user" });
+        db.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = organizationIds[0], UserId = userId, RoleCode = RoleCodes.User, IsActive = true });
         db.Add(new Invitation { Id = Guid.NewGuid(), OrganizationId = organizationIds[0], Email = "invite@example.invalid", NormalizedEmail = "INVITE@EXAMPLE.INVALID", RoleCode = RoleCodes.User, CreatedByUserId = ownerId, TokenHash = new byte[32], Status = "pending", ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1) });
         await db.SaveChangesAsync();
         db.Add(new AuditRecord { Id = Guid.NewGuid(), OrganizationId = organizationIds[0], ActorType = "user", ActorId = ownerId.ToString(), Action = "test", TargetType = "user", TargetId = userId.ToString(), OccurredAt = DateTimeOffset.UtcNow, CorrelationId = "test" });
@@ -62,6 +64,15 @@ public sealed class DatabaseReadStoreTests(DatabaseFixture fixture)
         Assert.Single(secondPage.Items);
         Assert.Null(secondPage.NextId);
         Assert.Equal(organizationIds.Order(), firstPage.Items.Concat(secondPage.Items).Select(x => x.Id).Order());
+        var sortedFirst = await current.SearchOrganizationsAsync(issuer, subject, "Tenant", null, 1, CancellationToken.None);
+        Assert.NotNull(sortedFirst);
+        Assert.NotNull(sortedFirst.Next);
+        var sortedSecond = await current.SearchOrganizationsAsync(issuer, subject, "Tenant", sortedFirst.Next, 1, CancellationToken.None);
+        Assert.NotNull(sortedSecond);
+        Assert.Equal(organizationIds.Order(), sortedFirst.Items.Concat(sortedSecond.Items).Select(x => x.Id).Order());
+        var byId = await current.SearchOrganizationsAsync(issuer, subject, organizationIds[0].ToString(), null, 10, CancellationToken.None);
+        Assert.Equal(organizationIds[0], Assert.Single(byId!.Items).Id);
+        Assert.Null(await current.SearchOrganizationsAsync(issuer, "wrong", "", null, 10, CancellationToken.None));
 
         var authorization = new UserTenantAuthorization(db);
         var access = await authorization.CheckAccessAsync(issuer, subject, organizationIds[0], PermissionCodes.Tenant.UserWrite);
@@ -71,13 +82,20 @@ public sealed class DatabaseReadStoreTests(DatabaseFixture fixture)
         Assert.Equal(organizationIds[0], (await new OrganizationReader(db).FindAsync(organizationIds[0], CancellationToken.None))!.Id);
 
         var resources = new TenantUserReader(db);
+        var sortedUsers = await resources.SearchUsersAsync(organizationIds[0], "example.invalid", null, 1, CancellationToken.None);
+        Assert.Equal(ownerEmail, Assert.Single(sortedUsers.Items).Email);
+        Assert.NotNull(sortedUsers.Next);
+        var nextSortedUsers = await resources.SearchUsersAsync(organizationIds[0], "example.invalid", sortedUsers.Next, 1, CancellationToken.None);
+        Assert.Equal(userEmail, Assert.Single(nextSortedUsers.Items).Email);
+        Assert.Single((await resources.SearchUsersAsync(organizationIds[0], "USER+", null, 10, CancellationToken.None)).Items);
+        Assert.Empty((await resources.SearchUsersAsync(organizationIds[1], "user+", null, 10, CancellationToken.None)).Items);
         var users = await resources.UsersAsync(organizationIds[0], null, 1, CancellationToken.None);
         Assert.Single(users.Items);
         Assert.NotNull(users.NextId);
         var nextUsers = await resources.UsersAsync(organizationIds[0], users.NextId, 1, CancellationToken.None);
         Assert.Single(nextUsers.Items);
         Assert.Null(nextUsers.NextId);
-        Assert.Equal("Tenant user", (await resources.UserAsync(organizationIds[0], userId, CancellationToken.None))!.DisplayName);
+        Assert.Equal(userEmail, (await resources.UserAsync(organizationIds[0], userId, CancellationToken.None))!.Email);
         Assert.Null(await resources.UserAsync(organizationIds[1], userId, CancellationToken.None));
         var memberships = new MembershipReader(db);
         var firstMembershipPage = await memberships.MembershipsAsync(organizationIds[0], null, 1, CancellationToken.None);
@@ -94,6 +112,7 @@ public sealed class DatabaseReadStoreTests(DatabaseFixture fixture)
         await Assert.ThrowsAsync<ArgumentException>(() => resources.UsersAsync(Guid.Empty, null, 1, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => memberships.MembershipsAsync(organizationIds[0], null, 0, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => audit.AuditAsync(organizationIds[0], null, 101, CancellationToken.None));
-        Assert.Equal("expired", Assert.Single((await new InvitationReader(db, TimeProvider.System).ListAsync(organizationIds[0], null, 10, CancellationToken.None)).Items).Status);
+        Assert.Equal("expired", Assert.Single((await new InvitationReader(db, TimeProvider.System).ListAsync(organizationIds[0], null, 10,
+            Identity.Application.Features.Invitations.InvitationListView.All, CancellationToken.None)).Items).Status);
     }
 }

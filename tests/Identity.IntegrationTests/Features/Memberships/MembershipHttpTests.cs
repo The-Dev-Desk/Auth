@@ -51,6 +51,17 @@ public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(
         using var audit = await GetTenant(client, "/v1/audit-records", "Bearer", ownerToken, owner.OrganizationId);
         Assert.Equal(HttpStatusCode.NotFound, outsiderUser.StatusCode);
         Assert.Equal(2, (await memberships.Content.ReadFromJsonAsync<PageResponse<MembershipResponse>>())!.Items.Count);
+        using var filtered = await GetTenant(client, $"/v1/memberships?userId={target.UserId:D}&userId={outsider.UserId:D}", "Bearer", ownerToken, owner.OrganizationId);
+        var filteredPage = (await filtered.Content.ReadFromJsonAsync<PageResponse<MembershipResponse>>())!;
+        Assert.Equal(membershipId, Assert.Single(filteredPage.Items).Id);
+        Assert.Null(filteredPage.NextCursor);
+        using var invalidIds = await GetTenant(client, "/v1/memberships?userId=invalid", "Bearer", ownerToken, owner.OrganizationId);
+        using var mixedPagination = await GetTenant(client, $"/v1/memberships?userId={target.UserId:D}&pageSize=1", "Bearer", ownerToken, owner.OrganizationId);
+        var tooMany = string.Join("&", Enumerable.Repeat($"userId={target.UserId:D}", 26));
+        using var oversized = await GetTenant(client, $"/v1/memberships?{tooMany}", "Bearer", ownerToken, owner.OrganizationId);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidIds.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, mixedPagination.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, oversized.StatusCode);
         Assert.All((await audit.Content.ReadFromJsonAsync<PageResponse<AuditRecordResponse>>())!.Items,
             record => Assert.DoesNotContain(outsider.OrganizationId.ToString(), record.TargetId));
         var path = $"/v1/memberships/{membershipId:D}";
@@ -139,7 +150,7 @@ public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(
         var membershipId = Guid.NewGuid();
 
         await using var db = CreateContext();
-        db.Users.Add(new User { Id = userId, Status = "active", DisplayName = "Member", Email = "member@example.invalid", NormalizedEmail = "MEMBER@EXAMPLE.INVALID" });
+        db.Users.Add(new User { Id = userId, Status = "active", Email = "member@example.invalid", NormalizedEmail = "MEMBER@EXAMPLE.INVALID" });
         db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = userId, Issuer = Issuer, Subject = subject });
         db.Memberships.Add(new Membership { Id = membershipId, OrganizationId = owner.OrganizationId, UserId = userId, RoleCode = RoleCodes.User, IsActive = true });
         await db.SaveChangesAsync();

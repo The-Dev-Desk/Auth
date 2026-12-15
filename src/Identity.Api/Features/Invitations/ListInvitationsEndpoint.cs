@@ -20,7 +20,18 @@ internal static class ListInvitationsEndpoint
         if (!CursorPagination.TryParse(context, out var after, out var size))
             return ApiProblems.Create(400, "invalid-pagination", "Invalid pagination");
 
-        var page = await reader.ListAsync(TenantHttp.Tenant(context), after, size, cancellationToken);
+        var values = context.Request.Query["view"];
+        var view = values.Count == 0 ? InvitationListView.All : values.Count == 1 ? values[0] switch
+        {
+            "pending" => InvitationListView.Pending,
+            "history" => InvitationListView.History,
+            _ => (InvitationListView?)null
+        } : null;
+
+        if (view is null)
+            return ApiProblems.Create(400, "invalid-invitation-view", "Invalid invitation view");
+
+        var page = await reader.ListAsync(TenantHttp.Tenant(context), after, size, view.Value, cancellationToken);
         return Results.Ok(new PageResponse<InvitationResponse>([.. page.Items.Select(InvitationResponseMapping.ToResponse)], CursorPagination.Encode(page.NextId)));
     }
 }

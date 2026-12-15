@@ -19,12 +19,20 @@ internal sealed class InvitationReader : IInvitationReader
     public InvitationReader(IdentityDbContext db, TimeProvider timeProvider) => (this.db, this.timeProvider) = (db, timeProvider);
 
     /// <inheritdoc />
-    public async Task<TenantPage<InvitationMetadata>> ListAsync(Guid organizationId, Guid? after, int pageSize, CancellationToken cancellationToken)
+    public async Task<TenantPage<InvitationMetadata>> ListAsync(Guid organizationId, Guid? after, int pageSize, InvitationListView view, CancellationToken cancellationToken)
     {
         TenantReadPage.Validate(organizationId, pageSize);
 
         var now = timeProvider.GetUtcNow();
         var query = db.Set<Invitation>().AsNoTracking().Where(x => x.OrganizationId == organizationId);
+
+        query = view switch
+        {
+            InvitationListView.All => query,
+            InvitationListView.Pending => query.Where(x => x.Status == "pending" && x.ExpiresAt > now),
+            InvitationListView.History => query.Where(x => x.Status != "pending" || x.ExpiresAt <= now),
+            _ => throw new ArgumentOutOfRangeException(nameof(view))
+        };
 
         if (after.HasValue)
             query = query.Where(x => x.Id.CompareTo(after.Value) > 0);

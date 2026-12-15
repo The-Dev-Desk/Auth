@@ -263,8 +263,8 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
     /// <returns>A task that completes when the procedure finishes.</returns>
     private static Task CreateOwnerAsync(SqlConnection connection, Guid userId, Guid organizationId, Guid membershipId)
         => ExecuteProcedureAsync(connection, "usp_CreateUserAndOrganization",
-            ("@UserId", userId), ("@DisplayName", "Owner"), ("@Email", "owner@example.invalid"),
-            ("@NormalizedEmail", "OWNER@EXAMPLE.INVALID"), ("@OrganizationId", organizationId),
+            ("@UserId", userId), ("@Email", $"{userId:N}@example.invalid"),
+            ("@NormalizedEmail", $"{userId:N}@example.invalid".ToUpperInvariant()), ("@OrganizationId", organizationId),
             ("@OrganizationName", "Example"), ("@MembershipId", membershipId));
 
     /// <summary>Creates a member user and membership through the core database procedure.</summary>
@@ -275,8 +275,8 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
     /// <returns>A task that completes when the procedure finishes.</returns>
     private static Task CreateMemberAsync(SqlConnection connection, Guid userId, Guid organizationId, Guid membershipId)
         => ExecuteProcedureAsync(connection, "usp_CreateUserAndMembership",
-            ("@UserId", userId), ("@DisplayName", "Member"), ("@Email", "member@example.invalid"),
-            ("@NormalizedEmail", "MEMBER@EXAMPLE.INVALID"), ("@OrganizationId", organizationId),
+            ("@UserId", userId), ("@Email", $"{userId:N}@example.invalid"),
+            ("@NormalizedEmail", $"{userId:N}@example.invalid".ToUpperInvariant()), ("@OrganizationId", organizationId),
             ("@MembershipId", membershipId), ("@RoleCode", RoleCodes.User));
 
     /// <summary>Executes a stored procedure with the supplied named parameter values.</summary>

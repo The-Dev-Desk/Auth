@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { allPages, ApiError, createApi, type ApiRequest } from './api'
+import { ApiError, createApi } from './api'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -48,11 +48,4 @@ describe('API client', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('follows opaque pagination cursors', async () => {
-    const api = vi.fn()
-      .mockResolvedValueOnce({ items: [1], nextCursor: 'opaque+/=' })
-      .mockResolvedValueOnce({ items: [2], nextCursor: null })
-    await expect(allPages(api as ApiRequest, '/users', 'tenant')).resolves.toEqual([1, 2])
-    expect(api.mock.calls[1]).toEqual(['/users?pageSize=100&cursor=opaque%2B%2F%3D', { tenantId: 'tenant' }])
-  })
 })

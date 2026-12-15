@@ -18,9 +18,6 @@ public sealed class Membership
     /// <summary>Gets or sets whether the membership is active.</summary>
     public bool IsActive { get; set; }
 
-    /// <summary>Gets or sets the organization-specific display name, if any.</summary>
-    public string? TenantDisplayName { get; set; }
-
     /// <summary>Gets or sets the optimistic concurrency version.</summary>
     public long Version { get; set; }
 }

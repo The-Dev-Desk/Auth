@@ -26,7 +26,7 @@ export function isSessionError(error: unknown): boolean {
 
 export type Page<T> = { items: T[]; nextCursor: string | null }
 export type Organization = { id: string; name: string; membershipId: string; role: string }
-export type TenantUser = { id: string; displayName: string; email: string; status: string; version: number }
+export type TenantUser = { id: string; email: string; status: string; version: number }
 export type Role = { id: string; code: string; permissions: string[] }
 
 type RequestOptions = {
@@ -68,17 +68,4 @@ export function createApi(getToken: () => Promise<string>): ApiRequest {
     if (response.status === 204) return undefined as T
     return await response.json() as T
   }
-}
-
-export async function allPages<T>(api: ApiRequest, path: string, tenantId?: string): Promise<T[]> {
-  const items: T[] = []
-  let cursor: string | null = null
-  do {
-    const params = new URLSearchParams({ pageSize: '100' })
-    if (cursor) params.set('cursor', cursor)
-    const page: Page<T> = await api(`${path}?${params}`, { tenantId })
-    items.push(...page.items)
-    cursor = page.nextCursor
-  } while (cursor)
-  return items
 }

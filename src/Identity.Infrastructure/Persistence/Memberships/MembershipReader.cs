@@ -28,4 +28,19 @@ internal sealed class MembershipReader(IdentityDbContext db) : IMembershipReader
             .Select(x => new MembershipDetails(x.Id, x.UserId, x.RoleCode, x.IsActive, x.Version)).ToListAsync(cancellationToken);
         return TenantReadPage.Create(rows, pageSize, x => x.Id);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<MembershipDetails>> MembershipsForUsersAsync(Guid organizationId, IReadOnlyList<Guid> userIds, CancellationToken cancellationToken)
+    {
+        TenantReadPage.Validate(organizationId, 1);
+        ArgumentNullException.ThrowIfNull(userIds);
+        if (userIds.Count is < 1 or > 25 || userIds.Any(id => id == Guid.Empty))
+            throw new ArgumentException("Supply between 1 and 25 valid user IDs.", nameof(userIds));
+
+        return await db.Set<Membership>().AsNoTracking()
+            .Where(x => x.OrganizationId == organizationId && userIds.Contains(x.UserId))
+            .OrderBy(x => x.Id)
+            .Select(x => new MembershipDetails(x.Id, x.UserId, x.RoleCode, x.IsActive, x.Version))
+            .ToListAsync(cancellationToken);
+    }
 }

@@ -9,9 +9,6 @@ public sealed class User
     /// <summary>Gets or sets the user status.</summary>
     public string Status { get; set; } = null!;
 
-    /// <summary>Gets or sets the user's display name.</summary>
-    public string DisplayName { get; set; } = null!;
-
     /// <summary>Gets or sets the user's email address.</summary>
     public string Email { get; set; } = null!;
 

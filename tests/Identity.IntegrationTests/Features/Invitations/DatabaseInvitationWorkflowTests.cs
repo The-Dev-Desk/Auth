@@ -2,6 +2,7 @@ using Identity.Application.Features.Invitations;
 using Identity.Application.Features.Invitations.Accept;
 using Identity.Application.Features.Invitations.Create;
 using Identity.Application.Features.Invitations.Revoke;
+using Identity.Application.Features.Invitations.Resend;
 using Identity.Application.Features.Invitations.Secrets;
 using Identity.Application.Features.Memberships.Remove;
 using Identity.Application.Features.Onboarding;
@@ -13,6 +14,7 @@ using Identity.Infrastructure.Persistence.Invitations;
 using Identity.Infrastructure.Persistence.Invitations.Accept;
 using Identity.Infrastructure.Persistence.Invitations.Create;
 using Identity.Infrastructure.Persistence.Invitations.Revoke;
+using Identity.Infrastructure.Persistence.Invitations.Resend;
 using Identity.Infrastructure.Persistence.Memberships;
 using Identity.Infrastructure.Persistence.Onboarding;
 using Microsoft.EntityFrameworkCore;
@@ -25,11 +27,58 @@ namespace Identity.IntegrationTests.Features.Invitations;
 [Collection(DatabaseCollection.Name)]
 public sealed class DatabaseInvitationWorkflowTests(DatabaseFixture fixture)
 {
+    /// <summary>Verifies resend rotates credentials, fences stale requests, and preserves idempotent replay.</summary>
+    [Fact]
+    public async Task ResendRotatesTokenAndEnforcesReplayAndCooldown()
+    {
+        var owner = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Owner");
+        var recipient = owner with { Subject = Guid.NewGuid().ToString(), Email = "resend-recipient@example.invalid" };
+        await using var db = fixture.CreateContext();
+        var organization = await new OnboardingStore(db, TimeProvider.System).CreateAsync(owner, "Resend", "resend-onboarding", "test", CancellationToken.None);
+        db.ChangeTracker.Clear();
+        var protector = new TestProtector();
+        var created = await new CreateInvitationService(new InvitationCreationStore(db, protector, TimeProvider.System), TimeProvider.System)
+            .CreateAsync(new(owner.Issuer, owner.Subject, organization.OrganizationId, recipient.Email, RoleCodes.User,
+                DateTimeOffset.UtcNow.AddDays(1), "initial", "test"));
+        var invitation = created.Invitation!;
+        var oldToken = protector.Tokens[invitation.Id].ToArray();
+        db.ChangeTracker.Clear();
+        var service = new ResendInvitationService(new InvitationResendStore(db, protector), TimeProvider.System);
+        var input = new InvitationResendInput(owner.Issuer, owner.Subject, organization.OrganizationId, invitation.Id, 0, "resend", "test");
+        var resent = await service.ResendAsync(input);
+        Assert.Equal(InvitationResendStatus.Queued, resent.Status);
+        Assert.Equal(1, resent.Invitation!.Version);
+        Assert.True(resent.Invitation.ExpiresAt > invitation.ExpiresAt);
+        var newToken = protector.Tokens[invitation.Id].ToArray();
+        Assert.NotEqual(oldToken, newToken);
+        Assert.Single(await db.OutboxSecrets.AsNoTracking().Where(x => x.InvitationId == invitation.Id).ToListAsync());
+        var replay = await service.ResendAsync(input);
+        Assert.Equal(InvitationResendStatus.Replayed, replay.Status);
+        Assert.Equal(resent.Invitation, replay.Invitation);
+        Assert.Equal(InvitationResendStatus.IdempotencyConflict,
+            (await service.ResendAsync(input with { ExpectedVersion = 1 })).Status);
+        Assert.Equal(InvitationResendStatus.PreconditionFailed,
+            (await service.ResendAsync(input with { IdempotencyKey = "stale" })).Status);
+        Assert.Equal(InvitationResendStatus.RateLimited,
+            (await service.ResendAsync(input with { ExpectedVersion = 1, IdempotencyKey = "too-soon" })).Status);
+        var accept = new AcceptInvitationService(new TestIdentityProvider(recipient), new InvitationAcceptanceStore(db, TimeProvider.System), TimeProvider.System);
+        Assert.Equal(InvitationAcceptanceStatus.InvalidOrExpired,
+            (await accept.AcceptAsync(recipient.Issuer, recipient.Subject, InvitationToken.Encode(invitation.Id, oldToken), "test", false)).Status);
+        db.ChangeTracker.Clear();
+        Assert.Equal(InvitationAcceptanceStatus.Accepted,
+            (await accept.AcceptAsync(recipient.Issuer, recipient.Subject, InvitationToken.Encode(invitation.Id, newToken), "test", false)).Status);
+        db.ChangeTracker.Clear();
+        Assert.Equal(InvitationResendStatus.PreconditionFailed,
+            (await service.ResendAsync(input with { ExpectedVersion = 1, IdempotencyKey = "accepted" })).Status);
+        Assert.Equal(InvitationResendStatus.NotPending,
+            (await service.ResendAsync(input with { ExpectedVersion = 2, IdempotencyKey = "accepted-current" })).Status);
+    }
+
     /// <summary>Checks creation, acceptance, and revocation outcomes, replay behavior, and persisted effects.</summary>
     [Fact]
     public async Task CreationAcceptanceAndRevocationAreAtomicAndIdempotent()
     {
-        var owner = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "owner@example.invalid", true, "Owner");
+        var owner = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Owner");
         var invited = owner with { Subject = Guid.NewGuid().ToString(), Email = "invited@example.invalid", DisplayName = "Invited" };
         await using var db = fixture.CreateContext();
         var organization = await new OnboardingStore(db, TimeProvider.System).CreateAsync(owner, "Organization", "onboarding", "test", CancellationToken.None);
@@ -53,6 +102,7 @@ public sealed class DatabaseInvitationWorkflowTests(DatabaseFixture fixture)
         var accepted = await Accept(invited);
         Assert.Equal(InvitationAcceptanceStatus.Accepted, accepted.Status);
         Assert.Equal(organization.OrganizationId, accepted.OrganizationId);
+        Assert.Equal(InvitationCreationStatus.AlreadyMember, (await Create(invited.Email, "already-member")).Status);
         db.ChangeTracker.Clear();
         Assert.Equal(InvitationAcceptanceStatus.Replayed, (await Accept(invited)).Status);
         Assert.False(await db.Set<OutboxSecret>().AnyAsync(x => x.InvitationId == first.Invitation.Id));

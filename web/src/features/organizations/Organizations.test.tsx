@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import axe from 'axe-core'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ApiError, type ApiRequest } from '../../shared/api'
@@ -38,6 +39,29 @@ it('lists owned archived organizations and restores the selected version', async
   }))
 })
 
+it('pages archived organizations without fetching every page', async () => {
+  const mockApi = vi.fn(async (path: string) => {
+    if (path === '/me') return { id: 'user' }
+    if (path === '/capabilities') return { organizationDeletion: false }
+    if (path.includes('/me/archived-organizations') && path.includes('cursor=next'))
+      return { items: [], nextCursor: null }
+    if (path.startsWith('/me/archived-organizations'))
+      return { items: [{ id: 'archived', name: 'Archived org', version: 3 }], nextCursor: 'next' }
+    return { items: [], nextCursor: null }
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <Organizations api={mockApi as ApiRequest} subject="test-subject" emailVerified />
+  </MemoryRouter></QueryClientProvider>)
+
+  await screen.findByText('Archived org')
+  expect(mockApi).not.toHaveBeenCalledWith(expect.stringContaining('cursor=next'))
+  fireEvent.click(screen.getByRole('button', { name: 'Next archived organizations' }))
+  expect(await screen.findByText('No archived organizations on this page.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Previous archived organizations' }))
+  expect(await screen.findByText('Archived org')).toBeTruthy()
+})
+
 it('explains the recovery period when automatic deletion is enabled', async () => {
   const api: ApiRequest = async <T,>(path: string) => {
     if (path === '/me') return { id: 'user' } as T
@@ -67,10 +91,70 @@ it('does not claim automatic deletion is disabled when its status cannot be chec
   expect(screen.queryByText('Automatic deletion is not configured.')).toBeNull()
 })
 
+it('searches and pages organizations on the server', async () => {
+  const mockApi = vi.fn(async (path: string) => {
+    if (path === '/me') return { id: 'user' }
+    if (path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null }
+    if (path.includes('cursor=next')) return { items: [{ id: 'second', name: 'Second', role: 'User' }], nextCursor: null }
+    return { items: [{ id: 'first', name: 'First', role: 'Owner' }], nextCursor: 'next' }
+  })
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <Organizations api={mockApi as ApiRequest} subject="test-subject" emailVerified />
+  </MemoryRouter></QueryClientProvider>)
+
+  expect(await screen.findByText('First')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Next organizations' }))
+  expect(await screen.findByText('Second')).toBeTruthy()
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search organizations by name or ID' }), { target: { value: 'Desk' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+  await waitFor(() => expect(mockApi).toHaveBeenCalledWith('/me/organizations?pageSize=25&sort=name&search=Desk'))
+  expect(screen.queryByRole('button', { name: 'Previous organizations' })).toBeNull()
+})
+
+it('shows full IDs when shortened IDs collide on the current page', async () => {
+  const first = '12345678-1111-1111-1111-123456789abc'
+  const second = '12345678-2222-2222-2222-123456789abc'
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path === '/me') return { id: 'user' } as T
+    if (path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null } as T
+    return { items: [{ id: first, name: 'First', role: 'Owner' }, { id: second, name: 'Second', role: 'Owner' }], nextCursor: null } as T
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <Organizations api={api} subject="test-subject" emailVerified />
+  </MemoryRouter></QueryClientProvider>)
+
+  expect(await screen.findByText(`ID: ${first}`)).toBeTruthy()
+  expect(screen.getByText(`ID: ${second}`)).toBeTruthy()
+})
+
+it('has no detectable accessibility violations in the organization list and create dialog', async () => {
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path === '/me') return { id: 'user' } as T
+    if (path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null } as T
+    return { items: [{ id: '12345678-1234-1234-1234-123456789abc', name: 'Example', role: 'Owner' }], nextCursor: null } as T
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const { baseElement } = render(<QueryClientProvider client={client}><MemoryRouter>
+    <Organizations api={api} subject="test-subject" emailVerified />
+  </MemoryRouter></QueryClientProvider>)
+  await screen.findByText('Example')
+  let result = await axe.run(baseElement, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } })
+  expect(result.violations).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
+  expect(await screen.findByRole('dialog')).toBeTruthy()
+  result = await axe.run(baseElement, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } })
+  expect(result.violations).toEqual([])
+})
+
 it('onboards an unregistered identity with an idempotency key', async () => {
   const mockApi = vi.fn()
     .mockRejectedValueOnce(new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found'))
-    .mockResolvedValue({ organizationId: 'new-org' })
+    .mockImplementation(async (path: string) => path.startsWith('/me/organizations') || path.startsWith('/me/archived-organizations')
+      ? { items: [], nextCursor: null }
+      : { organizationId: 'new-org', id: 'user' })
   const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) =>
     await mockApi(path, options) as T
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -86,6 +170,22 @@ it('onboards an unregistered identity with an idempotency key', async () => {
     body: { organizationName: 'Example' },
     idempotencyKey: expect.any(String),
   })))
+})
+
+it('explains how to recover when onboarding finds a registered email', async () => {
+  const mockApi = vi.fn()
+    .mockRejectedValueOnce(new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found'))
+    .mockRejectedValueOnce(new ApiError(409, 'urn:identity:errors:email-already-registered', 'Email already registered'))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  fireEvent.change(await screen.findByRole('textbox', { name: /Organization name/ }), { target: { value: 'Example' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
+  expect(await screen.findByText(/sign in using your original account or contact support/i)).toBeTruthy()
 })
 
 it('shows check-email guidance and resend instead of onboarding for an explicitly unverified identity', async () => {
@@ -121,7 +221,9 @@ it('allows retrying onboarding after the provider verifies the email, without ch
   const mockApi = vi.fn()
     .mockRejectedValueOnce(new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found'))
     .mockRejectedValueOnce(new ApiError(403, 'urn:identity:errors:identity-not-verified', 'Identity not verified'))
-    .mockResolvedValue({ organizationId: 'new-org' })
+    .mockImplementation(async (path: string) => path.startsWith('/me/organizations') || path.startsWith('/me/archived-organizations')
+      ? { items: [], nextCursor: null }
+      : { organizationId: 'new-org', id: 'user' })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>

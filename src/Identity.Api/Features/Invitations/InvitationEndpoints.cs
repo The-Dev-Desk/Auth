@@ -1,6 +1,7 @@
 using Identity.Api.Features.Invitations.Accept;
 using Identity.Api.Features.Invitations.Create;
 using Identity.Api.Features.Invitations.Revoke;
+using Identity.Api.Features.Invitations.Resend;
 using Identity.Api.Hosting;
 using Identity.Api.Security;
 using Identity.Contracts.V1.Invitations;
@@ -23,7 +24,7 @@ internal static class InvitationEndpoints
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
             .RequireRateLimiting(IamHosting.OnboardingRateLimit)
             .AddEndpointFilter(new TenantAuthorizationFilter(PermissionCodes.Tenant.InvitationRead))
-            .DescribeTenantHeader().DescribePagination().Produces<PageResponse<InvitationResponse>>()
+            .DescribeTenantHeader().DescribePagination().DescribeInvitationView().Produces<PageResponse<InvitationResponse>>()
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
         var administration = app.MapGroup("/v1/invitations")
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
@@ -40,6 +41,13 @@ internal static class InvitationEndpoints
             .DescribeTenantHeader().DescribeExpectedVersion().Produces<RevokeInvitationResponse>().DescribeVersionResponse("200")
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)
             .ProducesProblem(412).ProducesProblem(428).ProducesProblem(429);
+        administration.MapPost("/{invitationId:guid}/resend", ResendInvitationEndpoint.ResendAsync)
+            .WithSummary("Queue a replacement invitation link")
+            .WithDescription("Invalidates the previous link and queues a replacement; delivery is not guaranteed.")
+            .AddEndpointFilter(new TenantAuthorizationFilter(PermissionCodes.Tenant.InvitationWrite))
+            .DescribeTenantHeader().DescribeExpectedVersion().DescribeIdempotencyKey().Produces<InvitationResponse>().DescribeVersionResponse("200")
+            .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)
+            .ProducesProblem(412).ProducesProblem(428).ProducesProblem(429).ProducesProblem(503);
         administration.MapPost("/accept", AcceptInvitationEndpoint.AcceptAsync).WithMetadata(new RequestSizeLimitAttribute(4096))
             .Produces<AcceptInvitationResponse>()
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)

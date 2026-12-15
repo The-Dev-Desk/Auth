@@ -7,6 +7,7 @@ using Identity.Application.Features.Invitations.Accept;
 using Identity.Application.Features.Invitations.Create;
 using Identity.Application.Features.Invitations.Delivery;
 using Identity.Application.Features.Invitations.Revoke;
+using Identity.Application.Features.Invitations.Resend;
 using Identity.Application.Features.Memberships;
 using Identity.Application.Features.Onboarding;
 using Identity.Application.Features.Organizations;
@@ -16,7 +17,6 @@ using Identity.Application.Features.Organizations.TransferOwnership;
 using Identity.Application.Features.Organizations.Update;
 using Identity.Application.Features.Users;
 using Identity.Application.Features.Users.Current;
-using Identity.Application.Features.Users.Update;
 using Identity.Application.Operations;
 using Identity.Application.ProviderLogs;
 using Identity.Application.Identity;
@@ -29,6 +29,7 @@ using Identity.Infrastructure.Persistence.Invitations.Accept;
 using Identity.Infrastructure.Persistence.Invitations.Create;
 using Identity.Infrastructure.Persistence.Invitations.Delivery;
 using Identity.Infrastructure.Persistence.Invitations.Revoke;
+using Identity.Infrastructure.Persistence.Invitations.Resend;
 using Identity.Infrastructure.Persistence.Idempotency;
 using Identity.Infrastructure.Persistence.Memberships;
 using Identity.Infrastructure.Persistence.Onboarding;
@@ -40,7 +41,6 @@ using Identity.Infrastructure.Persistence.Organizations.TransferOwnership;
 using Identity.Infrastructure.Persistence.Organizations.Update;
 using Identity.Infrastructure.Persistence.ProviderLogs;
 using Identity.Infrastructure.Persistence.Users;
-using Identity.Infrastructure.Persistence.Users.Update;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -66,7 +66,6 @@ public static class DatabasePersistenceRegistration
         services.AddScoped<ITenantUserReader, TenantUserReader>();
         services.AddScoped<IMembershipReader, MembershipReader>();
         services.AddScoped<IAuditReader, AuditReader>();
-        services.AddScoped<ITenantUserUpdateStore, TenantUserUpdateStore>();
         services.AddScoped<IOwnershipTransferStore, OwnershipTransferStore>();
         services.AddScoped<IOrganizationReader, OrganizationReader>();
         services.AddScoped<IOrganizationCreationStore, OrganizationCreationStore>();
@@ -84,6 +83,7 @@ public static class DatabasePersistenceRegistration
         services.AddScoped<IInvitationCreationStore, InvitationCreationStore>();
         services.AddScoped<IInvitationAcceptanceStore, InvitationAcceptanceStore>();
         services.AddScoped<IInvitationRevocationStore, InvitationRevocationStore>();
+        services.AddScoped<IInvitationResendStore, InvitationResendStore>();
         services.AddScoped<IInvitationReader, InvitationReader>();
         return services;
     }

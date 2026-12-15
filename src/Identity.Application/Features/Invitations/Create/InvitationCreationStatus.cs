@@ -18,6 +18,9 @@ public enum InvitationCreationStatus
     /// <summary>A matching invitation is already pending.</summary>
     AlreadyPending,
 
+    /// <summary>The recipient is already an active organization member.</summary>
+    AlreadyMember,
+
     /// <summary>The idempotency key was used for a different request.</summary>
     IdempotencyConflict,
 

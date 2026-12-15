@@ -22,7 +22,7 @@ public sealed class DatabaseProviderLogTests(DatabaseFixture fixture)
     {
         var issuer = $"https://issuer-{Guid.NewGuid():N}.example.invalid/";
         string Url(string id) => $"{issuer}api/v2/logs?from={id}&take=100";
-        var profile = new IdentityProfile(issuer, Guid.NewGuid().ToString(), "user@example.invalid", true, "User");
+        var profile = new IdentityProfile(issuer, Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "User");
         await using var db = fixture.CreateContext();
         var owner = await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, "Owner", "onboarding", "test", CancellationToken.None);
         db.ChangeTracker.Clear();

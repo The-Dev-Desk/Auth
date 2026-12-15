@@ -20,7 +20,7 @@ public sealed class DatabaseCleanupTests(DatabaseFixture fixture)
     [Fact]
     public async Task CleanupExpiresBoundedBatchesAndAuditsWithoutDeletingActiveWork()
     {
-        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "user@example.invalid", true, "User");
+        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "User");
         var connection = new SqlConnectionStringBuilder(fixture.ConnectionString) { InitialCatalog = $"IdentityCleanup_{Guid.NewGuid():N}" };
         var options = new DbContextOptionsBuilder<IdentityDbContext>()
             .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable)).Options;

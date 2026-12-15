@@ -21,8 +21,11 @@ internal static class CurrentUserEndpoints
         var group = app.MapGroup("/v1/me")
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme });
         group.MapGet("", GetAsync).Produces<CurrentUserResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404);
-        group.MapGet("/organizations", OrganizationsAsync).DescribePagination()
+        group.MapGet("/organizations", OrganizationsAsync).DescribePagination("name")
             .Produces<CurrentUserOrganizationsResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404);
+        group.MapGet("/organizations/{organizationId:guid}", OrganizationAsync)
+            .WithSummary("Find an organization accessible to the current user")
+            .Produces<CurrentUserOrganization>().ProducesProblem(400).Produces(401).ProducesProblem(404);
         group.MapGet("/archived-organizations", ArchivedOrganizationsAsync).DescribePagination()
             .WithSummary("List archived organizations owned by the current user")
             .Produces<ArchivedOrganizationsResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404);
@@ -80,6 +83,19 @@ internal static class CurrentUserEndpoints
     {
         context.Response.Headers.CacheControl = "no-store";
 
+        var sort = context.Request.Query["sort"];
+        if (sort.Count > 0 || context.Request.Query.ContainsKey("search"))
+        {
+            if (sort.Count != 1 || sort[0] != "name" ||
+                !AlphabeticalPagination.TryParse(context, "organizations", out var search, out var position, out var size))
+                return InvalidPagination();
+
+            var sorted = await store.SearchOrganizationsAsync(context.User.FindFirst("iss")!.Value, context.User.FindFirst("sub")!.Value,
+                search, position, size, cancellationToken);
+            return sorted is null ? NotFound() : Results.Ok(new CurrentUserOrganizationsResponse(
+                [.. sorted.Items.Select(organization => organization.ToResponse())], AlphabeticalPagination.Encode("organizations", search, sorted.Next)));
+        }
+
         if (!CursorPagination.TryParse(context, out var after, out var pageSize))
             return InvalidPagination();
 
@@ -94,6 +110,17 @@ internal static class CurrentUserEndpoints
     }
 
     private static IResult NotFound() => Results.Problem(statusCode: 404, type: "urn:identity:errors:user-inaccessible", title: "User not found");
+
+    private static async Task<IResult> OrganizationAsync(HttpContext context, Guid organizationId, ICurrentUserStore store,
+        CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (organizationId == Guid.Empty)
+            return ApiProblems.Inaccessible();
+        var result = await store.FindOrganizationAsync(context.User.FindFirst("iss")!.Value, context.User.FindFirst("sub")!.Value,
+            organizationId, cancellationToken);
+        return result is null ? ApiProblems.Inaccessible() : Results.Ok(result.ToResponse());
+    }
 
     private static async Task<IResult> ArchivedOrganizationsAsync(HttpContext context, IOrganizationRecoveryStore store, CancellationToken cancellationToken)
     {

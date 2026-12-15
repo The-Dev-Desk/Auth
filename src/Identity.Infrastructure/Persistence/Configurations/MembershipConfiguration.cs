@@ -12,13 +12,11 @@ internal sealed class MembershipConfiguration : IEntityTypeConfiguration<Members
     {
         memberships.ToTable("Memberships", table =>
         {
-            table.HasCheckConstraint("CK_Memberships_TenantDisplayName", "[TenantDisplayName] IS NULL OR LTRIM(RTRIM([TenantDisplayName])) <> N''");
             table.HasCheckConstraint("CK_Memberships_RoleCode", "DATALENGTH([RoleCode]) = DATALENGTH(RTRIM([RoleCode]))");
         });
         memberships.HasKey(x => x.Id);
         memberships.Property(x => x.Id).ValueGeneratedNever();
         memberships.Property(x => x.RoleCode).HasMaxLength(64).UseCollation("Latin1_General_100_BIN2").IsRequired();
-        memberships.Property(x => x.TenantDisplayName).HasMaxLength(200);
         memberships.Property(x => x.Version).HasDefaultValue(0L).IsConcurrencyToken();
         memberships.HasIndex(x => new { x.OrganizationId, x.UserId }).IsUnique();
         memberships.HasIndex(x => new { x.UserId, x.OrganizationId });

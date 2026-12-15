@@ -21,7 +21,7 @@ public sealed class OrganizationDeletionRecoveryReadsTests(DatabaseFixture fixtu
     {
         await using var database = await IsolatedDatabase.CreateAsync(fixture, "20261215034000_AccountDeletionCoordination");
         var db = database.Context;
-        var (organization, owner, operation, auditId) = await SeedAndDeleteAsync(db);
+        var (organization, owner, operation, auditId) = await SeedAndDeleteAsync(db, legacy: true);
         await db.GetService<IMigrator>().MigrateAsync();
         Assert.Equal(0, await db.Database.SqlQueryRaw<int>("""
             SELECT COUNT(*) AS [Value] FROM sys.database_role_members
@@ -123,27 +123,33 @@ public sealed class OrganizationDeletionRecoveryReadsTests(DatabaseFixture fixtu
     [Fact]
     public async Task MigrationDowngradeAndUpgradePreserveMarkers()
     {
-        await using var database = await IsolatedDatabase.CreateAsync(fixture);
+        await using var database = await IsolatedDatabase.CreateAsync(fixture, "20261215040000_OrganizationDeletionCandidates");
         var db = database.Context;
-        var (organization, _, operation, auditId) = await SeedAndDeleteAsync(db);
+        var (organization, _, operation, auditId) = await SeedAndDeleteAsync(db, legacy: true);
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261215034000_AccountDeletionCoordination");
         Assert.True(await db.Set<OrganizationDeletionMarker>().AnyAsync(x => x.OperationId == operation));
         Assert.True(await db.AuditRecords.AnyAsync(x => x.Id == auditId));
-        await migrator.MigrateAsync();
+        await migrator.MigrateAsync("20261215040000_OrganizationDeletionCandidates");
         var store = new OrganizationDeletionStore(db, TimeProvider.System);
         Assert.Equal(OrganizationDeletionVerification.Applied,
             await store.VerifyAsync(organization, operation, CancellationToken.None));
     }
 
-    private static async Task<(Guid Organization, Guid Owner, Guid Operation, Guid AuditId)> SeedAndDeleteAsync(IdentityDbContext db)
+    private static async Task<(Guid Organization, Guid Owner, Guid Operation, Guid AuditId)> SeedAndDeleteAsync(IdentityDbContext db, bool legacy = false)
     {
         var organization = Guid.NewGuid();
         var owner = Guid.NewGuid();
         var operation = Guid.NewGuid();
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @DisplayName={"Owner"}, @Email={"owner@example.invalid"},
-                @NormalizedEmail={"OWNER@EXAMPLE.INVALID"}, @OrganizationId={organization}, @OrganizationName={"Organization"},
+        if (legacy)
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @DisplayName={"Owner"}, @Email={$"{owner:N}@example.invalid"},
+                    @NormalizedEmail={$"{owner:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @OrganizationName={"Organization"},
+                    @MembershipId={Guid.NewGuid()};
+                """);
+        else await db.Database.ExecuteSqlInterpolatedAsync($"""
+            EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @Email={$"{owner:N}@example.invalid"},
+                @NormalizedEmail={$"{owner:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @OrganizationName={"Organization"},
                 @MembershipId={Guid.NewGuid()};
             """);
         var audit = AuditRecords.ForUser(organization, owner, "test.history", "organization", organization,

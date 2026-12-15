@@ -23,7 +23,6 @@ using Identity.Application.Features.Organizations.TransferOwnership;
 using Identity.Application.Features.Organizations.Update;
 using Identity.Application.Features.Users;
 using Identity.Application.Features.Users.Current;
-using Identity.Application.Features.Users.Update;
 using Identity.Application.Identity;
 using Identity.Application.Operations;
 using Identity.Contracts.V1.Audit;
@@ -82,10 +81,6 @@ public sealed class FeatureOrganizationTests
         Assert.Equal("Identity.Application.Features.Users.Current", typeof(ICurrentUserStore).Namespace);
         Assert.Equal("Identity.Application.Features.Users.Current", typeof(CurrentUserDetails).Namespace);
         Assert.Equal("Identity.Application.Features.Users.Current", typeof(CurrentUserOrganizationDetails).Namespace);
-        Assert.Equal("Identity.Application.Features.Users.Update", typeof(UpdateTenantUserService).Namespace);
-        Assert.Equal("Identity.Application.Features.Users.Update", typeof(ITenantUserUpdateStore).Namespace);
-        Assert.Equal("Identity.Application.Features.Users.Update", typeof(TenantUserDisplayNameRules).Namespace);
-        AssertNamespace("Identity.Application.Features.Users.Update", typeof(ITenantUserUpdateTransaction), typeof(TenantUserUpdateState), typeof(TenantUserUpdateResult), typeof(TenantUserUpdateStatus));
         Assert.Equal("Identity.Application.Features.Users", typeof(TenantUserDetails).Namespace);
 
         Assert.Equal("Identity.Application.Identity", typeof(IIdentityProvider).Namespace);

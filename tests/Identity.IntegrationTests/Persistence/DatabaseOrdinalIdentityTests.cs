@@ -22,7 +22,7 @@ public sealed class DatabaseOrdinalIdentityTests(DatabaseFixture fixture)
         var subjects = new[] { "Subject", "subject", "Subject ", "Subject\0", "é", "é ", new string('x', 512) };
         await using (var context = fixture.CreateContext())
         {
-            context.Add(new User { Id = userId, Status = "active", DisplayName = "Example", Email = "test@example.invalid", NormalizedEmail = "TEST@EXAMPLE.INVALID" });
+            context.Add(new User { Id = userId, Status = "active", Email = $"{userId:N}@example.invalid", NormalizedEmail = $"{userId:N}@example.invalid".ToUpperInvariant() });
             foreach (var subject in subjects)
             {
                 context.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = userId, Issuer = issuer, Subject = subject });

@@ -42,10 +42,30 @@ public sealed class OnboardingHttpTests(DatabaseFixture fixture) : HttpTestBase(
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
         await using var db = CreateContext();
         var user = await db.Users.SingleAsync(x => x.Id == created.UserId);
-        Assert.Equal("verified@example.invalid", user.Email);
-        Assert.Equal("Provider Name", user.DisplayName);
+        Assert.Equal(FakeIdentityProvider.EmailFor(subject), user.Email);
         Assert.Equal("Example", (await db.Organizations.SingleAsync(x => x.Id == created.OrganizationId)).Name);
         Assert.Equal(3, await db.AuditRecords.CountAsync(x => x.OrganizationId == created.OrganizationId));
+    }
+
+    /// <summary>Rejects a different provider identity with an already registered email without linking it.</summary>
+    [Fact]
+    public async Task RegisteredEmailConflictDoesNotLinkAnotherIdentity()
+    {
+        using var key = RSA.Create(2048);
+        var identity = new FakeIdentityProvider { Email = $"{Guid.NewGuid():N}@example.invalid" };
+        using var factory = CreateFactory(key, identity);
+        using var client = CreateClient(factory);
+        var originalSubject = Guid.NewGuid().ToString("N");
+        var otherSubject = Guid.NewGuid().ToString("N");
+        using var first = await Send(client, Token(key, originalSubject), "original", "Original");
+        using var conflict = await Send(client, Token(key, otherSubject), "other", "Other");
+        using var replay = await Send(client, Token(key, originalSubject), "original", "Original");
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        Assert.Contains("urn:identity:errors:email-already-registered", await conflict.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        await using var db = CreateContext();
+        Assert.False(await db.ExternalIdentities.AnyAsync(x => x.Subject == otherSubject));
     }
 
     /// <summary>Rejects already-issued tokens after the linked account is disabled, including onboarding replay.</summary>
