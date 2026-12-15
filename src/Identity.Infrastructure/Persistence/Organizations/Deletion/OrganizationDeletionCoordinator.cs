@@ -1,5 +1,4 @@
 using System.Transactions;
-using System.Diagnostics;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Operations;
 using Microsoft.EntityFrameworkCore;
@@ -46,7 +45,7 @@ internal sealed class OrganizationDeletionCoordinator(IdentityDbContext db, Time
     internal async Task<bool> IsPurgeSafeAsync(CancellationToken cancellationToken)
     {
         EnsureIndependent();
-        using var coordination = await LockForPurgeAsync(cancellationToken);
+        using var coordination = await DevelopmentDeletionJournalLock.AcquireAsync(journalPath, cancellationToken);
         return await IsPurgeSafeLockedAsync(cancellationToken);
     }
 
@@ -57,7 +56,8 @@ internal sealed class OrganizationDeletionCoordinator(IdentityDbContext db, Time
             throw new ArgumentException("Operation and organization identifiers must be nonempty.");
         EnsureIndependent();
         cancellationToken.ThrowIfCancellationRequested();
-        using var coordination = allowBlockedPending ? await LockForPurgeAsync(cancellationToken) : Lock();
+        using var coordination = allowBlockedPending
+            ? await DevelopmentDeletionJournalLock.AcquireAsync(journalPath, cancellationToken) : Lock();
         if (allowBlockedPending)
         {
             if (!await IsPurgeSafeLockedAsync(cancellationToken))
@@ -144,21 +144,6 @@ internal sealed class OrganizationDeletionCoordinator(IdentityDbContext db, Time
 
     private FileStream Lock() => new(journalPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 
-    private async Task<FileStream> LockForPurgeAsync(CancellationToken cancellationToken)
-    {
-        var elapsed = Stopwatch.StartNew();
-        while (true)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try { return Lock(); }
-            catch (IOException exception) when ((exception.HResult & 0xffff) is 11 or 32 or 33)
-            {
-                if (elapsed.Elapsed >= TimeSpan.FromSeconds(125))
-                    throw new IOException("Timed out acquiring the development deletion journal lock.", exception);
-                await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
-            }
-        }
-    }
 }
 
 internal enum OrganizationPurgeResult

@@ -137,7 +137,7 @@ function OrganizationSettings({ api, subject, organization, users, memberships }
                   onConfirm={() => action.mutate({ path: `/organizations/${organization.id}/ownership-transfers`, method: 'POST', version: detail.data.version, body: { newOwnerUserId, reason: reason.trim() } })} />
               </>
             )}
-            {organization.role === 'Owner' && <ConfirmAction title="Archive organization?" description="Archiving disables access for all members. It does not permanently delete the organization; data is retained and you can restore it. Automatic deletion is not configured."
+            {organization.role === 'Owner' && <ConfirmAction title="Archive organization?" description="Archiving disables access for all members. You can restore the organization while it remains archived. If automatic deletion is enabled, it becomes eligible for permanent deletion after 30 days."
               label="Archive organization" disabled={action.isPending} confirmationText={detail.data.name}
               onConfirm={() => action.mutate({ path: `/organizations/${organization.id}/archive`, method: 'POST', version: detail.data.version })} />}
           </>

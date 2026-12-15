@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using Identity.Infrastructure.Persistence.Operations;
 using Xunit;
 
@@ -6,6 +8,42 @@ namespace Identity.UnitTests.Operations;
 /// <summary>Verifies development deletion journals retain pending and committed intents.</summary>
 public sealed class LocalDeletionJournalTests
 {
+    /// <summary>Reserves enough room to complete every admitted intent at the journal limit.</summary>
+    [Fact]
+    public void ReservesTerminalEventsForAllPendingOperations()
+    {
+        const int maximumBytes = 8 * 1024 * 1024;
+        const string header = "Identity.LocalDeletionJournal.v1\n";
+        var path = Path.Combine(Path.GetTempPath(), $"identity-journal-{Guid.NewGuid():N}");
+        try
+        {
+            var filler = Guid.NewGuid();
+            var target = Guid.NewGuid();
+            static string Event(Guid operation, Guid resource, string phase) =>
+                JsonSerializer.Serialize(new { OperationId = operation, Kind = "user", ResourceId = resource, Phase = phase });
+            var first = Guid.NewGuid();
+            var second = Guid.NewGuid();
+            var pendingSize = Encoding.UTF8.GetByteCount(Event(first, target, "pending") + "\n");
+            var terminalSize = Encoding.UTF8.GetByteCount(Event(first, target, "committed") + "\n");
+            var prefix = header + Event(filler, target, "pending");
+            var suffix = "\n" + Event(filler, target, "committed") + "\n";
+            var padding = maximumBytes - 2 * (pendingSize + terminalSize) - Encoding.UTF8.GetByteCount(prefix + suffix);
+            File.WriteAllText(path, prefix + new string(' ', padding) + suffix, new UTF8Encoding(false));
+
+            var journal = new LocalDeletionJournal(path);
+            journal.Begin(first, "user", target);
+            journal.Begin(second, "user", target);
+            journal.Begin(first, "user", target);
+            Assert.Throws<InvalidDataException>(() => journal.Begin(Guid.NewGuid(), "user", target));
+            journal.Commit(first, "user", target);
+            journal.Cancel(second, "user", target);
+            Assert.Equal(maximumBytes, new FileInfo(path).Length);
+            Assert.Equal("committed", journal.Read().Single(operation => operation.OperationId == first).Phase);
+            Assert.Equal("cancelled", journal.Read().Single(operation => operation.OperationId == second).Phase);
+        }
+        finally { File.Delete(path); }
+    }
+
     /// <summary>Persists idempotent operations and rejects conflicting or missing intents.</summary>
     [Fact]
     public void RecordsPendingAndCommittedOperations()

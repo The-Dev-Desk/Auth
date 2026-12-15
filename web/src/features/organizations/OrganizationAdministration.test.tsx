@@ -96,11 +96,11 @@ it('lists audit events and confirms invitation revocation', async () => {
   })))
 })
 
-it('confirms archiving without treating it as permanent deletion', async () => {
+it('warns about conditional permanent deletion before confirming an archive', async () => {
   const api = setup()
   fireEvent.click(await screen.findByRole('button', { name: 'Archive organization' }))
   const dialog = screen.getByRole('dialog')
-  expect(within(dialog).getByText(/does not permanently delete/)).toBeTruthy()
+  expect(within(dialog).getByText(/If automatic deletion is enabled.*permanent deletion after 30 days/)).toBeTruthy()
   expect(within(dialog).getByRole('button', { name: 'Confirm' }).hasAttribute('disabled')).toBe(true)
   fireEvent.change(within(dialog).getByRole('textbox', { name: 'Type the organization name to confirm' }), { target: { value: 'Example' } })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))

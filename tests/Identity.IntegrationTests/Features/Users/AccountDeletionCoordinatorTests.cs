@@ -251,19 +251,61 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
         finally { DeleteJournal(path); }
     }
 
-    /// <summary>The account coordinator respects the same exclusive sidecar used by organization deletion.</summary>
+    /// <summary>Concurrent requests reuse the same proven operation without leaving an orphaned intent.</summary>
     [Fact]
-    public async Task ExistingSidecarLockPreventsPreparation()
+    public async Task ConcurrentPreparationsReuseTheExistingOperation()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var (_, organization, _, _) = await SeedOwnerAsync(database.Context);
+            var (user, issuer, subject) = await SeedMemberAsync(database.Context, organization);
+            await using var firstDb = database.NewContext();
+            await using var secondDb = database.NewContext();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var first = Create(firstDb, new FakeProvider(), path)
+                .PrepareAsync(Guid.NewGuid(), user, issuer, subject, "first", timeout.Token);
+            var second = Create(secondDb, new FakeProvider(), path)
+                .PrepareAsync(Guid.NewGuid(), user, issuer, subject, "second", timeout.Token);
+            var results = await Task.WhenAll(first, second);
+            Assert.All(results, result => Assert.Equal(AccountDeletionPreparationStatus.Ready, result.Status));
+            Assert.Equal(results[0].OperationId, results[1].OperationId);
+            var operation = Assert.Single(new LocalDeletionJournal(path).Read());
+            Assert.Equal(results[0].OperationId, operation.OperationId);
+            Assert.Equal("pending", operation.Phase);
+            Assert.Equal(Verification.Blocked, await new AccountDeletionStore(database.Context)
+                .VerifyAsync(operation.OperationId, user, timeout.Token));
+            await Assert.ThrowsAsync<SqlException>(() => Create(secondDb, new FakeProvider(), path)
+                .PrepareAsync(Guid.NewGuid(), user, issuer, "wrong-subject", "test", timeout.Token));
+            Assert.Single(new LocalDeletionJournal(path).Read());
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Contended journal access waits, respects cancellation, and succeeds after the lock is released.</summary>
+    [Fact]
+    public async Task ExistingSidecarLockIsRetriedAndCanBeCancelled()
     {
         var path = NewJournal();
         try
         {
             await using var database = await IsolatedDatabase.CreateAsync(fixture);
             using var held = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            await Assert.ThrowsAsync<IOException>(() =>
-                Create(database.Context, new FakeProvider(), path)
-                    .PrepareAsync(Guid.NewGuid(), Guid.NewGuid(), "issuer", "subject", "test", CancellationToken.None));
+            var coordinator = Create(database.Context, new FakeProvider(), path);
+            using var cancelled = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                coordinator.PrepareAsync(Guid.NewGuid(), Guid.NewGuid(), "issuer", "subject", "test", cancelled.Token));
             Assert.Empty(new LocalDeletionJournal(path).Read());
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var waiting = new AccountDeletionRecoveryProcessor(coordinator)
+                .ProcessBatchAsync(null, 1, TimeSpan.FromSeconds(5), timeout.Token);
+            await Task.Delay(250, timeout.Token);
+            Assert.False(waiting.IsCompleted);
+            held.Dispose();
+            var batch = await waiting;
+            Assert.Equal(0, batch.Attempted);
+            Assert.Equal(0, batch.Failed);
         }
         finally { DeleteJournal(path); }
     }

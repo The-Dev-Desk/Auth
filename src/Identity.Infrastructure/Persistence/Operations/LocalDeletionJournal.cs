@@ -78,12 +78,22 @@ internal sealed class LocalDeletionJournal
         }
 
         var bytes = Encoding.GetBytes(JsonSerializer.Serialize(entry) + "\n");
-        if (stream.Length + bytes.Length > MaximumBytes)
+        var reserved = entry.Phase == "pending"
+            ? operations.Values.Where(operation => operation.Phase == "pending")
+                .Sum(operation => CompletionSize(operation.OperationId, operation.Kind, operation.ResourceId))
+              + CompletionSize(entry.OperationId, entry.Kind, entry.ResourceId)
+            : 0;
+        if (stream.Length + bytes.Length + reserved > MaximumBytes)
             throw new InvalidDataException("The development deletion journal is full.");
         stream.Position = stream.Length;
         stream.Write(bytes);
         stream.Flush(true);
     }
+
+    private static long CompletionSize(Guid operationId, string kind, Guid resourceId) =>
+        Math.Max(
+            Encoding.GetByteCount(JsonSerializer.Serialize(new JournalEvent(operationId, kind, resourceId, "committed")) + "\n"),
+            Encoding.GetByteCount(JsonSerializer.Serialize(new JournalEvent(operationId, kind, resourceId, "cancelled")) + "\n"));
 
     private FileStream Open() => new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 

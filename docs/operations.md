@@ -277,6 +277,10 @@ the restore completes. Forced online restores and uncoordinated direct SQL are
 unsupported. The local locks cannot stop SQL Server or non-cooperating clients.
 Protect this directory independently of database backups. Loss or rollback of
 both its sentinel and journal is unsupported and can allow data resurrection.
+The journal rejects new deletion intents if it cannot also reserve space for
+all pending outcomes; it does not automatically roll over. Account coordination
+and organization purge retry transient journal-lock contention for up to 60
+seconds or until cancellation.
 
 With all hosts stopped, explicitly initialize once in a Development shell:
 

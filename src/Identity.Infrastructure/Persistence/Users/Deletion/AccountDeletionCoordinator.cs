@@ -43,14 +43,18 @@ internal sealed class AccountDeletionCoordinator(
             throw new ArgumentException("Identity identifiers are too long.");
         EnsureIndependent();
         cancellationToken.ThrowIfCancellationRequested();
-        using var coordination = Lock();
-        var (operations, _) = await ReadEvidenceAsync(cancellationToken);
+        using var coordination = await DevelopmentDeletionJournalLock.AcquireAsync(journalPath, cancellationToken);
+        var (operations, requests) = await ReadEvidenceAsync(cancellationToken);
         if (operations.TryGetValue(operationId, out var existing))
         {
             if (existing.Kind != "user" || existing.ResourceId != userId || existing.Phase == "cancelled")
                 throw new InvalidOperationException("The deletion operation is unavailable or conflicts with its target.");
             return await mutation.PrepareForUserAsync(issuer, subject, userId, operationId, correlationId, cancellationToken);
         }
+
+        var request = requests.SingleOrDefault(item => item.UserId == userId);
+        if (request is not null)
+            return await mutation.PrepareForUserAsync(issuer, subject, userId, request.OperationId, correlationId, cancellationToken);
 
         cancellationToken.ThrowIfCancellationRequested();
         journal.Begin(operationId, "user", userId);
@@ -67,7 +71,7 @@ internal sealed class AccountDeletionCoordinator(
         ValidateCorrelation(correlationId);
         EnsureIndependent();
         cancellationToken.ThrowIfCancellationRequested();
-        using var coordination = Lock();
+        using var coordination = await DevelopmentDeletionJournalLock.AcquireAsync(journalPath, cancellationToken);
         var (operations, requests) = await ReadEvidenceAsync(cancellationToken);
         if (!operations.TryGetValue(operationId, out var operation) || operation.Kind != "user" ||
             operation.ResourceId != userId || operation.Phase == "cancelled")
@@ -119,7 +123,7 @@ internal sealed class AccountDeletionCoordinator(
             throw new ArgumentOutOfRangeException(nameof(limit));
         EnsureIndependent();
         cancellationToken.ThrowIfCancellationRequested();
-        using var coordination = Lock();
+        using var coordination = await DevelopmentDeletionJournalLock.AcquireAsync(journalPath, cancellationToken);
         var (operations, requests) = await ReadEvidenceAsync(cancellationToken);
         return requests
             .Where(x => operations[x.OperationId].Phase == "pending" &&
@@ -212,5 +216,4 @@ internal sealed class AccountDeletionCoordinator(
             throw new InvalidOperationException("Deletion coordination requires independent database transactions.");
     }
 
-    private FileStream Lock() => new(journalPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 }
