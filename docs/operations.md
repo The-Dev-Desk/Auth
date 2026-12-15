@@ -34,9 +34,11 @@ publishes it to GHCR, and deploys the resulting digest. It does not deploy the
 API, web app, production, or infrastructure, and never applies Terraform.
 
 The `development-worker` GitHub environment must allow deployments only from
-protected `main`. Configure its non-secret `AZURE_CLIENT_ID`,
+protected `main`. Configure its environment secrets `AZURE_CLIENT_ID`,
 `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `WORKER_RESOURCE_GROUP`, and
-`WORKER_NAME` variables. Its Azure federated identity must trust only that
+`WORKER_NAME`. These identifiers are not credentials; secrets are used to mask
+them in future logs, but masking is not guaranteed and does not redact old logs.
+Its Azure federated identity must trust only that
 repository and environment; the assigned role needs Container App read/write
 and revision read/deactivate, scoped to the development worker. Container App
 write permits more than an image change, so protect workflow and environment
@@ -44,7 +46,8 @@ changes. Ensure the private GHCR `identity-worker` package grants this
 repository's Actions token write access, and the worker's existing registry
 credential can pull it. A package's Actions access is separate from linking it
 to a repository. Verify these permissions and the first run; do not assume they
-work merely because the workflow exists.
+work merely because the workflow exists. Azure authentication is retried once
+after a failure; a second failure stops the deployment.
 
 Deployment refuses an active worker, command overrides, or any of the four
 processing flags not explicitly set to `false`. It checks that `main` has not
