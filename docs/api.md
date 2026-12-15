@@ -111,6 +111,19 @@ pages; cursors are specific to the resource and search. Ordering uses the
 database collation and the ID as a tie-breaker. Concurrent renames can move
 items between pages. Omitting these parameters preserves existing ID ordering.
 
+For activity history, `GET /v1/audit-records?sort=recent` returns the newest
+events first, with ID as a tie-breaker. Include `sort=recent` on subsequent
+pages; an unavailable or cross-organization continuation record is rejected.
+Omitting `sort` retains the existing ID ordering.
+Optionally filter recent activity using an exact `action` code, inclusive
+`from` instant and exclusive `until` instant. Instants must include a timezone;
+repeat all filters unchanged when paging.
+
+Invitation lists accept a case-insensitive `email` substring and an effective
+`status` of `pending`, `accepted`, `revoked`, or `expired`, in addition to
+`view`. A pending invitation past its expiry matches `expired`. Filters apply
+before pagination; repeat the same view and filters on subsequent pages.
+
 `DELETE /v1/me` is available only in explicitly enabled, enrolled Development deployments. `GET /v1/capabilities` reports `accountDeletion: true` only while a matching retry worker is active. Recent strong MFA is required; ownership of any active or archived organization produces `409`. A durable request returns `202` with `{"status":"pending"}`. A lost guard or retry worker produces `503`. The worker deletes linked identities in its configured Auth0 tenant; use a dedicated test tenant and test accounts only. See [operations](operations.md#opt-in-local-development-deletion-and-purge) for configuration and recovery limitations.
 
 Only the current Owner with `organization.write` can archive an organization. Archiving retains members and data but blocks tenant access. The Owner can find archived organizations using the paginated current-user endpoint and restore them with `If-Match` set to the listed version; restore does not use `X-Tenant-Id` and follows the configured tenant MFA policy. Both actions are audited.

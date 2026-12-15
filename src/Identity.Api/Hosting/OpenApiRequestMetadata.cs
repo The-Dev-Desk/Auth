@@ -98,6 +98,28 @@ internal static class OpenApiRequestMetadata
         {
             AddParameter(operation, "view", ParameterLocation.Query, false, JsonSchemaType.String,
                 "Use 'pending' for unexpired pending invitations or 'history' for other statuses; omit for all.");
+            AddParameter(operation, "email", ParameterLocation.Query, false, JsonSchemaType.String,
+                "Case-insensitive email substring; keep unchanged when paging.", maxLength: 320);
+            AddParameter(operation, "status", ParameterLocation.Query, false, JsonSchemaType.String,
+                "Effective invitation status: pending, accepted, revoked, or expired; keep unchanged when paging.");
+            return Task.CompletedTask;
+        });
+
+    /// <summary>Documents chronological ordering for tenant audit records.</summary>
+    /// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>
+    /// <param name="builder">The endpoint convention builder to configure.</param>
+    /// <returns>The configured builder.</returns>
+    internal static TBuilder DescribeAuditSort<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
+        builder.AddOpenApiOperationTransformer((operation, _, _) =>
+        {
+            AddParameter(operation, "sort", ParameterLocation.Query, false, JsonSchemaType.String,
+                "Use 'recent' for newest-first ordering; omit for ID ordering. Keep the sort unchanged when paging.");
+            AddParameter(operation, "action", ParameterLocation.Query, false, JsonSchemaType.String,
+                "Exact event type; requires sort=recent. Keep unchanged when paging.", maxLength: 128);
+            AddParameter(operation, "from", ParameterLocation.Query, false, JsonSchemaType.String,
+                "Inclusive start instant with timezone; requires sort=recent. Keep unchanged when paging.", "date-time");
+            AddParameter(operation, "until", ParameterLocation.Query, false, JsonSchemaType.String,
+                "Exclusive end instant with timezone; requires sort=recent. Keep unchanged when paging.", "date-time");
             return Task.CompletedTask;
         });
 

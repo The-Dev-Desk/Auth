@@ -19,7 +19,8 @@ internal sealed class InvitationReader : IInvitationReader
     public InvitationReader(IdentityDbContext db, TimeProvider timeProvider) => (this.db, this.timeProvider) = (db, timeProvider);
 
     /// <inheritdoc />
-    public async Task<TenantPage<InvitationMetadata>> ListAsync(Guid organizationId, Guid? after, int pageSize, InvitationListView view, CancellationToken cancellationToken)
+    public async Task<TenantPage<InvitationMetadata>> ListAsync(Guid organizationId, Guid? after, int pageSize, InvitationListView view,
+        string? email, string? status, CancellationToken cancellationToken)
     {
         TenantReadPage.Validate(organizationId, pageSize);
 
@@ -32,6 +33,18 @@ internal sealed class InvitationReader : IInvitationReader
             InvitationListView.Pending => query.Where(x => x.Status == "pending" && x.ExpiresAt > now),
             InvitationListView.History => query.Where(x => x.Status != "pending" || x.ExpiresAt <= now),
             _ => throw new ArgumentOutOfRangeException(nameof(view))
+        };
+
+        if (email is not null)
+            query = query.Where(x => EF.Functions.Collate(x.Email, "Latin1_General_100_CI_AS_SC").Contains(email));
+
+        query = status switch
+        {
+            null => query,
+            "pending" => query.Where(x => x.Status == "pending" && x.ExpiresAt > now),
+            "expired" => query.Where(x => x.Status == "expired" || (x.Status == "pending" && x.ExpiresAt <= now)),
+            "accepted" or "revoked" => query.Where(x => x.Status == status),
+            _ => throw new ArgumentOutOfRangeException(nameof(status))
         };
 
         if (after.HasValue)

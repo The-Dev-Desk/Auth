@@ -1,15 +1,18 @@
 export class ApiError extends Error {
   readonly status: number
   readonly problemType: string | undefined
+  readonly retryAt: number | undefined
 
   constructor(
     status: number,
     problemType: string | undefined,
     message: string,
+    retryAt?: number,
   ) {
     super(message)
     this.status = status
     this.problemType = problemType
+    this.retryAt = retryAt
   }
 }
 
@@ -35,13 +38,51 @@ type RequestOptions = {
   tenantId?: string
   idempotencyKey?: string
   expectedVersion?: number
+  signal?: AbortSignal
 }
 
 export type ApiRequest = <T>(path: string, options?: RequestOptions) => Promise<T>
 
+function retryTime(response: Response): number | undefined {
+  const value = response.headers.get('Retry-After')?.trim()
+  if (!value) return undefined
+  const now = Date.now()
+  if (/^\d+$/.test(value)) {
+    const time = now + Number(value) * 1000
+    return Number.isSafeInteger(time) ? time : undefined
+  }
+  const date = Date.parse(value)
+  if (!Number.isFinite(date)) return undefined
+  const serverDate = Date.parse(response.headers.get('Date') ?? '')
+  return now + Math.max(0, date - (Number.isFinite(serverDate) ? serverDate : now))
+}
+
+function policyGroup(path: string, method: string): string | undefined {
+  const endpoint = path.split('?')[0]
+  if (endpoint === '/invitations' || endpoint.startsWith('/invitations/')) return 'onboarding-policy'
+  if (method === 'GET' && (
+    endpoint === '/users' || endpoint.startsWith('/users/') || endpoint === '/memberships' ||
+    endpoint === '/audit-records' || endpoint === '/roles' || endpoint === '/permissions' ||
+    /^\/organizations\/[^/]+$/.test(endpoint)
+  )) return 'onboarding-policy'
+  if (method === 'POST' && (endpoint === '/organizations' || endpoint === '/onboarding/organizations')) return 'onboarding-policy'
+  return undefined
+}
+
 export function createApi(getToken: () => Promise<string>): ApiRequest {
+  const limits = new Map<string, ApiError>()
   return async <T>(path: string, options: RequestOptions = {}): Promise<T> => {
+    const method = options.method ?? 'GET'
+    const group = policyGroup(path, method)
+    const localGroup = `${method}:${path}`
+    for (const key of [group, localGroup]) {
+      if (!key) continue
+      const limit = limits.get(key)
+      if (limit?.retryAt && limit.retryAt > Date.now()) throw limit
+      if (limit) limits.delete(key)
+    }
     const token = await getToken()
+    options.signal?.throwIfAborted()
     const headers = new Headers({ Authorization: `Bearer ${token}` })
     if (options.body) headers.set('Content-Type', 'application/json')
     if (options.tenantId) headers.set('X-Tenant-Id', options.tenantId)
@@ -57,13 +98,18 @@ export function createApi(getToken: () => Promise<string>): ApiRequest {
       cache: 'no-store',
       credentials: 'omit',
       redirect: 'error',
+      signal: options.signal,
     })
     if (!response.ok) {
       const problem: { type?: string; title?: string } =
         response.headers.get('content-type')?.includes('application/problem+json')
           ? await response.json()
           : {}
-      throw new ApiError(response.status, problem.type, problem.title || `Request failed (${response.status})`)
+      const error = new ApiError(response.status, problem.type, problem.title || `Request failed (${response.status})`,
+        response.status === 429 ? retryTime(response) : undefined)
+      const key = group && error.problemType === 'urn:identity:errors:rate-limited' ? group : localGroup
+      if (error.retryAt && error.retryAt > Date.now() && error.retryAt > (limits.get(key)?.retryAt ?? 0)) limits.set(key, error)
+      throw error
     }
     if (response.status === 204) return undefined as T
     return await response.json() as T

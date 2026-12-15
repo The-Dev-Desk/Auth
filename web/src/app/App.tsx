@@ -52,8 +52,8 @@ export function App() {
           </Toolbar>
         </Container>
       </AppBar>
-      <Container component="main" maxWidth="md" sx={{ py: { xs: 6, sm: 9 } }}>
-        <Box sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 3, sm: 5 } }}>
+      <Container component="main" maxWidth="md" sx={{ px: { xs: 2, sm: 3 }, py: { xs: 3, sm: 7 } }}>
+        <Box sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 2, sm: 5 }, minWidth: 0 }}>
           {verificationSignIn ? (
             <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
               <Typography component="h1" variant="h4">Continue to sign in</Typography>

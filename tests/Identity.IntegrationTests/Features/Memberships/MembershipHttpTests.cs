@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using Identity.Api.Http;
 using Identity.Contracts.V1.Audit;
 using Identity.Contracts.V1.Memberships;
 using Identity.Contracts.V1.Pagination;
@@ -19,6 +20,40 @@ namespace Identity.IntegrationTests.Features.Memberships;
 [Collection(DatabaseCollection.Name)]
 public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
+    /// <summary>Verifies chronological audit paging and rejects invalid continuation records.</summary>
+    [Fact]
+    public async Task AuditCanPageFromNewestAndRejectInvalidCursors()
+    {
+        using var key = RSA.Create(2048);
+        using var factory = CreateFactory(key, new FakeIdentityProvider());
+        using var client = CreateClient(factory);
+        var token = Token(key, Guid.NewGuid().ToString("N"));
+        using var response = await Send(client, token, "audit-order", "Audit org");
+        var organization = (await response.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+
+        using var firstResponse = await GetTenant(client, "/v1/audit-records?sort=recent&pageSize=1", "Bearer", token, organization.OrganizationId);
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+        var first = (await firstResponse.Content.ReadFromJsonAsync<PageResponse<AuditRecordResponse>>())!;
+        Assert.NotNull(first.NextCursor);
+        using var secondResponse = await GetTenant(client, $"/v1/audit-records?sort=recent&pageSize=1&cursor={first.NextCursor}", "Bearer", token, organization.OrganizationId);
+        var second = (await secondResponse.Content.ReadFromJsonAsync<PageResponse<AuditRecordResponse>>())!;
+        Assert.True(Assert.Single(first.Items).OccurredAt >= Assert.Single(second.Items).OccurredAt);
+        Assert.NotEqual(first.Items[0].Id, second.Items[0].Id);
+        using var invalid = await GetTenant(client, $"/v1/audit-records?sort=recent&cursor={CursorPagination.Encode(Guid.NewGuid())}", "Bearer", token, organization.OrganizationId);
+        using var invalidSort = await GetTenant(client, "/v1/audit-records?sort=invalid", "Bearer", token, organization.OrganizationId);
+        using var filtered = await GetTenant(client, "/v1/audit-records?sort=recent&action=organization.created&from=2000-01-01T00%3A00%3A00Z&until=2100-01-01T00%3A00%3A00Z", "Bearer", token, organization.OrganizationId);
+        var filteredPage = (await filtered.Content.ReadFromJsonAsync<PageResponse<AuditRecordResponse>>())!;
+        Assert.Equal("organization.created", Assert.Single(filteredPage.Items).Action);
+        using var reversed = await GetTenant(client, "/v1/audit-records?sort=recent&from=2100-01-01T00%3A00%3A00Z&until=2000-01-01T00%3A00%3A00Z", "Bearer", token, organization.OrganizationId);
+        using var noZone = await GetTenant(client, "/v1/audit-records?sort=recent&from=2026-01-01T00%3A00%3A00", "Bearer", token, organization.OrganizationId);
+        using var missingSort = await GetTenant(client, "/v1/audit-records?action=organization.created", "Bearer", token, organization.OrganizationId);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidSort.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, reversed.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, noZone.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, missingSort.StatusCode);
+    }
+
     /// <summary>Verifies membership mutations enforce tenant scope, permissions, and optimistic concurrency.</summary>
     [Fact]
     public async Task MembershipMutationsRequireTenantPermissionAndVersionAndCannotCrossTenants()

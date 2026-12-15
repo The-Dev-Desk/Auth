@@ -108,10 +108,29 @@ This capability reports route configuration, not guaranteed email delivery.
 
 ## Organization administration
 
-The organization page shows administration actions according to the current
-role's permissions. Authorized users can rename the organization,
-manage member display names and roles, remove eligible memberships, view and
-revoke invitations, and view audit records. Only the current Owner can transfer
+The organization page shows actions according to the current role's permissions.
+On the **Members** tab, authorized users can edit roles or remove eligible
+members from their table rows. The **Invitations** tab contains pending invitations,
+history, and available resend and revoke actions. **Settings** contains renaming,
+ownership transfer, and archival; **Activity** contains audit records. Ownership
+transfer opens a dialog to select a member, provide a reason, and confirm.
+Invitations can be filtered by email and history status; activity can be filtered
+by event type and an inclusive range of local calendar dates. Both lists are
+filtered by the API before pagination, and changing a filter returns to the
+first page. Deploy or restart the updated API before using these filters: older
+API versions may ignore them.
+Organization, member, and ownership-candidate searches update after typing pauses;
+each new search starts on the first page. Ownership candidates are selected from
+the search suggestions. Recent search and membership results are cached in memory
+for 15 seconds and invalidated after changes; the API still checks eligibility.
+When the API supplies `Retry-After` with a rate-limit response, the client displays
+the wait and avoids early requests sharing the affected API policy. Invitation-specific
+resend cooldowns remain separate. Search retries are
+explicit; mutations are never replayed automatically. Limits remain enforced by
+the API, and missing retry timing is reported without assuming a wait duration.
+Member details stack on narrow screens, and activity entries show a readable
+event name alongside the original event code and identifiers.
+Only the current Owner can transfer
 ownership, archive an organization, or restore it from the organization list.
 Archiving disables member access but retains the organization and its data.
 Automatic deletion is disabled by default; when the guarded local-development

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -22,6 +23,11 @@ builder.AddDotnetProject("identity-api", @"..\Identity.Api\Identity.Api.csproj")
 var worker = builder.AddDotnetProject("identity-worker", @"..\Identity.Worker\Identity.Worker.csproj")
     .WithReference(database)
     .WaitForCompletion(migration);
+
+if (builder.Environment.IsDevelopment())
+{
+    worker.WithEnvironment("DOTNET_ENVIRONMENT", "Development");
+}
 
 if (builder.Configuration.GetValue<bool>("AppHost:ProviderLogsEnabled"))
 {

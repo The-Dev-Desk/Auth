@@ -29,4 +29,34 @@ internal sealed class AuditReader(IdentityDbContext db) : IAuditReader
                 x.TargetId, x.OccurredAt, x.Reason, x.CorrelationId)).ToListAsync(cancellationToken);
         return TenantReadPage.Create(rows, pageSize, x => x.Id);
     }
+
+    /// <inheritdoc />
+    public async Task<TenantPage<AuditRecordDetails>?> RecentAsync(Guid organizationId, Guid? after, int pageSize, string? action,
+        DateTimeOffset? from, DateTimeOffset? until, CancellationToken cancellationToken)
+    {
+        TenantReadPage.Validate(organizationId, pageSize);
+        var query = db.Set<AuditRecord>().AsNoTracking().Where(x => x.OrganizationId == organizationId);
+        if (action is not null)
+            query = query.Where(x => EF.Functions.Collate(x.Action, "Latin1_General_100_BIN2") == action);
+        if (from.HasValue)
+            query = query.Where(x => x.OccurredAt >= from.Value);
+        if (until.HasValue)
+            query = query.Where(x => x.OccurredAt < until.Value);
+
+        if (after.HasValue)
+        {
+            var position = await query.Where(x => x.Id == after.Value)
+                .Select(x => (DateTimeOffset?)x.OccurredAt).SingleOrDefaultAsync(cancellationToken);
+            if (!position.HasValue)
+                return null;
+
+            query = query.Where(x => x.OccurredAt < position.Value ||
+                (x.OccurredAt == position.Value && x.Id.CompareTo(after.Value) < 0));
+        }
+
+        var rows = await query.OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.Id).Take(pageSize + 1)
+            .Select(x => new AuditRecordDetails(x.Id, x.ActorType, x.ActorId, x.Action, x.TargetType,
+                x.TargetId, x.OccurredAt, x.Reason, x.CorrelationId)).ToListAsync(cancellationToken);
+        return TenantReadPage.Create(rows, pageSize, x => x.Id);
+    }
 }

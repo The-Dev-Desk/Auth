@@ -1,5 +1,6 @@
 import Add from '@mui/icons-material/Add'
-import { Alert, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, List, ListItem, ListItemButton, ListItemText, Paper, Stack, TextField, Typography } from '@mui/material'
+import SearchOutlined from '@mui/icons-material/SearchOutlined'
+import { Alert, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, InputAdornment, List, ListItem, ListItemButton, ListItemText, Paper, Stack, TextField, Typography } from '@mui/material'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -9,6 +10,8 @@ import { pendingRequest } from '../../shared/idempotency'
 import { VerificationHelp } from '../onboarding/VerificationHelp'
 import { formatOrganizationId } from './formatOrganizationId'
 import { OrganizationId } from './OrganizationId'
+import { roleLabel } from './roleLabel'
+import { usePagedSearch } from './usePagedSearch'
 
 type ArchivedOrganization = { id: string; name: string; version: number }
 
@@ -17,10 +20,7 @@ export function Organizations({ api, subject, emailVerified }: { api: ApiRequest
   const navigate = useNavigate()
   const [name, setName] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
-  const [cursors, setCursors] = useState<(string | null)[]>([null])
-  const cursor = cursors[cursors.length - 1]
+  const search = usePagedSearch()
   const [archivedCursors, setArchivedCursors] = useState<(string | null)[]>([null])
   const archivedCursor = archivedCursors[archivedCursors.length - 1]
   const profile = useQuery({
@@ -30,13 +30,14 @@ export function Organizations({ api, subject, emailVerified }: { api: ApiRequest
   const unregistered = profile.error instanceof ApiError && profile.error.status === 404 &&
     profile.error.problemType === 'urn:identity:errors:user-inaccessible'
   const organizations = useQuery({
-    queryKey: ['organizations', subject, 'list', search, cursor],
-    queryFn: () => {
-      const params = new URLSearchParams({ pageSize: '25', sort: 'name', search })
-      if (cursor) params.set('cursor', cursor)
-      return api<Page<Organization>>(`/me/organizations?${params}`)
+    queryKey: ['organizations', subject, 'list', search.search, search.cursor],
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams({ pageSize: '25', sort: 'name', search: search.search })
+      if (search.cursor) params.set('cursor', search.cursor)
+      return api<Page<Organization>>(`/me/organizations?${params}`, { signal })
     },
-    enabled: profile.isSuccess,
+    enabled: profile.isSuccess && !search.isDebouncing,
+    staleTime: 15_000,
   })
   const archived = useQuery({
     queryKey: ['archived-organizations', subject, archivedCursor],
@@ -109,34 +110,27 @@ export function Organizations({ api, subject, emailVerified }: { api: ApiRequest
         <Typography color="text.secondary">{unregistered ? 'Choose a name to get started. You can invite people after setup.' : 'Choose an organization to view its members and invite people.'}</Typography>
         {!unregistered && <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)} sx={{ alignSelf: 'flex-start' }}>Create organization</Button>}
       </Stack>
-      {!unregistered && <Stack component="form" direction={{ xs: 'column', sm: 'row' }} spacing={1} onSubmit={(event) => {
-        event.preventDefault()
-        setCursors([null])
-        setSearch(searchInput.trim())
-      }}>
-        <TextField label="Search organizations by name or ID" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} size="small"
-          slotProps={{ htmlInput: { maxLength: 320 } }} />
-        <Button type="submit">Search</Button>
-      </Stack>}
-      {organizations.isLoading && profile.isSuccess && <CircularProgress aria-label="Loading organizations" />}
-      {organizations.error && <ErrorAlert error={organizations.error} />}
-      {organizations.data && (organizations.data.items.length ? (
+      {!unregistered && <TextField label="Search organizations by name or ID" value={search.input} onChange={(event) => search.setInput(event.target.value)} size="small"
+        slotProps={{ htmlInput: { maxLength: 320 }, input: { startAdornment: <InputAdornment position="start"><SearchOutlined aria-hidden="true" /></InputAdornment> } }} sx={{ width: '100%', maxWidth: 400 }} />}
+      {(search.isDebouncing || (organizations.isLoading && profile.isSuccess)) && <CircularProgress aria-label="Loading organizations" />}
+      {!search.isDebouncing && organizations.error && <ErrorAlert error={organizations.error} onRetry={() => void organizations.refetch()} />}
+      {!search.isDebouncing && organizations.data && (organizations.data.items.length ? (
         <List aria-label="Your organizations" disablePadding sx={{ display: 'grid', gap: 1 }}>
           {organizations.data.items.map((organization) => (
-            <ListItem key={organization.id} disablePadding sx={{ border: 1, borderColor: 'divider', borderRadius: 2, flexWrap: 'wrap' }}>
+            <ListItem key={organization.id} disablePadding sx={{ border: 1, borderColor: 'divider', borderRadius: 2, flexWrap: 'wrap', overflow: 'hidden' }}>
               <ListItemButton component={Link} to={`/organizations/${organization.id}`} sx={{ gap: 2, minWidth: 0 }}>
-                <ListItemText primary={organization.name} />
-                <Chip label={organization.role} size="small" variant="outlined" />
+                <ListItemText primary={organization.name} sx={{ overflowWrap: 'anywhere' }} />
+                <Chip label={roleLabel(organization.role)} size="small" variant="outlined" />
               </ListItemButton>
               <OrganizationId id={organization.id} showFull={organizations.data.items.some((other) =>
                 other.id !== organization.id && formatOrganizationId(other.id) === formatOrganizationId(organization.id))} />
             </ListItem>
           ))}
         </List>
-      ) : <Typography>{search ? 'No organizations match your search.' : "You don't have any available organizations."}</Typography>)}
+      ) : <Typography>{search.search ? 'No organizations match your search.' : "You don't have any available organizations."}</Typography>)}
       <Stack direction="row" spacing={1}>
-        {cursors.length > 1 && <Button onClick={() => setCursors((previous) => previous.slice(0, -1))}>Previous organizations</Button>}
-        {organizations.data?.nextCursor && <Button onClick={() => setCursors((previous) => [...previous, organizations.data!.nextCursor])}>Next organizations</Button>}
+        {!search.isDebouncing && search.hasPrevious && <Button onClick={search.previous}>Previous organizations</Button>}
+        {!search.isDebouncing && organizations.data?.nextCursor && <Button onClick={() => search.next(organizations.data!.nextCursor!)}>Next organizations</Button>}
       </Stack>
       {archived.isLoading && profile.isSuccess && <CircularProgress aria-label="Loading archived organizations" />}
       {archived.error && <ErrorAlert error={archived.error} />}
@@ -174,18 +168,18 @@ export function Organizations({ api, subject, emailVerified }: { api: ApiRequest
         </Stack>
       </Paper>
       ) : (
-        <Dialog open={createOpen} onClose={() => setCreateOpen(false)} aria-labelledby="create-dialog-title" fullWidth maxWidth="sm">
+        <Dialog open={createOpen} onClose={() => { if (!create.isPending) setCreateOpen(false) }} aria-labelledby="create-dialog-title" fullWidth maxWidth="sm">
           <DialogTitle id="create-dialog-title">Create organization</DialogTitle>
           <DialogContent>
-            <Stack component="form" onSubmit={submit} spacing={2} sx={{ alignItems: 'flex-start', pt: 1 }}>
+            <Stack component="form" id="create-organization-form" onSubmit={submit} spacing={2} sx={{ alignItems: 'flex-start', pt: 1 }}>
               <TextField autoFocus label="Organization name" required slotProps={{ htmlInput: { maxLength: 200 } }} value={name} onChange={(event) => setName(event.target.value)} fullWidth />
               {create.error && <ErrorAlert error={create.error} />}
-              <Stack direction="row" spacing={1}>
-                <Button type="submit" variant="contained" disabled={create.isPending || !name.trim()}>{create.isPending ? 'Creating…' : 'Create organization'}</Button>
-                <Button onClick={() => setCreateOpen(false)}>Cancel</Button>
-              </Stack>
             </Stack>
           </DialogContent>
+          <DialogActions>
+            <Button disabled={create.isPending} onClick={() => setCreateOpen(false)}>Cancel</Button>
+            <Button type="submit" form="create-organization-form" variant="contained" disabled={create.isPending || !name.trim()}>{create.isPending ? 'Creating…' : 'Create organization'}</Button>
+          </DialogActions>
         </Dialog>
       )}
     </Stack>

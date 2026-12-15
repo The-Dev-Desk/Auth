@@ -95,7 +95,7 @@ it('searches and pages organizations on the server', async () => {
   const mockApi = vi.fn(async (path: string) => {
     if (path === '/me') return { id: 'user' }
     if (path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null }
-    if (path.includes('cursor=next')) return { items: [{ id: 'second', name: 'Second', role: 'User' }], nextCursor: null }
+    if (path.includes('cursor=next')) return { items: [{ id: 'second', name: 'Second', role: 'ReadOnly' }], nextCursor: null }
     return { items: [{ id: 'first', name: 'First', role: 'Owner' }], nextCursor: 'next' }
   })
 
@@ -107,10 +107,16 @@ it('searches and pages organizations on the server', async () => {
   expect(await screen.findByText('First')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Next organizations' }))
   expect(await screen.findByText('Second')).toBeTruthy()
+  expect(screen.getByText('Read only')).toBeTruthy()
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search organizations by name or ID' }), { target: { value: 'De' } })
   fireEvent.change(screen.getByRole('textbox', { name: 'Search organizations by name or ID' }), { target: { value: 'Desk' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-  await waitFor(() => expect(mockApi).toHaveBeenCalledWith('/me/organizations?pageSize=25&sort=name&search=Desk'))
+  expect(screen.queryByText('Second')).toBeNull()
+  expect(mockApi).not.toHaveBeenCalledWith('/me/organizations?pageSize=25&sort=name&search=De', expect.anything())
+  await waitFor(() => expect(mockApi).toHaveBeenCalledWith('/me/organizations?pageSize=25&sort=name&search=Desk', expect.objectContaining({ signal: expect.any(AbortSignal) })))
+  expect(mockApi).not.toHaveBeenCalledWith(expect.stringContaining('search=Desk&cursor='), expect.anything())
   expect(screen.queryByRole('button', { name: 'Previous organizations' })).toBeNull()
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search organizations by name or ID' }), { target: { value: '' } })
+  expect(await screen.findByText('First')).toBeTruthy()
 })
 
 it('shows full IDs when shortened IDs collide on the current page', async () => {

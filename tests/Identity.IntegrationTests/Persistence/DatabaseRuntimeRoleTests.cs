@@ -95,7 +95,9 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
                     x => x.InvitationId == result.Invitation!.Id);
                 Assert.True(await store.CompleteAsync(retry, CancellationToken.None));
                 Assert.False(await store.CompleteAsync(retry, CancellationToken.None));
-                Assert.Equal(1, await new OperationalCleanupStore(worker).ExpireInvitationsAsync(10, CancellationToken.None));
+                var cleanup = new OperationalCleanupStore(worker);
+                while (await api.Invitations.AsNoTracking().AnyAsync(x => x.Id == expired.Invitation!.Id && x.Status == "pending"))
+                    Assert.True(await cleanup.ExpireInvitationsAsync(10, CancellationToken.None) > 0);
                 await Assert.ThrowsAsync<SqlException>(() => worker.Database.ExecuteSqlRawAsync("EXEC dbo.usp_ReplayFailedInvitationDelivery @OrganizationId=NULL, @ResourceId=NULL, @Kind=N'invitation', @Reason=N'test'"));
             }
             finally { await worker.Database.ExecuteSqlRawAsync("REVERT"); await worker.Database.CloseConnectionAsync(); }
