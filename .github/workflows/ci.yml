@@ -231,24 +231,39 @@ jobs:
           persist-credentials: false
       - name: Verify development configuration
         env:
-          CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-          SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-          RESOURCE_GROUP: ${{ vars.WORKER_RESOURCE_GROUP }}
-          WORKER_NAME: ${{ vars.WORKER_NAME }}
+          CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          RESOURCE_GROUP: ${{ secrets.WORKER_RESOURCE_GROUP }}
+          WORKER_NAME: ${{ secrets.WORKER_NAME }}
         shell: pwsh
         run: |
           foreach ($name in @('CLIENT_ID', 'TENANT_ID', 'SUBSCRIPTION_ID', 'RESOURCE_GROUP', 'WORKER_NAME')) {
             if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
-              throw "Missing development-worker environment variable: $name"
+              throw "Missing development-worker environment secret: $name"
             }
           }
       - name: Authenticate to Azure
+        id: azure-login
+        continue-on-error: true
         uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Report and pause before authentication retry
+        if: steps.azure-login.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Azure authentication failed; retrying once."
+          sleep 10
+      - name: Retry authentication to Azure
+        if: steps.azure-login.outcome == 'failure'
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Reject stale commits
         env:
           GH_TOKEN: ${{ github.token }}
@@ -263,7 +278,7 @@ jobs:
       - name: Deploy and stop development worker
         shell: pwsh
         env:
-          RESOURCE_GROUP: ${{ vars.WORKER_RESOURCE_GROUP }}
-          WORKER_NAME: ${{ vars.WORKER_NAME }}
+          RESOURCE_GROUP: ${{ secrets.WORKER_RESOURCE_GROUP }}
+          WORKER_NAME: ${{ secrets.WORKER_NAME }}
           WORKER_IMAGE: ${{ needs.publish-dev-worker.outputs.image }}
         run: ./infra/deploy-dev-worker.ps1 -ResourceGroup $env:RESOURCE_GROUP -WorkerName $env:WORKER_NAME -Image $env:WORKER_IMAGE
