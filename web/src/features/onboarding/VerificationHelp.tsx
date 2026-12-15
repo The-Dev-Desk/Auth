@@ -1,6 +1,7 @@
 import { useAuth0 } from '@auth0/auth0-react'
 import { Alert, Button, Stack, Typography } from '@mui/material'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ApiError, isSessionError } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 
@@ -60,6 +61,7 @@ export function VerificationHelp({ action, signup = false }: { action: string; s
       {resendMessage && <Alert severity={resendError ? 'warning' : 'info'}>{resendMessage}</Alert>}
       {sessionError !== null && <ErrorAlert error={sessionError} />}
       <Button type="button" disabled={resending} onClick={() => void resend()}>{resending ? 'Requesting…' : 'Request another email'}</Button>
+      {signup && <Button component={Link} to="/?verification=complete">I've verified my email</Button>}
     </Stack>
   )
 }

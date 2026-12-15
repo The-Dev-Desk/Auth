@@ -63,7 +63,8 @@ production server.
 
 New users must verify their Auth0 email before creating their first
 organization or accepting an invitation. An explicitly unverified new user
-sees **Check your email**, with an option to request another email.
+sees **Check your email**, with options to request another email or return to
+sign-in after verifying in another tab or device.
 After a successful verification link, the result page sends the user to
 sign-in. An existing Auth0 session may complete sign-in without another
 password prompt. The API checks the provider's current verified email when

@@ -25,6 +25,31 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+it('lets a user who verified in another tab return to sign-in', async () => {
+  auth.isAuthenticated = true
+  auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: false }
+  auth.getAccessTokenSilently.mockResolvedValue('access-token')
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(
+    JSON.stringify({ type: 'urn:identity:errors:user-inaccessible' }),
+    { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+  ))
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/']}><App /></MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('link', { name: "I've verified my email" }))
+    expect(screen.getByRole('heading', { name: 'Continue to sign in' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() => expect(auth.loginWithRedirect).toHaveBeenCalledWith({ appState: { returnTo: '/' } }))
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
+
 it('explains which account to use and retains the invitation route for sign-in and signup', () => {
   render(
     <QueryClientProvider client={new QueryClient()}>
