@@ -88,20 +88,33 @@ it('onboards an unregistered identity with an idempotency key', async () => {
   })))
 })
 
-it.each([false, undefined])('shows onboarding and verification guidance with a stale or missing claim (%s)', async (emailVerified) => {
+it('shows check-email guidance and resend instead of onboarding for an explicitly unverified identity', async () => {
   const mockApi = vi.fn().mockRejectedValue(new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found'))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified={emailVerified} /></MemoryRouter>
+      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified={false} /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeTruthy()
+  expect(screen.queryByRole('textbox', { name: /Organization name/ })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Request another email' })).toBeTruthy()
+  expect(mockApi).toHaveBeenCalledTimes(1)
+  expect(mockApi).toHaveBeenCalledWith('/me')
+})
+
+it('allows onboarding when the email verification claim is missing', async () => {
+  const mockApi = vi.fn().mockRejectedValue(new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found'))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified={undefined} /></MemoryRouter>
     </QueryClientProvider>,
   )
 
   expect(await screen.findByRole('textbox', { name: /Organization name/ })).toBeTruthy()
   expect(screen.getByText(/before creating your organization, verify/i)).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Request another email' })).toBeTruthy()
-  expect(mockApi).toHaveBeenCalledTimes(1)
-  expect(mockApi).toHaveBeenCalledWith('/me')
 })
 
 it('allows retrying onboarding after the provider verifies the email, without changing the request key', async () => {
@@ -112,7 +125,7 @@ it('allows retrying onboarding after the provider verifies the email, without ch
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified={false} /></MemoryRouter>
+      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified /></MemoryRouter>
     </QueryClientProvider>,
   )
 

@@ -1,7 +1,7 @@
 import { useAuth0 } from '@auth0/auth0-react'
 import { Alert, AppBar, Box, Button, CircularProgress, Container, Stack, Toolbar, Typography } from '@mui/material'
 import { useQueryClient } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { brand } from '../brand'
 import { AccountDeletion } from '../features/account/AccountDeletion'
@@ -14,6 +14,7 @@ import { ApiError, createApi } from '../shared/api'
 export function App() {
   const { isLoading, isAuthenticated, error, getAccessTokenSilently, loginWithRedirect, logout, user } = useAuth0()
   const location = useLocation()
+  const [signInError, setSignInError] = useState(false)
   const queryClient = useQueryClient()
   const api = useMemo(() => createApi(async () => {
     const token = await getAccessTokenSilently({ timeoutInSeconds: 10 })
@@ -25,6 +26,15 @@ export function App() {
   if (error) return <Container sx={{ py: 6 }}><Alert severity="error">{error.message}</Alert></Container>
 
   const returnTo = location.pathname === '/invitations/accept' ? location.pathname : '/'
+  const verificationSignIn = location.pathname === '/' && new URLSearchParams(location.search).get('verification') === 'complete'
+  const signInAfterVerification = async () => {
+    setSignInError(false)
+    try {
+      await loginWithRedirect({ appState: { returnTo: '/' } })
+    } catch {
+      setSignInError(true)
+    }
+  }
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
       <AppBar position="static" color="transparent" elevation={0} sx={{ bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}>
@@ -34,7 +44,7 @@ export function App() {
               <Box component="img" src={brand.markUrl} alt="" sx={{ display: 'block', width: 36, height: 36, flexShrink: 0 }} />
               <Typography component="span" sx={{ fontSize: { xs: '1.1rem', sm: '1.25rem' }, fontWeight: 700, letterSpacing: '-0.035em' }}>{brand.name}</Typography>
             </Box>
-            {isAuthenticated && <Button color="primary" onClick={() => {
+            {isAuthenticated && !verificationSignIn && <Button color="primary" onClick={() => {
               clearInvitation()
               queryClient.clear()
               void logout({ logoutParams: { returnTo: window.location.origin } })
@@ -44,7 +54,14 @@ export function App() {
       </AppBar>
       <Container component="main" maxWidth="md" sx={{ py: { xs: 6, sm: 9 } }}>
         <Box sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 3, sm: 5 } }}>
-          {!isAuthenticated ? (
+          {verificationSignIn ? (
+            <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
+              <Typography component="h1" variant="h4">Continue to sign in</Typography>
+              <Typography>Sign in to continue. If you were accepting an invitation, return to your original app tab or open the invitation link again.</Typography>
+              {signInError && <Alert severity="error">Unable to start sign-in. Please try again.</Alert>}
+              <Button variant="contained" onClick={() => void signInAfterVerification()}>Sign in</Button>
+            </Stack>
+          ) : !isAuthenticated ? (
             <Stack spacing={3} sx={{ alignItems: 'flex-start', maxWidth: 620 }}>
               <Typography component="h1" variant="h4" sx={{ fontSize: { xs: '2rem', sm: '2.75rem' }, lineHeight: 1.15, letterSpacing: '-0.04em' }}>
                 {returnTo === '/invitations/accept' ? "You've been invited" : `Welcome to ${brand.name}`}

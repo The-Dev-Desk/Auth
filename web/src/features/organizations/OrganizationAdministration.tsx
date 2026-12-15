@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { allPages, type ApiRequest, type Organization, type Page, type Role, type TenantUser } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
+import { delegableRoles } from './delegableRoles'
 
 type Membership = { id: string; userId: string; role: string; isActive: boolean; version: number }
 type VersionedOrganization = { id: string; name: string; version: number }
@@ -60,6 +61,7 @@ export function OrganizationAdministration(props: AdminProps) {
   const { api, subject, organization, roles, permissions, users, invitationsEnabled } = props
   const can = (permission: string) => permissions.includes(permission)
   const canManageMembers = can('membership.read') && (can('membership.write') || can('user.delete') || (organization.role === 'Owner' && can('organization.write')))
+  const assignableRoles = delegableRoles(roles, permissions)
   const memberships = useQuery({
     queryKey: ['memberships', subject, organization.id],
     queryFn: () => allPages<Membership>(api, '/memberships', organization.id),
@@ -77,7 +79,7 @@ export function OrganizationAdministration(props: AdminProps) {
             {users.map((user) => (
               <MemberControls key={user.id} api={api} subject={subject} organizationId={organization.id} user={user}
                 membership={memberships.data?.find((item) => item.userId === user.id)}
-                roles={roles.filter((role) => role.code !== 'Owner' && role.permissions.every((permission) => permissions.includes(permission)))}
+                roles={assignableRoles}
                 canChangeRole={can('membership.write')} canRemove={can('user.delete')} canEdit={can('user.write')} />
             ))}
           </Stack>

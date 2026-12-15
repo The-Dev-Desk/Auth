@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Identity.Application.Features.Invitations.Delivery;
+using Identity.Domain.Organizations;
 
 namespace Identity.Infrastructure.Email;
 
@@ -27,10 +28,13 @@ public sealed class SendGridInvitationEmailProvider : IInvitationEmailProvider, 
     }
 
     /// <inheritdoc />
-    public async Task SendAsync(string recipientEmail, Uri invitationLink, CancellationToken cancellationToken)
+    public async Task SendAsync(string recipientEmail, string organizationName, Uri invitationLink, CancellationToken cancellationToken)
     {
         if (!SendGridSettings.IsValidEmail(recipientEmail))
             throw new ArgumentException("The recipient email is invalid.", nameof(recipientEmail));
+
+        if (!OrganizationNameRules.IsValid(organizationName))
+            throw new ArgumentException("The organization name is invalid.", nameof(organizationName));
 
         if (invitationLink is null || !invitationLink.IsAbsoluteUri || invitationLink.Scheme != Uri.UriSchemeHttps ||
             !string.IsNullOrEmpty(invitationLink.UserInfo) || invitationLink.AbsoluteUri.Length > 2048)
@@ -45,7 +49,7 @@ public sealed class SendGridInvitationEmailProvider : IInvitationEmailProvider, 
                     new
                     {
                         to = new[] { new { email = recipientEmail } },
-                        dynamic_template_data = new { invitation_url = invitationLink.AbsoluteUri }
+                        dynamic_template_data = new { invitation_url = invitationLink.AbsoluteUri, organization_name = organizationName }
                     }
                 },
                 from = new { email = settings.SenderEmail },

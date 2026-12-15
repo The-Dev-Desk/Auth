@@ -62,28 +62,34 @@ a same-origin `/v1` reverse proxy; the Vite development proxy is not a
 production server.
 
 New users must verify their Auth0 email before creating their first
-organization or accepting an invitation. After following the verification
-email, return to the original app tab and continue. The API checks the
-provider's current verified email when the action is submitted; the SPA does
-not need to refresh the ID token just to check verification. If the session
-cannot be refreshed, use **Sign in again**. The invitation remains in the same
-tab across that redirect. On the invitation page, **Sign in with another
-account** also preserves the invitation while switching accounts.
+organization or accepting an invitation. An explicitly unverified new user
+sees **Check your email**, with an option to request another email.
+After a successful verification link, the result page sends the user to
+sign-in. An existing Auth0 session may complete sign-in without another
+password prompt. The API checks the provider's current verified email when
+onboarding or invitation acceptance is submitted; neither the redirect nor
+the SPA's email claim grants access.
+
 The **Request another email** action requests a provider job, not confirmed
 delivery. It is unavailable unless the API operator explicitly enables it as
 described in the [Auth0 guide](../docs/auth0.md). Requests are limited per
 authenticated identity and by a shared provider budget across API replicas.
 For hosted verification emails, configure Auth0's verification-link redirect to
-the public HTTPS SPA's `/email-verification` page. It displays the reported
-result without requiring a session and asks users to return to the original
-app tab, so the same page works for local development and hosted environments.
-The result page does not itself verify an account; the original app and API
-check the provider's verification status.
+the public HTTPS SPA's `/email-verification` page. A failed or ambiguous result
+offers recovery rather than claiming success.
+
+Invitations are kept in the original tab's session storage. If the email opens
+in another tab or device, return to the original invitation tab after
+verification or reopen the invitation link; the verification redirect does not
+transfer the invitation. **Sign in with another account** on the invitation
+page preserves it while switching accounts.
 
 ## Invitations
 
 Invitation creation requires `Iam:InvitationsEnabled` and the configured
 worker, SendGrid and Key Vault described in the [invitations guide](../docs/invitations.md).
+The invitation and member-role forms offer only non-Owner roles whose permissions
+the current user can delegate; the API rechecks authorization when submitting.
 Point `Worker:AcceptanceUri` to the HTTPS SPA's `/invitations/accept` route;
 the SPA must use the same API and database where the invitation was created.
 The SPA removes the secret from the

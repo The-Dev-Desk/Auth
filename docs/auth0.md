@@ -9,6 +9,10 @@
 3. Use an Auth0 client SDK and **Universal Login** with the authorization code flow and PKCE for public clients. Request an access token for the API Identifier. Use the **access token**, not an ID token, when calling Identity.
 4. Enable email verification in your identity connection and verify the user's email before onboarding or invitation acceptance. The backend retrieves the trusted profile from Auth0; client-submitted email or verification flags are not accepted.
 
+If you configure a hosted-login logo, use a publicly reachable HTTPS image.
+Open the login and signup pages in a browser and confirm the logo loads; an
+expired or missing image URL can leave both pages without branding.
+
 The issuer is the exact HTTPS origin ending in `/`, for example `https://your-tenant.us.auth0.com/`. If using a custom domain, verify that token issuer, discovery, audience, and Management API access are consistent. Do not assume similar-looking issuers are interchangeable.
 
 #### Optional custom domain
@@ -84,7 +88,11 @@ scope or provider configuration causes requests to fail rather than report
 success. Do not grant the scope to the SPA.
 
 Configure and enable the Auth0 verification email template, provider and
-verification redirect for your environment. The
+verification redirect for your environment. Point the redirect to the public
+HTTPS SPA's `/email-verification` page. Successful verification leads to the
+app's sign-in screen; failed or ambiguous results show recovery guidance. The
+SPA and API do not treat the redirect as proof that an identity is verified.
+The
 [Auth0 verification job endpoint](https://auth0.com/docs/api/management/v2/jobs/post-verification-email)
 returns 201 when a job is created; neither that response nor this API's 202
 confirms email delivery. The endpoint accepts no target identity: it uses the

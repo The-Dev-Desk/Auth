@@ -73,6 +73,12 @@ export function Organizations({ api, subject, emailVerified }: { api: ApiRequest
 
   if (profile.isLoading) return <CircularProgress aria-label="Loading organizations" />
   if (profile.error && !unregistered) return <ErrorAlert error={profile.error} />
+  if (unregistered && emailVerified === false) return (
+    <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
+      <Typography component="h1" variant="h4">Check your email</Typography>
+      <VerificationHelp action="creating your organization" signup />
+    </Stack>
+  )
   const submit = (event: FormEvent) => {
     event.preventDefault()
     create.mutate()

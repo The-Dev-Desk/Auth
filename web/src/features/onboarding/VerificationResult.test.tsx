@@ -1,31 +1,36 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { VerificationResult } from './VerificationResult'
 
 afterEach(cleanup)
 
-it('explains how to resume in the original app tab after verification', () => {
+it('redirects a successful verification to sign-in without changing an invitation', () => {
   sessionStorage.setItem('identity.invitation', 'secret')
-  render(<VerificationResult search="?success=true" />)
+  const redirect = vi.fn()
+  render(<VerificationResult search="?success=true" redirect={redirect} />)
 
   expect(screen.getByRole('heading', { name: 'Email verification complete' })).toBeTruthy()
-  expect(screen.getByText(/Return to the app tab where you started/)).toBeTruthy()
-  expect(screen.queryByText(/I've verified my email/)).toBeNull()
+  expect(redirect).toHaveBeenCalledOnce()
+  expect(screen.getByRole('link', { name: 'continue to sign in' }).getAttribute('href')).toBe('/?verification=complete')
   expect(sessionStorage.getItem('identity.invitation')).toBe('secret')
   sessionStorage.removeItem('identity.invitation')
 })
 
 it('shows a failure without displaying the provider message', () => {
-  render(<VerificationResult search="?success=false&message=private-provider-message" />)
+  const redirect = vi.fn()
+  render(<VerificationResult search="?success=false&message=private-provider-message" redirect={redirect} />)
 
   expect(screen.getByRole('heading', { name: 'Email verification was not completed' })).toBeTruthy()
   expect(screen.getByText(/request another verification email/i)).toBeTruthy()
   expect(screen.queryByText(/private-provider-message/)).toBeNull()
+  expect(redirect).not.toHaveBeenCalled()
 })
 
 it.each(['', '?success=yes', '?success=true&success=false'])('does not claim success for an ambiguous result: %s', (search) => {
-  render(<VerificationResult search={search} />)
+  const redirect = vi.fn()
+  render(<VerificationResult search={search} redirect={redirect} />)
 
   expect(screen.getByRole('heading', { name: 'Verification status unavailable' })).toBeTruthy()
+  expect(redirect).not.toHaveBeenCalled()
 })

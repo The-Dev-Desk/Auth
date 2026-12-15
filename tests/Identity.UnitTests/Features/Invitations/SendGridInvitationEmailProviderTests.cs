@@ -31,6 +31,7 @@ public sealed class SendGridInvitationEmailProviderTests
             Assert.Equal("person@example.invalid", personalization.GetProperty("to")[0].GetProperty("email").GetString());
             Assert.Equal(TemplateId, body.RootElement.GetProperty("template_id").GetString());
             Assert.Equal(link.AbsoluteUri, personalization.GetProperty("dynamic_template_data").GetProperty("invitation_url").GetString());
+            Assert.Equal("R&D <Partners>", personalization.GetProperty("dynamic_template_data").GetProperty("organization_name").GetString());
             Assert.False(body.RootElement.TryGetProperty("subject", out _));
             Assert.False(body.RootElement.TryGetProperty("content", out _));
 
@@ -42,7 +43,7 @@ public sealed class SendGridInvitationEmailProviderTests
             return new HttpResponseMessage(HttpStatusCode.Accepted);
         });
         using var provider = new SendGridInvitationEmailProvider(new SendGridSettings("test-api-key", "sender@example.invalid", TemplateId), handler);
-        await provider.SendAsync("person@example.invalid", link, CancellationToken.None);
+        await provider.SendAsync("person@example.invalid", "R&D <Partners>", link, CancellationToken.None);
         Assert.Equal(1, handler.Calls);
     }
 
@@ -58,7 +59,7 @@ public sealed class SendGridInvitationEmailProviderTests
     {
         var handler = new Handler(_ => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent("secret provider response") }));
         using var provider = new SendGridInvitationEmailProvider(new SendGridSettings("test-api-key", "sender@example.invalid", TemplateId), handler);
-        var error = await Assert.ThrowsAsync<InvitationEmailException>(() => provider.SendAsync("person@example.invalid", new Uri("https://app.example.invalid/#test-token"), CancellationToken.None));
+        var error = await Assert.ThrowsAsync<InvitationEmailException>(() => provider.SendAsync("person@example.invalid", "Example", new Uri("https://app.example.invalid/#test-token"), CancellationToken.None));
         Assert.Equal(retryable, error.Retryable);
         Assert.DoesNotContain("secret provider response", error.Message);
         Assert.DoesNotContain("test-token", error.Message);
@@ -75,11 +76,12 @@ public sealed class SendGridInvitationEmailProviderTests
         Assert.DoesNotContain("test-key", new SendGridSettings("test-key", "sender@example.invalid", TemplateId).ToString());
         var handler = new Handler(_ => throw new HttpRequestException("secret network details"));
         using var provider = new SendGridInvitationEmailProvider(new SendGridSettings("test-key", "sender@example.invalid", TemplateId), handler);
-        await Assert.ThrowsAsync<ArgumentException>(() => provider.SendAsync("invalid", new Uri("https://app.example.invalid"), CancellationToken.None));
-        await Assert.ThrowsAsync<ArgumentException>(() => provider.SendAsync("person@example.invalid", new Uri("http://app.example.invalid"), CancellationToken.None));
-        await Assert.ThrowsAsync<ArgumentException>(() => provider.SendAsync("person@example.invalid", new Uri("https://user:pass@app.example.invalid"), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => provider.SendAsync("invalid", "Example", new Uri("https://app.example.invalid"), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => provider.SendAsync("person@example.invalid", "Example\nInjected", new Uri("https://app.example.invalid"), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => provider.SendAsync("person@example.invalid", "Example", new Uri("http://app.example.invalid"), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => provider.SendAsync("person@example.invalid", "Example", new Uri("https://user:pass@app.example.invalid"), CancellationToken.None));
         Assert.Equal(0, handler.Calls);
-        var error = await Assert.ThrowsAsync<InvitationEmailException>(() => provider.SendAsync("person@example.invalid", new Uri("https://app.example.invalid"), CancellationToken.None));
+        var error = await Assert.ThrowsAsync<InvitationEmailException>(() => provider.SendAsync("person@example.invalid", "Example", new Uri("https://app.example.invalid"), CancellationToken.None));
         Assert.True(error.Retryable);
         Assert.DoesNotContain("secret network details", error.Message);
     }

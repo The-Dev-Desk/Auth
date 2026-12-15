@@ -79,7 +79,10 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
                 var store = new InvitationDeliveryStore(worker);
                 var lease = Assert.Single(await store.ClaimAsync("worker", 10, 3, TimeSpan.FromMinutes(1), CancellationToken.None),
                     x => x.InvitationId == result.Invitation!.Id);
-                Assert.Equal("recipient@example.invalid", (await store.ReadAsync(lease, CancellationToken.None))!.RecipientEmail);
+                var content = await store.ReadAsync(lease, CancellationToken.None);
+                Assert.NotNull(content);
+                Assert.Equal("recipient@example.invalid", content.RecipientEmail);
+                Assert.Equal("Owner", content.OrganizationName);
                 Assert.Equal(InvitationDeliveryRetryResult.Scheduled, await store.RetryAsync(lease, 3, TimeSpan.Zero, false, "retry", CancellationToken.None));
                 var retry = Assert.Single(await store.ClaimAsync("worker", 10, 3, TimeSpan.FromMinutes(1), CancellationToken.None),
                     x => x.InvitationId == result.Invitation!.Id);
