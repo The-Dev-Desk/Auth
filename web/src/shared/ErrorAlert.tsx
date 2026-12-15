@@ -1,10 +1,10 @@
 import { Alert, Button, Stack } from '@mui/material'
 import { useAuth0 } from '@auth0/auth0-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { ApiError, isEmailNotVerified, isSessionError } from './api'
 
-export function ErrorAlert({ error }: { error: unknown }) {
+export function ErrorAlert({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const { loginWithRedirect } = useAuth0()
   const { pathname } = useLocation()
   const [redirectError, setRedirectError] = useState(false)
@@ -26,6 +26,9 @@ export function ErrorAlert({ error }: { error: unknown }) {
     }
   }
 
+  if (error instanceof ApiError && error.status === 429)
+    return <RateLimitAlert key={error.retryAt ?? 'unknown'} retryAt={error.retryAt} onRetry={onRetry} />
+
   return (
     <Alert severity="error">
       <Stack spacing={1}>
@@ -37,6 +40,31 @@ export function ErrorAlert({ error }: { error: unknown }) {
           : error instanceof Error ? error.message : 'Something went wrong.'}</span>
         {(mfa || session) && <Button type="button" onClick={() => void signInAgain()}>{mfa ? 'Sign in again with MFA' : 'Sign in again'}</Button>}
         {redirectError && <span>Unable to start sign-in. Please try again.</span>}
+      </Stack>
+    </Alert>
+  )
+}
+
+function RateLimitAlert({ retryAt, onRetry }: { retryAt?: number; onRetry?: () => void }) {
+  const [now, setNow] = useState(Date.now)
+  const seconds = retryAt === undefined ? undefined : Math.max(0, Math.ceil((retryAt - now) / 1000))
+  useEffect(() => {
+    if (retryAt === undefined || retryAt <= Date.now()) return
+    let timer: ReturnType<typeof setTimeout>
+    const update = () => {
+      const current = Date.now()
+      if (current >= retryAt) setNow(current)
+      else timer = setTimeout(update, Math.min(retryAt - current, 2_147_483_647))
+    }
+    timer = setTimeout(update, Math.min(retryAt - Date.now(), 2_147_483_647))
+    return () => clearTimeout(timer)
+  }, [retryAt])
+  return (
+    <Alert severity="error">
+      <Stack spacing={1}>
+        <span>{seconds === undefined ? 'Too many requests. Please wait before trying again.'
+          : seconds > 0 && retryAt !== undefined ? `Too many requests. Please try again after ${new Date(retryAt).toLocaleTimeString()}.` : 'You can try again now.'}</span>
+        {onRetry && <Button type="button" disabled={seconds !== undefined && seconds > 0} onClick={onRetry}>Try again</Button>}
       </Stack>
     </Alert>
   )

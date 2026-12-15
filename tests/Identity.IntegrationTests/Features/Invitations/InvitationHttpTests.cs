@@ -10,6 +10,7 @@ using Identity.Contracts.V1.Pagination;
 using Identity.Domain;
 using Identity.Infrastructure.Persistence.Invitations;
 using Identity.Infrastructure.Persistence.Invitations.Delivery;
+using Identity.Infrastructure.Persistence.Entities;
 using Identity.Infrastructure.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,34 @@ namespace Identity.IntegrationTests.Features.Invitations;
 [Collection(DatabaseCollection.Name)]
 public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
+    /// <summary>Verifies invitation filters respect status, effective expiry, and tenant boundaries.</summary>
+    [Fact]
+    public async Task InvitationFiltersApplyBeforePagingAndRejectInvalidInput()
+    {
+        using var key = RSA.Create(2048);
+        using var factory = CreateFactory(key, new FakeIdentityProvider(), invitationKeys: new FakeInvitationKeys());
+        using var client = CreateClient(factory);
+        var token = Token(key, Guid.NewGuid().ToString("N"));
+        using var response = await Send(client, token, "filter-owner", "Filter org");
+        var owner = (await response.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        await using var db = CreateContext();
+        var expiredId = Guid.NewGuid();
+        db.Add(new Invitation { Id = expiredId, OrganizationId = owner.OrganizationId, Email = "Expired@Example.invalid", NormalizedEmail = "EXPIRED@EXAMPLE.INVALID",
+            RoleCode = RoleCodes.User, CreatedByUserId = owner.UserId, TokenHash = new byte[32], Status = "pending", ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1) });
+        db.Add(new Invitation { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, Email = "Revoked@Example.invalid", NormalizedEmail = "REVOKED@EXAMPLE.INVALID",
+            RoleCode = RoleCodes.User, CreatedByUserId = owner.UserId, TokenHash = new byte[32], Status = "revoked", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
+        await db.SaveChangesAsync();
+        using var filtered = await GetTenant(client, "/v1/invitations?view=history&status=expired&email=EXPIRED", "Bearer", token, owner.OrganizationId);
+        Assert.Equal(HttpStatusCode.OK, filtered.StatusCode);
+        Assert.Equal(expiredId, Assert.Single((await filtered.Content.ReadFromJsonAsync<PageResponse<InvitationResponse>>())!.Items).Id);
+        using var none = await GetTenant(client, "/v1/invitations?view=pending&status=expired", "Bearer", token, owner.OrganizationId);
+        Assert.Empty((await none.Content.ReadFromJsonAsync<PageResponse<InvitationResponse>>())!.Items);
+        using var invalid = await GetTenant(client, "/v1/invitations?status=unknown", "Bearer", token, owner.OrganizationId);
+        using var duplicate = await GetTenant(client, "/v1/invitations?email=a&email=b", "Bearer", token, owner.OrganizationId);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
+    }
+
     /// <summary>Retains an invitation when a different identity presents an already registered email.</summary>
     [Fact]
     public async Task EmailConflictRetainsInvitationForOriginalIdentity()

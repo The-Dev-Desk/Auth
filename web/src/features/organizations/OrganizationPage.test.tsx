@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import axe from 'axe-core'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ApiError, type ApiRequest } from '../../shared/api'
@@ -8,13 +9,66 @@ import { OrganizationPage } from './OrganizationPage'
 
 afterEach(cleanup)
 
+it('organizes member actions and administration into accessible sections', async () => {
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path === '/me/organizations/org') return { id: 'org', name: 'Example', role: 'Owner' } as T
+    if (path === '/organizations/org') return { id: 'org', name: 'Example', version: 1 } as T
+    if (path.startsWith('/users?')) return { items: [
+      { id: 'owner', email: 'owner@example.test', status: 'active' },
+      { id: 'member', email: 'member@example.test', status: 'active' },
+    ], nextCursor: null } as T
+    if (path.startsWith('/memberships?')) return { items: [
+      { id: 'owner-membership', userId: 'owner', role: 'Owner', isActive: true, version: 1 },
+      { id: 'member-membership', userId: 'member', role: 'User', isActive: true, version: 2 },
+    ], nextCursor: null } as T
+    if (path === '/roles') return [
+      { id: 'owner', code: 'Owner', permissions: ['membership.read', 'membership.write', 'user.delete', 'invitation.read', 'invitation.write', 'organization.write', 'audit.read'] },
+      { id: 'user', code: 'User', permissions: [] },
+    ] as T
+    if (path === '/capabilities') return { invitationsEnabled: true } as T
+    if (path.startsWith('/invitations?') || path.startsWith('/audit-records?')) return { items: [], nextCursor: null } as T
+    throw new Error(`Unexpected request: ${path}`)
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const { baseElement } = render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/organizations/org']}>
+    <Routes><Route path="/organizations/:organizationId" element={<OrganizationPage api={api} subject="test-subject" />} /></Routes>
+  </MemoryRouter></QueryClientProvider>)
+
+  const remove = await screen.findByRole('button', { name: 'Remove member@example.test' }, { timeout: 3000 })
+  expect(within(screen.getByRole('row', { name: /member@example.test/ })).getByRole('button', { name: 'Remove member@example.test' })).toBe(remove)
+  expect(screen.getAllByText('member@example.test')).toHaveLength(1)
+  expect(screen.queryByRole('button', { name: 'Remove owner@example.test' })).toBeNull()
+  const axeOptions = { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } }
+  expect((await axe.run(baseElement, axeOptions)).violations).toEqual([])
+  fireEvent.click(remove)
+  expect(within(screen.getByRole('dialog')).getByText(/account and other memberships are not deleted/)).toBeTruthy()
+  expect((await axe.run(baseElement, axeOptions)).violations).toEqual([])
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Invitations' }))
+  expect(await screen.findByRole('tab', { name: 'History' })).toBeTruthy()
+  expect((await axe.run(baseElement, axeOptions)).violations).toEqual([])
+  fireEvent.click(screen.getByRole('tab', { name: 'Settings' }))
+  expect(await screen.findByRole('heading', { name: 'Organization settings' })).toBeTruthy()
+  fireEvent.click(await screen.findByRole('button', { name: 'Transfer ownership' }))
+  expect(await screen.findByRole('dialog', { name: 'Transfer ownership' })).toBeTruthy()
+  expect((await axe.run(baseElement, axeOptions)).violations).toEqual([])
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+  await screen.findByRole('tab', { name: 'Activity' })
+  fireEvent.click(screen.getByRole('tab', { name: 'Activity' }))
+  expect(await screen.findByRole('heading', { name: 'Audit history' })).toBeTruthy()
+  expect((await axe.run(baseElement, axeOptions)).violations).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Invite user' }))
+  expect(await screen.findByRole('dialog', { name: 'Invite a user' })).toBeTruthy()
+  expect((await axe.run(baseElement, axeOptions)).violations).toEqual([])
+})
+
 it('searches and pages members on the server', async () => {
   const mockApi = vi.fn(async (path: string) => {
-    if (path === '/me/organizations/org') return { id: 'org', name: 'Example', role: 'User' }
+    if (path === '/me/organizations/org') return { id: 'org', name: 'Example', role: 'ReadOnly' }
     if (path.startsWith('/users')) return path.includes('cursor=next')
       ? { items: [{ id: 'second', email: 'second@example.test', status: 'active' }], nextCursor: null }
       : { items: [{ id: 'first', email: 'first@example.test', status: 'active' }], nextCursor: 'next' }
-    if (path === '/roles') return [{ id: 'user', code: 'User', permissions: [] }]
+    if (path === '/roles') return [{ id: 'user', code: 'ReadOnly', permissions: [] }]
     throw new Error(`Unexpected request: ${path}`)
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -23,12 +77,41 @@ it('searches and pages members on the server', async () => {
   </MemoryRouter></QueryClientProvider>)
 
   expect(await screen.findByText('first@example.test')).toBeTruthy()
+  expect(screen.getByText('Your role: Read only')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Next members' }))
   expect(await screen.findByText('second@example.test')).toBeTruthy()
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search members by email' }), { target: { value: 'Fir' } })
   fireEvent.change(screen.getByRole('textbox', { name: 'Search members by email' }), { target: { value: 'First' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-  await waitFor(() => expect(mockApi).toHaveBeenCalledWith('/users?pageSize=25&sort=email&search=First', { tenantId: 'org' }))
+  expect(screen.queryByText('second@example.test')).toBeNull()
+  expect(mockApi).not.toHaveBeenCalledWith(expect.stringContaining('search=Fir'), expect.anything())
+  await waitFor(() => expect(mockApi).toHaveBeenCalledWith('/users?pageSize=25&sort=email&search=First', expect.objectContaining({ tenantId: 'org', signal: expect.any(AbortSignal) })))
+  expect(mockApi).not.toHaveBeenCalledWith(expect.stringContaining('search=Fir&'), expect.anything())
+  expect(mockApi).not.toHaveBeenCalledWith(expect.stringContaining('search=First&cursor='), expect.anything())
   expect(screen.queryByRole('button', { name: 'Previous members' })).toBeNull()
+})
+
+it('does not replace newer member results with an older search response', async () => {
+  let resolveOld: ((value: unknown) => void) | undefined
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path === '/me/organizations/org') return { id: 'org', name: 'Example', role: 'User' } as T
+    if (path === '/roles') return [{ id: 'user', code: 'User', permissions: [] }] as T
+    if (path.includes('search=old')) return await new Promise<unknown>((resolve) => { resolveOld = resolve }) as T
+    if (path.includes('search=new')) return { items: [{ id: 'new', email: 'new@example.test', status: 'active' }], nextCursor: null } as T
+    if (path.startsWith('/users?')) return { items: [], nextCursor: null } as T
+    throw new Error(`Unexpected request: ${path}`)
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/organizations/org']}>
+    <Routes><Route path="/organizations/:organizationId" element={<OrganizationPage api={api} subject="test-subject" />} /></Routes>
+  </MemoryRouter></QueryClientProvider>)
+  const input = await screen.findByRole('textbox', { name: 'Search members by email' })
+  fireEvent.change(input, { target: { value: 'old' } })
+  await waitFor(() => expect(resolveOld).toBeDefined())
+  fireEvent.change(input, { target: { value: 'new' } })
+  expect(await screen.findByText('new@example.test')).toBeTruthy()
+  await act(async () => resolveOld?.({ items: [{ id: 'old', email: 'old@example.test', status: 'active' }], nextCursor: null }))
+  expect(screen.queryByText('old@example.test')).toBeNull()
+  expect(screen.getByText('new@example.test')).toBeTruthy()
 })
 
 it('creates an invitation for the selected tenant with a non-owner role', async () => {

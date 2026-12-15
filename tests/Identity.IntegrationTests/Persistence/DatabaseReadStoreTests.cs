@@ -109,10 +109,43 @@ public sealed class DatabaseReadStoreTests(DatabaseFixture fixture)
         var audit = new AuditReader(db);
         Assert.Single((await audit.AuditAsync(organizationIds[0], null, 10, CancellationToken.None)).Items);
         Assert.Empty((await audit.AuditAsync(organizationIds[1], null, 10, CancellationToken.None)).Items);
+        var tiedTime = DateTimeOffset.UtcNow.AddDays(1);
+        var tiedIds = new[] { Guid.NewGuid(), Guid.NewGuid() };
+        var newestId = Guid.NewGuid();
+        foreach (var (id, occurredAt) in new[] { (tiedIds[0], tiedTime), (tiedIds[1], tiedTime), (newestId, tiedTime.AddMinutes(1)) })
+            db.Add(new AuditRecord { Id = id, OrganizationId = organizationIds[0], ActorType = "user", ActorId = ownerId.ToString(), Action = "test",
+                TargetType = "user", TargetId = userId.ToString(), OccurredAt = occurredAt, CorrelationId = "test" });
+        await db.SaveChangesAsync();
+        var recentFirst = (await audit.RecentAsync(organizationIds[0], null, 1, null, null, null, CancellationToken.None))!;
+        var recentSecond = (await audit.RecentAsync(organizationIds[0], recentFirst.NextId, 1, null, null, null, CancellationToken.None))!;
+        var recentThird = (await audit.RecentAsync(organizationIds[0], recentSecond.NextId, 1, null, null, null, CancellationToken.None))!;
+        var recentLast = (await audit.RecentAsync(organizationIds[0], recentThird.NextId, 1, null, null, null, CancellationToken.None))!;
+        Assert.Equal(newestId, Assert.Single(recentFirst.Items).Id);
+        Assert.Equal(tiedIds.Order(), new[] { Assert.Single(recentSecond.Items).Id, Assert.Single(recentThird.Items).Id }.Order());
+        Assert.True(Assert.Single(recentLast.Items).OccurredAt < tiedTime);
+        Assert.Null(recentLast.NextId);
+        Assert.Null(await audit.RecentAsync(organizationIds[1], recentFirst.NextId, 1, null, null, null, CancellationToken.None));
+        Assert.Null(await audit.RecentAsync(organizationIds[0], Guid.NewGuid(), 1, null, null, null, CancellationToken.None));
+        var bounded = (await audit.RecentAsync(organizationIds[0], null, 10, "test", tiedTime, tiedTime.AddMinutes(1), CancellationToken.None))!;
+        Assert.Equal(tiedIds.Order(), bounded.Items.Select(x => x.Id).Order());
+        Assert.Empty((await audit.RecentAsync(organizationIds[0], null, 10, "other", null, null, CancellationToken.None))!.Items);
+        Assert.Empty((await audit.RecentAsync(organizationIds[0], null, 10, "TEST", null, null, CancellationToken.None))!.Items);
+        Assert.Null(await audit.RecentAsync(organizationIds[0], newestId, 1, "test", tiedTime, tiedTime.AddMinutes(1), CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => resources.UsersAsync(Guid.Empty, null, 1, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => memberships.MembershipsAsync(organizationIds[0], null, 0, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => audit.AuditAsync(organizationIds[0], null, 101, CancellationToken.None));
         Assert.Equal("expired", Assert.Single((await new InvitationReader(db, TimeProvider.System).ListAsync(organizationIds[0], null, 10,
-            Identity.Application.Features.Invitations.InvitationListView.All, CancellationToken.None)).Items).Status);
+            Identity.Application.Features.Invitations.InvitationListView.All, null, null, CancellationToken.None)).Items).Status);
+        var otherExpiredId = Guid.NewGuid();
+        db.Add(new Invitation { Id = otherExpiredId, OrganizationId = organizationIds[0], Email = "Other@example.invalid", NormalizedEmail = "OTHER@EXAMPLE.INVALID", RoleCode = RoleCodes.User, CreatedByUserId = ownerId, TokenHash = new byte[32], Status = "expired", ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1) });
+        db.Add(new Invitation { Id = Guid.NewGuid(), OrganizationId = organizationIds[1], Email = "Other@example.invalid", NormalizedEmail = "OTHER@EXAMPLE.INVALID", RoleCode = RoleCodes.User, CreatedByUserId = ownerId, TokenHash = new byte[32], Status = "revoked", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
+        await db.SaveChangesAsync();
+        var invitationReader = new InvitationReader(db, TimeProvider.System);
+        var expiredFirst = await invitationReader.ListAsync(organizationIds[0], null, 1, Identity.Application.Features.Invitations.InvitationListView.History, "EXAMPLE.INVALID", "expired", CancellationToken.None);
+        var expiredSecond = await invitationReader.ListAsync(organizationIds[0], expiredFirst.NextId, 1, Identity.Application.Features.Invitations.InvitationListView.History, "EXAMPLE.INVALID", "expired", CancellationToken.None);
+        Assert.NotNull(expiredFirst.NextId);
+        Assert.Equal(2, expiredFirst.Items.Concat(expiredSecond.Items).Select(x => x.Id).Distinct().Count());
+        Assert.Contains(expiredFirst.Items.Concat(expiredSecond.Items), x => x.Id == otherExpiredId);
+        Assert.Empty((await invitationReader.ListAsync(organizationIds[1], null, 10, Identity.Application.Features.Invitations.InvitationListView.History, "example.invalid", "expired", CancellationToken.None)).Items);
     }
 }

@@ -31,7 +31,19 @@ internal static class ListInvitationsEndpoint
         if (view is null)
             return ApiProblems.Create(400, "invalid-invitation-view", "Invalid invitation view");
 
-        var page = await reader.ListAsync(TenantHttp.Tenant(context), after, size, view.Value, cancellationToken);
+        var emails = context.Request.Query["email"];
+        var statuses = context.Request.Query["status"];
+        if (emails.Count > 1 || statuses.Count > 1)
+            return ApiProblems.Create(400, "invalid-invitation-filter", "Invalid invitation filter");
+        var email = emails.Count == 1 ? emails[0]?.Trim() : null;
+        var status = statuses.Count == 1 ? statuses[0] : null;
+        if (email is { Length: > 320 } || (email is not null && email.Any(char.IsControl)) ||
+            (statuses.Count == 1 && status is not ("pending" or "accepted" or "revoked" or "expired")))
+            return ApiProblems.Create(400, "invalid-invitation-filter", "Invalid invitation filter");
+        if (email == string.Empty)
+            email = null;
+
+        var page = await reader.ListAsync(TenantHttp.Tenant(context), after, size, view.Value, email, status, cancellationToken);
         return Results.Ok(new PageResponse<InvitationResponse>([.. page.Items.Select(InvitationResponseMapping.ToResponse)], CursorPagination.Encode(page.NextId)));
     }
 }

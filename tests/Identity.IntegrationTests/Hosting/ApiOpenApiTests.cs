@@ -131,6 +131,12 @@ public sealed class ApiOpenApiTests
         Assert.Equal(1, ParameterSchema(listing, "pageSize").GetProperty("minimum").GetInt32());
         Assert.Equal(100, ParameterSchema(listing, "pageSize").GetProperty("maximum").GetInt32());
         AssertParameter(listing, "view", "query", true, false);
+        AssertParameter(listing, "email", "query", true, false);
+        AssertParameter(listing, "status", "query", true, false);
+        var activity = paths.GetProperty("/v1/audit-records").GetProperty("get");
+        AssertParameter(activity, "action", "query", true, false);
+        AssertParameter(activity, "from", "query", true, false);
+        AssertParameter(activity, "until", "query", true, false);
         var sorted = paths.GetProperty("/v1/me/organizations").GetProperty("get");
         AssertParameter(sorted, "sort", "query", true, false);
         AssertParameter(sorted, "search", "query", true, false);

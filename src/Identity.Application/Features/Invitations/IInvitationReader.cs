@@ -10,7 +10,10 @@ public interface IInvitationReader
     /// <param name="after">The continuation identifier, if any.</param>
     /// <param name="pageSize">The maximum number of invitations.</param>
     /// <param name="view">The invitation records to include.</param>
+    /// <param name="email">An optional email substring to match, case-insensitively.</param>
+    /// <param name="status">An optional effective invitation status to match.</param>
     /// <param name="cancellationToken">A token for cancelling the operation.</param>
     /// <returns>A page of invitation metadata.</returns>
-    Task<TenantPage<InvitationMetadata>> ListAsync(Guid organizationId, Guid? after, int pageSize, InvitationListView view, CancellationToken cancellationToken);
+    Task<TenantPage<InvitationMetadata>> ListAsync(Guid organizationId, Guid? after, int pageSize, InvitationListView view,
+        string? email, string? status, CancellationToken cancellationToken);
 }
