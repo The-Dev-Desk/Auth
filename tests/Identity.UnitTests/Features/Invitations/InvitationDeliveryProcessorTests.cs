@@ -23,6 +23,7 @@ public sealed class InvitationDeliveryProcessorTests
         var result = await new InvitationDeliveryProcessor(store, protector, email, BaseUri, 3).ProcessAsync(lease, CancellationToken.None);
         Assert.Equal(InvitationDeliveryOutcome.Sent, result);
         Assert.Equal("person@example.invalid", email.Recipient);
+        Assert.Equal("Renamed organization", email.OrganizationName);
         Assert.Equal("https://app.example.invalid/accept", email.Link!.GetLeftPart(UriPartial.Path));
         Assert.Empty(email.Link.Query);
         Assert.True(InvitationToken.TryDecode(email.Link.Fragment[1..], out var id, out var decoded));
@@ -122,7 +123,8 @@ public sealed class InvitationDeliveryProcessorTests
         {
             Reads++;
             return Task.FromResult<InvitationDeliveryContent?>(LoseOnSecondRead && Reads == 2 ? null :
-                new InvitationDeliveryContent("person@example.invalid", new ProtectedInvitationSecret("v1", new byte[12], new byte[32], new byte[16])));
+                new InvitationDeliveryContent("person@example.invalid", Reads == 1 ? "Original organization" : "Renamed organization",
+                    new ProtectedInvitationSecret("v1", new byte[12], new byte[32], new byte[16])));
         }
 
         /// <inheritdoc />
@@ -161,14 +163,16 @@ public sealed class InvitationDeliveryProcessorTests
     {
         /// <summary>Gets the recorded recipient.</summary>
         public string? Recipient { get; private set; }
+        /// <summary>Gets the recorded organization name.</summary>
+        public string? OrganizationName { get; private set; }
         /// <summary>Gets the recorded invitation link.</summary>
         public Uri? Link { get; private set; }
         /// <summary>Gets the configured send failure.</summary>
         public InvitationEmailException? Failure { get; init; }
         /// <inheritdoc />
-        public Task SendAsync(string recipientEmail, Uri invitationLink, CancellationToken cancellationToken)
+        public Task SendAsync(string recipientEmail, string organizationName, Uri invitationLink, CancellationToken cancellationToken)
         {
-            Recipient = recipientEmail; Link = invitationLink;
+            Recipient = recipientEmail; OrganizationName = organizationName; Link = invitationLink;
             if (Failure is not null) throw Failure;
 
             return Task.CompletedTask;

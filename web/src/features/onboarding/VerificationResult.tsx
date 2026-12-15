@@ -1,9 +1,18 @@
-import { Alert, Box, Container, Stack, Typography } from '@mui/material'
+import { Alert, Box, Container, Link, Stack, Typography } from '@mui/material'
+import { useEffect } from 'react'
 import { brand } from '../../brand'
 
-export function VerificationResult({ search }: { search: string }) {
+const redirectToSignIn = () => window.location.replace('/?verification=complete')
+
+export function VerificationResult({ search, redirect = redirectToSignIn }: {
+  search: string
+  redirect?: () => void
+}) {
   const values = new URLSearchParams(search).getAll('success')
   const success = values.length === 1 ? values[0] : null
+  useEffect(() => {
+    if (success === 'true') redirect()
+  }, [success, redirect])
   const title = success === 'true'
     ? 'Email verification complete'
     : success === 'false'
@@ -23,15 +32,14 @@ export function VerificationResult({ search }: { search: string }) {
             {success === 'false' && (
               <Alert severity="error">The verification link may have expired or already been used.</Alert>
             )}
-            <Typography>
-              {success === 'false'
-                ? 'Return to the app tab where you started to request another verification email.'
-                : 'Return to the app tab where you started and continue. The app will confirm your verification status.'}
-            </Typography>
-            <Typography color="text.secondary">
-              If your session has expired, sign in again in your original app tab.
-              {success === 'false' && ' Contact your administrator if you still need help.'}
-            </Typography>
+            {success === 'true' ? (
+              <Typography>Taking you to sign in. If you are not redirected, <Link href="/?verification=complete">continue to sign in</Link>.</Typography>
+            ) : (
+              <>
+                <Typography>Return to the app tab where you started to request another verification email or sign in again.</Typography>
+                <Typography color="text.secondary">Contact your administrator if you still need help.</Typography>
+              </>
+            )}
           </Stack>
         </Box>
       </Container>

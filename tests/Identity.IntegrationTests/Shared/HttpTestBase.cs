@@ -267,7 +267,7 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
         public Uri? Link { get; private set; }
 
         /// <inheritdoc />
-        public Task SendAsync(string recipientEmail, Uri invitationLink, CancellationToken cancellationToken)
+        public Task SendAsync(string recipientEmail, string organizationName, Uri invitationLink, CancellationToken cancellationToken)
         {
             Link = invitationLink;
 

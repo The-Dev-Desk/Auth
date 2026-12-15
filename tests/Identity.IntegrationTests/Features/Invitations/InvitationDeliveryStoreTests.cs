@@ -54,6 +54,7 @@ public sealed class InvitationDeliveryStoreTests(DatabaseFixture fixture) : ICla
             var content = await store.ReadAsync(first, CancellationToken.None);
             Assert.NotNull(content);
             Assert.Equal("one@example.invalid", content.RecipientEmail);
+            Assert.Equal("Test", content.OrganizationName);
             var stale = new LeasedInvitationDelivery(first.MessageId, first.OrganizationId, first.InvitationId, "other:lease", first.Attempts);
             Assert.Null(await store.ReadAsync(stale, CancellationToken.None));
             Assert.False(await store.CompleteAsync(stale, CancellationToken.None));
@@ -112,7 +113,7 @@ public sealed class InvitationDeliveryStoreTests(DatabaseFixture fixture) : ICla
         var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "owner@example.invalid", true, "Owner");
         var keys = new TestKeyProvider();
         await using var db = Context();
-        var owner = await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, "Test", Guid.NewGuid().ToString("N"), "test", CancellationToken.None);
+        var owner = await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, "R&D <Partners>", Guid.NewGuid().ToString("N"), "test", CancellationToken.None);
         var created = await new CreateInvitationService(new InvitationCreationStore(db, new InvitationSecretProtector(keys), TimeProvider.System), TimeProvider.System)
             .CreateAsync(new(profile.Issuer, profile.Subject, owner.OrganizationId, "recipient@example.invalid", RoleCodes.User,
                 DateTimeOffset.UtcNow.AddDays(1), "deliver", "test"));
@@ -123,6 +124,7 @@ public sealed class InvitationDeliveryStoreTests(DatabaseFixture fixture) : ICla
         var processor = new InvitationDeliveryProcessor(store, new InvitationSecretProtector(keys), email, new Uri("https://app.example.invalid/accept"), 3);
         Assert.Equal(InvitationDeliveryOutcome.Sent, await processor.ProcessAsync(lease, CancellationToken.None));
         Assert.Equal("recipient@example.invalid", email.Recipient);
+        Assert.Equal("R&D <Partners>", email.OrganizationName);
         Assert.True(InvitationToken.TryDecode(email.Link!.Fragment[1..], out var id, out var token));
         Assert.Equal(lease.InvitationId, id);
         Assert.Equal((await db.Invitations.SingleAsync(x => x.Id == id)).TokenHash, SHA256.HashData(token!));
@@ -145,12 +147,15 @@ public sealed class InvitationDeliveryStoreTests(DatabaseFixture fixture) : ICla
     {
         /// <summary>Gets the recipient captured by the most recent send.</summary>
         public string? Recipient { get; private set; }
+        /// <summary>Gets the inviting organization captured by the most recent send.</summary>
+        public string? OrganizationName { get; private set; }
         /// <summary>Gets the acceptance link captured by the most recent send.</summary>
         public Uri? Link { get; private set; }
         /// <inheritdoc />
-        public Task SendAsync(string recipientEmail, Uri invitationLink, CancellationToken cancellationToken)
+        public Task SendAsync(string recipientEmail, string organizationName, Uri invitationLink, CancellationToken cancellationToken)
         {
             Recipient = recipientEmail;
+            OrganizationName = organizationName;
             Link = invitationLink;
             return Task.CompletedTask;
         }

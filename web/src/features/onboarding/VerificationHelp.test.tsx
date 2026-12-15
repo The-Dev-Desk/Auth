@@ -67,3 +67,10 @@ it('offers sign-in recovery when the verification email request is unauthorized'
   fireEvent.click(screen.getByRole('button', { name: 'Request another email' }))
   expect(await screen.findByRole('button', { name: 'Sign in again' })).toBeTruthy()
 })
+
+it('tells a new user to open the verification email and offers resend', () => {
+  render(<MemoryRouter><VerificationHelp action="creating your organization" signup /></MemoryRouter>)
+  expect(screen.getByText(/check your inbox/i)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Request another email' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: "I've verified my email" }).getAttribute('href')).toBe('/?verification=complete')
+})

@@ -86,8 +86,8 @@ internal sealed class InvitationDeliveryStore(IdentityDbContext db) : IInvitatio
                              EF.Functions.DataLength(secret.DeliveryLeaseOwner) == lease.LeaseOwner.Length * 2 &&
                              secret.DeliveryLeaseUntil > DateTimeOffset.UtcNow && secret.ExpiresAt > DateTimeOffset.UtcNow &&
                              invitation.Status == "pending" && invitation.ExpiresAt > DateTimeOffset.UtcNow && organization.Status == "active"
-                         select new { invitation.Email, secret.KeyVersion, secret.Nonce, secret.Ciphertext, secret.Tag }).SingleOrDefaultAsync(cancellationToken);
-        return row is null ? null : new InvitationDeliveryContent(row.Email, new ProtectedInvitationSecret(row.KeyVersion, row.Nonce, row.Ciphertext, row.Tag));
+                         select new { invitation.Email, OrganizationName = organization.Name, secret.KeyVersion, secret.Nonce, secret.Ciphertext, secret.Tag }).SingleOrDefaultAsync(cancellationToken);
+        return row is null ? null : new InvitationDeliveryContent(row.Email, row.OrganizationName, new ProtectedInvitationSecret(row.KeyVersion, row.Nonce, row.Ciphertext, row.Tag));
     }
 
     /// <inheritdoc />

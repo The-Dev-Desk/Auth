@@ -74,13 +74,14 @@ public sealed class InvitationDeliveryProcessor
         {
             token = await protector.UnprotectAsync(lease.OrganizationId, lease.InvitationId, lease.MessageId, content.Secret, cancellationToken);
 
-            if (await store.ReadAsync(lease, cancellationToken) is null)
+            var currentContent = await store.ReadAsync(lease, cancellationToken);
+            if (currentContent is null)
             {
                 return InvitationDeliveryOutcome.LeaseLost;
             }
 
             var link = new UriBuilder(acceptanceUri) { Fragment = InvitationToken.Encode(lease.InvitationId, token) }.Uri;
-            await email.SendAsync(content.RecipientEmail, link, cancellationToken);
+            await email.SendAsync(currentContent.RecipientEmail, currentContent.OrganizationName, link, cancellationToken);
 
             return await store.CompleteAsync(lease, cancellationToken) ? InvitationDeliveryOutcome.Sent : InvitationDeliveryOutcome.LeaseLostAfterSend;
         }

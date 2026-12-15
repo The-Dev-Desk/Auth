@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -16,7 +16,7 @@ it('creates an invitation for the selected tenant with a non-owner role', async 
       nextCursor: null,
     }
     if (path === '/roles') return [
-      { id: 'owner', code: 'Owner', permissions: ['invitation.write'] },
+      { id: 'owner', code: 'Owner', permissions: ['invitation.write', 'user.read'] },
       { id: 'user', code: 'User', permissions: ['user.read'] },
       { id: 'read-only', code: 'ReadOnly', permissions: [] },
     ]
@@ -49,6 +49,44 @@ it('creates an invitation for the selected tenant with a non-owner role', async 
     idempotencyKey: expect.any(String),
     body: expect.objectContaining({ email: 'member@example.test', roleId: 'user', expiresAt: expect.any(String) }),
   })))
+})
+
+it('only offers delegable invitation roles and disables a selection when grants change', async () => {
+  const manager = { id: 'manager', code: 'Manager', permissions: ['invitation.write', 'user.read'] }
+  const roles = [
+    { id: 'owner', code: 'Owner', permissions: [] },
+    { id: 'admin', code: 'Admin', permissions: ['user.delete'] },
+    manager,
+    { id: 'user', code: 'User', permissions: ['user.read'] },
+    { id: 'read-only', code: 'ReadOnly', permissions: [] },
+  ]
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path.startsWith('/me/organizations')) return { items: [{ id: 'org', name: 'Example', role: 'Manager' }], nextCursor: null } as T
+    if (path.startsWith('/users')) return { items: [], nextCursor: null } as T
+    if (path === '/roles') return roles as T
+    if (path === '/capabilities') return { invitationsEnabled: true } as T
+    throw new Error(`Unexpected request: ${path}`)
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/organizations/org']}>
+        <Routes><Route path="/organizations/:organizationId" element={<OrganizationPage api={api} subject="test-subject" />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  fireEvent.change(await screen.findByRole('textbox', { name: /Email/ }), { target: { value: 'member@example.test' } })
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: /Role/ }))
+  expect(screen.queryByRole('option', { name: 'Owner' })).toBeNull()
+  expect(screen.queryByRole('option', { name: 'Admin' })).toBeNull()
+  expect(screen.getByRole('option', { name: 'Read only' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('option', { name: 'User' }))
+  expect(screen.getByRole('button', { name: 'Send invitation' }).hasAttribute('disabled')).toBe(false)
+
+  act(() => client.setQueryData(['roles', 'test-subject', 'org'], roles.map((role) =>
+    role.id === 'manager' ? { ...role, permissions: ['invitation.write'] } : role)))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send invitation' }).hasAttribute('disabled')).toBe(true))
 })
 
 it('explains when invitation creation is unavailable', async () => {

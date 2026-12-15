@@ -25,6 +25,31 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+it('lets a user who verified in another tab return to sign-in', async () => {
+  auth.isAuthenticated = true
+  auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: false }
+  auth.getAccessTokenSilently.mockResolvedValue('access-token')
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(
+    JSON.stringify({ type: 'urn:identity:errors:user-inaccessible' }),
+    { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+  ))
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/']}><App /></MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('link', { name: "I've verified my email" }))
+    expect(screen.getByRole('heading', { name: 'Continue to sign in' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() => expect(auth.loginWithRedirect).toHaveBeenCalledWith({ appState: { returnTo: '/' } }))
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
+
 it('explains which account to use and retains the invitation route for sign-in and signup', () => {
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -56,6 +81,34 @@ it('keeps the normal welcome screen outside the invitation route', () => {
 
   expect(screen.getByRole('heading', { name: 'Welcome to Example Company' })).toBeTruthy()
   expect(screen.getByText(/manage your organizations/i)).toBeTruthy()
+})
+
+it.each([false, true])('shows sign-in after the verification redirect regardless of existing authentication (%s)', async (isAuthenticated) => {
+  auth.isAuthenticated = isAuthenticated
+  if (isAuthenticated) auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: true }
+  sessionStorage.setItem('identity.invitation', 'secret')
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/?verification=complete']}><App /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  expect(screen.getByRole('heading', { name: 'Continue to sign in' })).toBeTruthy()
+  expect(screen.getByText(/return to your original app tab or open the invitation link again/i)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+  await waitFor(() => expect(auth.loginWithRedirect).toHaveBeenCalledWith({ appState: { returnTo: '/' } }))
+  expect(sessionStorage.getItem('identity.invitation')).toBe('secret')
+})
+
+it('reports when sign-in after verification cannot start', async () => {
+  auth.loginWithRedirect.mockRejectedValue(new Error('redirect failed'))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/?verification=complete']}><App /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+  expect(await screen.findByText(/unable to start sign-in/i)).toBeTruthy()
 })
 
 it.each([false, undefined])('shows invitation acceptance without refreshing an unverified claim (%s)', (emailVerified) => {

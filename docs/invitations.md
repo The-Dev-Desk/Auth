@@ -8,15 +8,35 @@
 2. Under **Settings > Sender Authentication**, complete Domain Authentication for your sending domain. Single Sender Verification is suitable for initial testing only; complete its verification email before sending.
 3. Create a **Restricted Access API key** with **Mail Send > Full Access** only. Store it as `Worker:SendGridApiKey` through a secure source; do not use or expose an account-wide key.
 4. Set `Worker:SendGridSenderEmail` to the verified sender address. Review provider tracking, retention, and logging settings. The adapter disables click/open tracking per message.
-5. In **Email API > Dynamic Templates**, create a template and an active version. Set its subject, for example `Your invitation`, and include the worker's `{{invitation_url}}` variable in the HTML and plain-text versions. For example:
+5. In **Email API > Dynamic Templates**, create a template and an active version. Set its subject, for example `Your invitation`, and include the worker's `organization_name` and `invitation_url` variables in the HTML and plain-text versions. For example, in HTML:
 
    ```html
-   <p>You have been invited.</p>
+   <p>{{#if organization_name}}You have been invited to join {{organization_name}}.{{else}}You have been invited.{{/if}}</p>
    <p><a href="{{invitation_url}}">Accept your invitation</a></p>
    <p>If the button does not work, open {{invitation_url}}.</p>
    ```
 
-   Use only a fictitious URL in template previews. Do not enable link tracking or place invitation links in analytics. Copy the dynamic template ID (beginning with `d-`) to `Worker:SendGridTemplateId`. The worker supplies only `invitation_url`; organization names and other variables are not currently available. Changes to the active template apply independently of application deployments, so review and test each version before activation.
+   In the plain-text version:
+
+   ```text
+   {{#if organization_name}}You have been invited to join {{{organization_name}}}.{{else}}You have been invited.{{/if}}
+   Accept your invitation: {{{invitation_url}}}
+   ```
+
+   The name is read from the organization shortly before the worker sends the
+   email, not snapshotted when the invitation was created. Organization names are
+   user-controlled: in HTML, use the escaped `{{organization_name}}`, never
+   triple braces or an HTML attribute. Triple braces above are only for plain
+   text, where HTML is not interpreted. Preview names containing `&` and `<`
+   to check both versions, and use only fictitious links and names in previews.
+   Do not enable link tracking or place invitation links in analytics. Copy the
+   dynamic template ID (beginning with `d-`) to `Worker:SendGridTemplateId`.
+
+   Deploy the updated worker before relying on `organization_name`. The
+   conditional fallback also keeps messages readable while older workers are
+   still running or during rollback. Template versions are activated separately
+   from application deployments; review and test each version before activation.
+   A SendGrid preview alone does not verify actual delivery.
 
 A SendGrid HTTP `202` means accepted for processing, **not delivered**. The worker retries transient failures with bounded backoff. Crashes and timeouts can produce duplicate emails; invitation acceptance remains single-use. Revocation cannot recall an email already in flight.
 

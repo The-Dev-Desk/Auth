@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router-dom'
 import { allPages, ApiError, type ApiRequest, type Organization, type Role, type TenantUser } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { pendingRequest } from '../../shared/idempotency'
+import { delegableRoles } from './delegableRoles'
 import { OrganizationAdministration } from './OrganizationAdministration'
 
 const permissionDescriptions: Record<string, string> = {
@@ -42,7 +43,8 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
     enabled: Boolean(selected),
   })
   const actorRole = roles.data?.find((role) => role.code === selected?.role)
-  const selectedRole = roles.data?.find((role) => role.id === roleId)
+  const assignableRoles = delegableRoles(roles.data ?? [], actorRole?.permissions ?? [])
+  const selectedRole = assignableRoles.find((role) => role.id === roleId)
   const canInvite = actorRole?.permissions.includes('invitation.write') ?? false
   const capabilities = useQuery({
     queryKey: ['capabilities', subject],
@@ -75,7 +77,7 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
   if (organizations.isLoading) return <CircularProgress aria-label="Loading organization" />
   if (organizations.error) return <ErrorAlert error={organizations.error} />
   if (!selected) return <Alert severity="error">This organization is not available. <Link to="/">Return to organizations</Link></Alert>
-  const submit = (event: FormEvent) => { event.preventDefault(); setSent(false); invitation.mutate() }
+  const submit = (event: FormEvent) => { event.preventDefault(); if (!selectedRole) return; setSent(false); invitation.mutate() }
   return (
     <Stack spacing={4}>
       <Link to="/">All organizations</Link>
@@ -122,8 +124,8 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
             <Typography id="invite-heading" component="h2" variant="h5">Invite a user</Typography>
             <Typography color="text.secondary">Invitations expire after six days. The recipient must sign in with a verified matching email.</Typography>
             <TextField label="Email" type="email" required value={email} onChange={(event) => { setEmail(event.target.value); setSent(false) }} sx={{ width: '100%', maxWidth: 400 }} />
-            <TextField select label="Role" required value={roleId} onChange={(event) => { setRoleId(event.target.value); setSent(false) }} sx={{ width: '100%', maxWidth: 400 }}>
-              {roles.data?.filter((role) => role.code !== 'Owner').map((role) => <MenuItem key={role.id} value={role.id}>{role.code === 'ReadOnly' ? 'Read only' : role.code}</MenuItem>)}
+            <TextField select label="Role" required value={selectedRole ? roleId : ''} onChange={(event) => { setRoleId(event.target.value); setSent(false) }} sx={{ width: '100%', maxWidth: 400 }}>
+              {assignableRoles.map((role) => <MenuItem key={role.id} value={role.id}>{role.code === 'ReadOnly' ? 'Read only' : role.code}</MenuItem>)}
             </TextField>
             {selectedRole && <Typography variant="body2" color="text.secondary">{selectedRole.permissions.length
               ? `Permissions: ${selectedRole.permissions.map((permission) => permissionDescriptions[permission] ?? permission).join(', ')}.`
@@ -132,7 +134,7 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
               <Alert severity="error">Invitations are unavailable or your access has changed. Contact your administrator.</Alert>
             ) : <ErrorAlert error={invitation.error} />)}
             {sent && <Alert severity="success">Invitation created for delivery. Email delivery is not guaranteed.</Alert>}
-            <Button type="submit" variant="contained" disabled={invitation.isPending || !email.trim() || !roleId}>{invitation.isPending ? 'Inviting…' : 'Send invitation'}</Button>
+            <Button type="submit" variant="contained" disabled={invitation.isPending || !email.trim() || !selectedRole}>{invitation.isPending ? 'Inviting…' : 'Send invitation'}</Button>
           </Stack>
         </Paper>
       )}
