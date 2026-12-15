@@ -63,26 +63,31 @@ production server.
 
 New users must verify their Auth0 email before creating their first
 organization or accepting an invitation. An explicitly unverified new user
-sees **Check your email**, with options to request another email or return to
-sign-in after verifying in another tab or device.
-After a successful verification link, the result page sends the user to
-sign-in. An existing Auth0 session may complete sign-in without another
-password prompt. The API checks the provider's current verified email when
-onboarding or invitation acceptance is submitted; neither the redirect nor
-the SPA's email claim grants access.
+sees **Verify your email**, with options to continue after opening the link or
+request another email. A successful verification link returns to the app
+without requiring the original tab. If no session is available, the user
+signs in before continuing. The API checks the provider's current verified
+email when onboarding or invitation acceptance is submitted; neither the
+redirect nor the SPA's email claim grants access.
 
 The **Request another email** action requests a provider job, not confirmed
 delivery. It is unavailable unless the API operator explicitly enables it as
 described in the [Auth0 guide](../docs/auth0.md). Requests are limited per
 authenticated identity and by a shared provider budget across API replicas.
 For hosted verification emails, configure Auth0's verification-link redirect to
-the public HTTPS SPA's `/email-verification` page. A failed or ambiguous result
-offers recovery rather than claiming success.
+the public HTTPS SPA's `/email-verification` page. A failed or ambiguous result offers
+a path back to the app rather than claiming success. Configure each environment
+so its verification redirect returns to the intended SPA and database. If local
+and hosted development share an Auth0 tenant, use separate SPA applications and
+set the local API's `Iam:Auth0VerificationEmailClientId` to the local SPA client
+ID so resend uses the local redirect. A localhost link works only on the computer
+running the local SPA.
 
 Invitations are kept in the original tab's session storage. If the email opens
-in another tab or device, return to the original invitation tab after
-verification or reopen the invitation link; the verification redirect does not
-transfer the invitation. **Sign in with another account** on the invitation
+in the same tab, successful verification returns to the invitation. If it opens
+in another tab or device without the invitation, return to the original invitation
+tab or reopen the invitation link; the verification redirect does not transfer
+the invitation. **Sign in with another account** on the invitation
 page preserves it while switching accounts.
 
 ## Invitations

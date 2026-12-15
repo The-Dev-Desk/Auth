@@ -25,7 +25,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-it('lets a user who verified in another tab return to sign-in', async () => {
+it('lets a signed-in user continue from the original tab without signing in again', async () => {
   auth.isAuthenticated = true
   auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: false }
   auth.getAccessTokenSilently.mockResolvedValue('access-token')
@@ -40,11 +40,11 @@ it('lets a user who verified in another tab return to sign-in', async () => {
       </QueryClientProvider>,
     )
 
-    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('link', { name: "I've verified my email" }))
-    expect(screen.getByRole('heading', { name: 'Continue to sign in' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-    await waitFor(() => expect(auth.loginWithRedirect).toHaveBeenCalledWith({ appState: { returnTo: '/' } }))
+    expect(await screen.findByRole('heading', { name: 'Verify your email' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('link', { name: 'Continue' }))
+    expect(await screen.findByRole('heading', { name: 'Set up your organization' })).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: /Organization name/ })).toBeTruthy()
+    expect(auth.loginWithRedirect).not.toHaveBeenCalled()
   } finally {
     fetchMock.mockRestore()
   }
@@ -83,9 +83,7 @@ it('keeps the normal welcome screen outside the invitation route', () => {
   expect(screen.getByText(/manage your organizations/i)).toBeTruthy()
 })
 
-it.each([false, true])('shows sign-in after the verification redirect regardless of existing authentication (%s)', async (isAuthenticated) => {
-  auth.isAuthenticated = isAuthenticated
-  if (isAuthenticated) auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: true }
+it('offers sign-in after verification when there is no session', async () => {
   sessionStorage.setItem('identity.invitation', 'secret')
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -94,10 +92,33 @@ it.each([false, true])('shows sign-in after the verification redirect regardless
   )
 
   expect(screen.getByRole('heading', { name: 'Continue to sign in' })).toBeTruthy()
-  expect(screen.getByText(/return to your original app tab or open the invitation link again/i)).toBeTruthy()
+  expect(screen.queryByText(/invitation/i)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-  await waitFor(() => expect(auth.loginWithRedirect).toHaveBeenCalledWith({ appState: { returnTo: '/' } }))
+  await waitFor(() => expect(auth.loginWithRedirect).toHaveBeenCalledWith({ appState: { returnTo: '/?verification=complete' } }))
   expect(sessionStorage.getItem('identity.invitation')).toBe('secret')
+})
+
+it('resumes organization setup after the verification link with a stale email claim', async () => {
+  auth.isAuthenticated = true
+  auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: false }
+  auth.getAccessTokenSilently.mockResolvedValue('access-token')
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(
+    JSON.stringify({ type: 'urn:identity:errors:user-inaccessible' }),
+    { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+  ))
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/?verification=complete']}><App /></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByRole('heading', { name: 'Set up your organization' })).toBeTruthy()
+    expect(screen.getByText('Signed in as member@example.test.')).toBeTruthy()
+    expect(screen.queryByText(/before creating your organization, verify/i)).toBeNull()
+    expect(auth.loginWithRedirect).not.toHaveBeenCalled()
+  } finally {
+    fetchMock.mockRestore()
+  }
 })
 
 it('reports when sign-in after verification cannot start', async () => {

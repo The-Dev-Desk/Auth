@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { ApiError, isSessionError } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 
-export function VerificationHelp({ action, signup = false }: { action: string; signup?: boolean }) {
+export function VerificationHelp({ action, signup = false, email }: { action: string; signup?: boolean; email?: string }) {
   const { getAccessTokenSilently } = useAuth0()
   const [resending, setResending] = useState(false)
   const [resendMessage, setResendMessage] = useState('')
@@ -54,14 +54,14 @@ export function VerificationHelp({ action, signup = false }: { action: string; s
     <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
       <Typography>
         {signup
-          ? 'Check your inbox for a verification email. Open its link to verify your email and continue to sign in.'
+          ? email ? `Check ${email} for your verification link, then continue.` : 'Open the verification link in your email, then continue.'
           : `Before ${action}, verify the email address you used to sign in. Open the verification email, then return to this tab and continue.`}
       </Typography>
       <Typography variant="body2" color="text.secondary">Check your spam folder if you do not see the email.</Typography>
       {resendMessage && <Alert severity={resendError ? 'warning' : 'info'}>{resendMessage}</Alert>}
       {sessionError !== null && <ErrorAlert error={sessionError} />}
+      {signup && <Button variant="contained" component={Link} to="/?verification=complete">Continue</Button>}
       <Button type="button" disabled={resending} onClick={() => void resend()}>{resending ? 'Requesting…' : 'Request another email'}</Button>
-      {signup && <Button component={Link} to="/?verification=complete">I've verified my email</Button>}
     </Stack>
   )
 }

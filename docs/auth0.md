@@ -89,9 +89,19 @@ success. Do not grant the scope to the SPA.
 
 Configure and enable the Auth0 verification email template, provider and
 verification redirect for your environment. Point the redirect to the public
-HTTPS SPA's `/email-verification` page. Successful verification leads to the
-app's sign-in screen; failed or ambiguous results show recovery guidance. The
+HTTPS SPA's `/email-verification` page. Successful verification returns to the
+app; users without an available session are asked to sign in. Failed or
+ambiguous results offer a path back to the app. Ensure each environment's
+verification redirect leads to the intended SPA and database. The
 SPA and API do not treat the redirect as proof that an identity is verified.
+When environments share an Auth0 tenant, use separate SPA applications and
+configure the verification template's Redirect To field to select a fixed URL
+for each application. Auth0's redirect customization is plan- and tenant-dependent.
+For resend, set `Iam:Auth0VerificationEmailClientId` on each API to its own
+SPA's client ID; this is distinct from the Management API client ID. If omitted,
+Auth0 chooses the default application, which may redirect to a different
+environment. Restart the API after changing this setting. A localhost redirect
+works only on the computer running the local SPA.
 The
 [Auth0 verification job endpoint](https://auth0.com/docs/api/management/v2/jobs/post-verification-email)
 returns 201 when a job is created; neither that response nor this API's 202

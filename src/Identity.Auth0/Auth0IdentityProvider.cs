@@ -111,7 +111,9 @@ public sealed class Auth0IdentityProvider : IIdentityProvider, IVerificationEmai
             var token = await tokens.GetAsync(cancellationToken);
             using var request = new HttpRequestMessage(HttpMethod.Post, "api/v2/jobs/verification-email")
             {
-                Content = JsonContent.Create(new { user_id = subject })
+                Content = settings.VerificationEmailClientId is null
+                    ? JsonContent.Create(new { user_id = subject })
+                    : JsonContent.Create(new { user_id = subject, client_id = settings.VerificationEmailClientId })
             };
             request.Options.Set(SensitiveRequestKey, true);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);

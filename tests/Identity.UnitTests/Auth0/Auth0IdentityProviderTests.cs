@@ -44,6 +44,26 @@ public sealed class Auth0IdentityProviderTests
         }
     }
 
+    /// <summary>Checks that configured verification jobs use the environment's application.</summary>
+    [Fact]
+    public async Task VerificationJobUsesConfiguredApplication()
+    {
+        var handler = new Handler(async request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/oauth/token")
+                return Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""");
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            Assert.Equal("auth0|subject", body.RootElement.GetProperty("user_id").GetString());
+            Assert.Equal("browser-client", body.RootElement.GetProperty("client_id").GetString());
+            Assert.Equal(2, body.RootElement.EnumerateObject().Count());
+            return Json(HttpStatusCode.Created, "{}");
+        });
+        using var provider = new Auth0IdentityProvider(
+            new Auth0Settings(Issuer, "management-client", "test-secret", verificationEmailClientId: "browser-client"), handler);
+
+        await provider.RequestVerificationAsync(Issuer, "auth0|subject", CancellationToken.None);
+    }
+
     /// <summary>Checks token reuse and invalidation after an unauthorized profile response.</summary>
     [Fact]
     public async Task ReusesManagementTokenAndInvalidatesItAfterUnauthorizedResponse()
@@ -171,6 +191,7 @@ public sealed class Auth0IdentityProviderTests
     {
         Assert.Throws<ArgumentException>(() => new Auth0Settings("http://identity.example.invalid/", "client", "test-secret"));
         Assert.Throws<ArgumentException>(() => new Auth0Settings("https://identity.example.invalid/path", "client", "test-secret"));
+        Assert.Throws<ArgumentException>(() => new Auth0Settings(Issuer, "client", "test-secret", verificationEmailClientId: " "));
         Assert.DoesNotContain("test-secret", new Auth0Settings(Issuer, "client", "test-secret").ToString());
     }
 

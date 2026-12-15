@@ -15,7 +15,9 @@ import { usePagedSearch } from './usePagedSearch'
 
 type ArchivedOrganization = { id: string; name: string; version: number }
 
-export function Organizations({ api, subject, emailVerified }: { api: ApiRequest; subject: string; emailVerified: boolean | undefined }) {
+export function Organizations({ api, subject, email, emailVerified, verificationContinued = false }: {
+  api: ApiRequest; subject: string; email?: string; emailVerified: boolean | undefined; verificationContinued?: boolean
+}) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [name, setName] = useState('')
@@ -93,10 +95,10 @@ export function Organizations({ api, subject, emailVerified }: { api: ApiRequest
 
   if (profile.isLoading) return <CircularProgress aria-label="Loading organizations" />
   if (profile.error && !unregistered) return <ErrorAlert error={profile.error} />
-  if (unregistered && emailVerified === false) return (
+  if (unregistered && emailVerified === false && !verificationContinued) return (
     <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
-      <Typography component="h1" variant="h4">Check your email</Typography>
-      <VerificationHelp action="creating your organization" signup />
+      <Typography component="h1" variant="h4">Verify your email</Typography>
+      <VerificationHelp action="creating your organization" signup email={email} />
     </Stack>
   )
   const submit = (event: FormEvent) => {
@@ -107,7 +109,8 @@ export function Organizations({ api, subject, emailVerified }: { api: ApiRequest
     <Stack spacing={4}>
       <Stack spacing={1}>
         <Typography component="h1" variant="h4">{unregistered ? 'Set up your organization' : 'Organizations'}</Typography>
-        <Typography color="text.secondary">{unregistered ? 'Choose a name to get started. You can invite people after setup.' : 'Choose an organization to view its members and invite people.'}</Typography>
+        <Typography color="text.secondary">{unregistered ? 'Choose a name for your organization. You’ll be its owner and can invite people after setup.' : 'Choose an organization to view its members and invite people.'}</Typography>
+        {unregistered && verificationContinued && email && <Typography color="text.secondary">Signed in as {email}.</Typography>}
         {!unregistered && <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)} sx={{ alignSelf: 'flex-start' }}>Create organization</Button>}
       </Stack>
       {!unregistered && <TextField label="Search organizations by name or ID" value={search.input} onChange={(event) => search.setInput(event.target.value)} size="small"
@@ -128,10 +131,10 @@ export function Organizations({ api, subject, emailVerified }: { api: ApiRequest
           ))}
         </List>
       ) : <Typography>{search.search ? 'No organizations match your search.' : "You don't have any available organizations."}</Typography>)}
-      <Stack direction="row" spacing={1}>
+      {!unregistered && <Stack direction="row" spacing={1}>
         {!search.isDebouncing && search.hasPrevious && <Button onClick={search.previous}>Previous organizations</Button>}
         {!search.isDebouncing && organizations.data?.nextCursor && <Button onClick={() => search.next(organizations.data!.nextCursor!)}>Next organizations</Button>}
-      </Stack>
+      </Stack>}
       {archived.isLoading && profile.isSuccess && <CircularProgress aria-label="Loading archived organizations" />}
       {archived.error && <ErrorAlert error={archived.error} />}
       {archived.data && (archived.data.items.length > 0 || archivedCursors.length > 1) && (
@@ -158,15 +161,13 @@ export function Organizations({ api, subject, emailVerified }: { api: ApiRequest
         </Paper>
       )}
       {unregistered ? (
-      <Paper component="section" aria-labelledby="create-organization-heading" variant="outlined" sx={{ p: { xs: 2, sm: 3 }, bgcolor: 'background.default' }}>
         <Stack component="form" onSubmit={submit} spacing={2} sx={{ alignItems: 'flex-start' }}>
-          <Typography id="create-organization-heading" component="h2" variant="h6">Create your organization</Typography>
-          {(emailVerified !== true || isEmailNotVerified(create.error)) && <VerificationHelp action="creating your organization" />}
+          {isEmailNotVerified(create.error) && <Alert severity="warning">Your email isn’t verified yet.</Alert>}
+          {((emailVerified !== true && !verificationContinued) || isEmailNotVerified(create.error)) && <VerificationHelp action="creating your organization" />}
           <TextField label="Organization name" required slotProps={{ htmlInput: { maxLength: 200 } }} value={name} onChange={(event) => setName(event.target.value)} sx={{ width: '100%', maxWidth: 400 }} />
-          {create.error && <ErrorAlert error={create.error} />}
+          {create.error && !isEmailNotVerified(create.error) && <ErrorAlert error={create.error} />}
           <Button type="submit" variant="contained" disabled={create.isPending || !name.trim()}>{create.isPending ? 'Creating…' : 'Create organization'}</Button>
         </Stack>
-      </Paper>
       ) : (
         <Dialog open={createOpen} onClose={() => { if (!create.isPending) setCreateOpen(false) }} aria-labelledby="create-dialog-title" fullWidth maxWidth="sm">
           <DialogTitle id="create-dialog-title">Create organization</DialogTitle>
