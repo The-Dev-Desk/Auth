@@ -235,6 +235,8 @@ The API and worker are separate hosts: configure each independently. Feature fla
 | `Iam:Issuer`, `Iam:Audience` | Exact trusted Auth0 issuer and API Identifier |
 | `Iam:Auth0ManagementIssuer` | Canonical Auth0 tenant HTTPS origin for the Management API audience; omit when it matches `Iam:Issuer` |
 | `Iam:Auth0ClientId`, `Iam:Auth0ClientSecret` | Server-only Management API profile-read credentials |
+| `Iam:VerificationEmailResendEnabled` | Enables verification-email requests; defaults to `false` |
+| `Iam:Auth0VerificationEmailClientId` | Optional SPA client ID used to select the verification-email redirect |
 | `Iam:TenantMfaRequired` | Enforces MFA for protected actions; defaults to `true`, but is `false` in local Development |
 | `Iam:TenantMfaClaimNamespace`, `Iam:TenantMfaAllowedClients` | Action namespace and allowed end-user Client IDs |
 | `Iam:InvitationsEnabled` | Enables invitation routes and services |
@@ -254,6 +256,20 @@ The API and worker are separate hosts: configure each independently. Feature fla
 | `Worker:MonitoringEnabled` | Monitor queue health, audit storage, and append-only trigger metadata |
 | `Worker:MonitoringIntervalSeconds` | Default 60; range 5-3600 |
 | `Worker:OldestDueWarningSeconds` | Default 300; range 1-604800; failed deliveries also warn |
+
+For the shared local/development Auth0 tenant, use the local connection, SPA,
+audience and Management API client as described in the [Auth0 guide](auth0.md#shared-local-and-development-tenant).
+Restart both the API and Vite after changing their settings. Local invitation
+delivery additionally needs a local worker, the local SQL database, a suitable
+HTTPS acceptance URL, and its own configured access to the invitation key and
+SendGrid. Separating Auth0 connections alone does not require a different
+SendGrid template.
+
+The hosted development API and worker must point to the same provisioned
+development SQL database using their respective restricted identities. If
+Terraform manages these hosts, ensure its versioned database connection secrets
+also target that database before applying; otherwise an apply can replace an
+out-of-band correction.
 
 Use double underscores in environment variables, for example `Iam__Enabled=true`, `ConnectionStrings__Identity`, and `Iam__TenantMfaAllowedClients__0`. Do not store passwords, provider secrets, or invitation keys in committed JSON, Compose files, scripts, telemetry, or container images.
 

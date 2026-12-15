@@ -8,6 +8,7 @@ using Identity.Infrastructure.Persistence.Authorization;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Entities;
 using Identity.Infrastructure.Persistence.Idempotency;
+using Identity.Infrastructure.Persistence.Memberships;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -60,12 +61,7 @@ internal sealed class InvitationResendTransaction(IdentityDbContext db, IDbConte
             return new(InvitationResendStatus.PreconditionFailed);
         if (invitation.Status != "pending" || invitation.ExpiresAt <= now)
             return new(InvitationResendStatus.NotPending);
-        var memberExists = await (from membership in db.Set<Membership>().AsNoTracking()
-                                  join user in db.Set<User>().AsNoTracking() on membership.UserId equals user.Id
-                                  where membership.OrganizationId == input.OrganizationId && membership.IsActive &&
-                                        user.NormalizedEmail == invitation.NormalizedEmail
-                                  select user.Id).AnyAsync(cancellationToken);
-        if (memberExists)
+        if (await ActiveMembershipLookup.ExistsAsync(db, input.OrganizationId, invitation.NormalizedEmail, cancellationToken))
             return new(InvitationResendStatus.AlreadyMember);
         var target = input.InvitationId.ToString();
         if (await db.Set<AuditRecord>().AsNoTracking().AnyAsync(x => x.OrganizationId == input.OrganizationId &&
@@ -88,9 +84,14 @@ internal sealed class InvitationResendTransaction(IdentityDbContext db, IDbConte
             .ExecuteDeleteAsync(cancellationToken);
         db.Add(new OutboxSecret
         {
-            MessageId = material.MessageId, OrganizationId = input.OrganizationId, InvitationId = invitation.Id,
-            KeyVersion = material.Secret.KeyVersion, Nonce = material.Secret.Nonce, Ciphertext = material.Secret.Ciphertext,
-            Tag = material.Secret.Tag, ExpiresAt = invitation.ExpiresAt
+            MessageId = material.MessageId,
+            OrganizationId = input.OrganizationId,
+            InvitationId = invitation.Id,
+            KeyVersion = material.Secret.KeyVersion,
+            Nonce = material.Secret.Nonce,
+            Ciphertext = material.Secret.Ciphertext,
+            Tag = material.Secret.Tag,
+            ExpiresAt = invitation.ExpiresAt
         });
         var metadata = new InvitationMetadata(invitation.Id, invitation.Email, invitation.RoleCode, invitation.ExpiresAt, invitation.Status, invitation.Version);
         var (principalHash, requestHash, operation) = Idempotency();

@@ -116,8 +116,11 @@ public sealed class UserHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
         await using var db = CreateContext();
         db.Memberships.Add(new Membership
         {
-            Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, UserId = target.UserId,
-            RoleCode = RoleCodes.User, IsActive = true
+            Id = Guid.NewGuid(),
+            OrganizationId = owner.OrganizationId,
+            UserId = target.UserId,
+            RoleCode = RoleCodes.User,
+            IsActive = true
         });
         await db.SaveChangesAsync();
 

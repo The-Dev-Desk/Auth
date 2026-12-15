@@ -106,6 +106,27 @@ against the existing environment without separate approval. `prevent_destroy`
 on the SQL server, database, and vault does not protect against every
 potentially disruptive change.
 
+### Development adoption checklist
+
+The hosted development API and worker were corrected directly in Azure to use
+the same SQL database with their respective restricted managed identities.
+That correction has not been reconciled with this Terraform configuration.
+The operator could not verify the versioned Key Vault database secrets because
+access was denied. Before adopting Terraform:
+
+1. Have an authorized operator verify the current live database connections and
+   the intended API and worker Key Vault secret versions without sharing secret
+   values in documentation, source control, or chat.
+2. Provision or update the separate versioned secrets as needed so both target
+   the intended database with their respective restricted identities. Verify
+   secret access and networking for each workload.
+3. Inventory the remaining live configuration and reconcile the Terraform
+   inputs and resource mapping. Review a plan for unintended changes, including
+   replacement of the live database connection settings.
+4. Obtain separate approval before any import or apply. After an approved
+   change, verify both workloads and their database access before retiring old
+   secret versions or credentials.
+
 The configuration enables vault purge protection, which cannot subsequently be
 disabled, and creates distinct identities for each workload. Existing apps may
 use different identities or direct Container Apps registry secrets; switching

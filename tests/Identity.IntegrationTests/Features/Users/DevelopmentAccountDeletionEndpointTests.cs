@@ -161,10 +161,15 @@ public sealed class DevelopmentAccountDeletionEndpointTests
     {
         public Task<CurrentUserDetails?> FindAsync(string issuer, string subject, CancellationToken cancellationToken) =>
             Task.FromResult<CurrentUserDetails?>(new(Guid.NewGuid(), "test@example.invalid"));
+
+        /// <inheritdoc />
         public Task<CurrentUserOrganizationDetails?> FindOrganizationAsync(string issuer, string subject, Guid organizationId,
             CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<TenantPage<CurrentUserOrganizationDetails>?> FindOrganizationsAsync(string issuer, string subject, Guid? after,
             int pageSize, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        /// <inheritdoc />
         public Task<AlphabeticalPage<CurrentUserOrganizationDetails>?> SearchOrganizationsAsync(string issuer, string subject, string search,
             AlphabeticalCursor? after, int pageSize, CancellationToken cancellationToken) => throw new NotSupportedException();
     }

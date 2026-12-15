@@ -88,13 +88,19 @@ Expiry must be in the future and no more than seven days away. Invitations canno
 | Area | Routes |
 |---|---|
 | Onboarding | `POST /v1/onboarding/organizations` |
-| Current user | `GET /v1/me`, `GET /v1/me/organizations`, `GET /v1/me/organizations/{organizationId}`, `GET /v1/me/archived-organizations`, optional `DELETE /v1/me` |
+| Current user | `GET /v1/me`, `GET /v1/me/organizations`, `GET /v1/me/organizations/{organizationId}`, `GET /v1/me/archived-organizations`, `POST /v1/me/verification-email`, optional `DELETE /v1/me` |
 | Organizations | `POST /v1/organizations`; `GET/PATCH /v1/organizations/{organizationId}`; `POST .../{organizationId}/archive`; `POST .../{organizationId}/restore`; `POST .../{organizationId}/ownership-transfers` |
-| Catalog | `GET /v1/roles`, `GET /v1/permissions` |
+| Catalog | `GET /v1/capabilities`, `GET /v1/roles`, `GET /v1/permissions` |
 | Users | `GET /v1/users`; `GET /v1/users/{userId}` |
 | Memberships | `GET /v1/memberships`; `PATCH/DELETE /v1/memberships/{membershipId}` |
 | Invitations | `GET/POST /v1/invitations`; `POST /v1/invitations/{invitationId}/revoke`; `POST /v1/invitations/{invitationId}/resend`; `POST /v1/invitations/accept` |
 | Audit | `GET /v1/audit-records` |
+
+`GET /v1/capabilities` reports whether invitation routes are enabled and whether
+the guarded account and organization deletion workflows are currently available.
+`POST /v1/me/verification-email` requests a verification job for the authenticated
+identity; it returns `503` when resend is disabled. See the [Auth0 guide](auth0.md#optional-verification-email-resend)
+for prerequisites, limits, and delivery limitations.
 
 Membership removal requires `user.delete`; other membership administration uses `membership.write`. The owner cannot be removed or assigned through ordinary role editing. Only the current owner may transfer ownership to an eligible active member. Removing the final membership leaves the account and external identity intact.
 

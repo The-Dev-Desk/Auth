@@ -41,8 +41,10 @@ API is configured. Trust the .NET development HTTPS certificate locally
    frontend. Set Allowed Callback URLs, Allowed Logout
    URLs, and Allowed Web Origins to `http://localhost:5173`. Enable the
    appropriate database connection and Universal Login sign-up.
-2. Copy `.env.example` to `.env.local` and fill in your Auth0 domain, SPA client
-   ID, and existing Identity API Identifier (audience). These values are public client
+2. Copy `.env.example` to `.env.local` and fill in your Auth0 domain, local SPA client
+   ID, and local Identity API Identifier (audience). For a shared development
+   tenant, see the [environment mapping](../docs/auth0.md#shared-local-and-development-tenant).
+   These values are public client
    configuration, not secrets. Never put a client secret or Management API
    credential in any `VITE_` variable.
 3. Configure the API's issuer and audience to match the tenant and API

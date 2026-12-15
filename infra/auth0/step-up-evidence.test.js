@@ -26,6 +26,22 @@ test('emits the latest approved provider MFA evidence', async () => {
         [namespace + 'mfa_factor']: 'webauthn-roaming' });
 });
 
+test('allows the configured local audience and client only as a pair', async () => {
+    const value = event();
+    value.secrets.STEP_UP_LOCAL_AUDIENCE = 'https://local-api.example.invalid/';
+    value.secrets.STEP_UP_LOCAL_CLIENT_IDS = 'local-client';
+    value.resource_server.identifier = value.secrets.STEP_UP_LOCAL_AUDIENCE;
+    value.client.client_id = 'local-client';
+    assert.equal((await claims(value))[namespace + 'mfa_factor'], 'webauthn-roaming');
+    value.client.client_id = 'admin-client';
+    assert.deepEqual(await claims(value), {});
+    value.resource_server.identifier = value.secrets.STEP_UP_AUDIENCE;
+    value.client.client_id = 'local-client';
+    assert.deepEqual(await claims(value), {});
+    value.client.client_id = 'admin-client';
+    assert.equal((await claims(value))[namespace + 'mfa_factor'], 'webauthn-roaming');
+});
+
 test('does not emit evidence for unrelated or delegated transactions', async () => {
     const cases = [
         value => { value.resource_server.identifier = 'https://other.invalid/'; },
@@ -54,7 +70,10 @@ test('rejects malformed configuration without revealing it', async () => {
         value => { value.secrets.STEP_UP_NAMESPACE = 'http://claims.example.invalid/'; },
         value => { value.secrets.STEP_UP_NAMESPACE = 'https://user:password@claims.example.invalid/'; },
         value => { value.secrets.STEP_UP_CLIENT_IDS = ' , '; },
-        value => { value.secrets.STEP_UP_AUDIENCE = ''; }
+        value => { value.secrets.STEP_UP_AUDIENCE = ''; },
+        value => { value.secrets.STEP_UP_LOCAL_AUDIENCE = 'local-api'; },
+        value => { value.secrets.STEP_UP_LOCAL_CLIENT_IDS = 'local-client'; },
+        value => { value.secrets.STEP_UP_LOCAL_AUDIENCE = 'local-api'; value.secrets.STEP_UP_LOCAL_CLIENT_IDS = ' , '; }
     ]) {
         const value = event();
         change(value);
