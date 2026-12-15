@@ -6,6 +6,19 @@ import { allPages, ApiError, type ApiRequest, type Organization, type Role, type
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { pendingRequest } from '../../shared/idempotency'
 
+const permissionDescriptions: Record<string, string> = {
+  'organization.read': 'view organization details',
+  'organization.write': 'change organization details',
+  'user.read': 'view users',
+  'user.write': 'update users',
+  'user.delete': 'remove members',
+  'membership.read': 'view memberships',
+  'membership.write': 'change memberships',
+  'invitation.read': 'view invitations',
+  'invitation.write': 'manage invitations',
+  'audit.read': 'view audit records',
+}
+
 export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: string }) {
   const { organizationId = '' } = useParams()
   const [email, setEmail] = useState('')
@@ -27,7 +40,17 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
     enabled: Boolean(selected),
   })
   const actorRole = roles.data?.find((role) => role.code === selected?.role)
+  const selectedRole = roles.data?.find((role) => role.id === roleId)
   const canInvite = actorRole?.permissions.includes('invitation.write') ?? false
+  const capabilities = useQuery({
+    queryKey: ['capabilities', subject],
+    queryFn: async () => {
+      const result = await api<{ invitationsEnabled?: unknown }>('/capabilities')
+      if (typeof result?.invitationsEnabled !== 'boolean') throw new Error('Invalid capabilities response')
+      return { invitationsEnabled: result.invitationsEnabled }
+    },
+    enabled: canInvite,
+  })
   const invitation = useMutation({
     mutationFn: async () => {
       const normalizedEmail = email.trim()
@@ -72,9 +95,9 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
               <TableBody>
                 {users.data.map((user) => (
                   <TableRow key={user.id}>
-                    <TableCell component="th" scope="row">{user.displayName}</TableCell>
+                    <TableCell component="th" scope="row">{!user.displayName.trim() || user.displayName.trim().toLowerCase() === user.email.trim().toLowerCase() ? 'Not provided' : user.displayName}</TableCell>
                     <TableCell>{user.email}</TableCell>
-                    <TableCell><Chip size="small" label={user.status} variant="outlined" /></TableCell>
+                    <TableCell><Chip size="small" label={user.status === 'active' ? 'Active' : user.status} variant="outlined" /></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -83,15 +106,21 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
         ))}
       </Box>
       {roles.error && <ErrorAlert error={roles.error} />}
-      {canInvite && (
+      {canInvite && capabilities.isLoading && <CircularProgress aria-label="Checking invitation availability" />}
+      {canInvite && capabilities.error && <Alert severity="error">Could not check whether invitations are available. Refresh the page or contact support.</Alert>}
+      {canInvite && capabilities.data?.invitationsEnabled === false && <Alert severity="info">Invitations are not available in this environment.</Alert>}
+      {canInvite && capabilities.data?.invitationsEnabled === true && (
         <Paper component="section" aria-labelledby="invite-heading" variant="outlined" sx={{ p: { xs: 2, sm: 3 }, bgcolor: 'background.default' }}>
           <Stack component="form" onSubmit={submit} spacing={2} sx={{ alignItems: 'flex-start' }}>
             <Typography id="invite-heading" component="h2" variant="h5">Invite a user</Typography>
             <Typography color="text.secondary">Invitations expire after six days. The recipient must sign in with a verified matching email.</Typography>
             <TextField label="Email" type="email" required value={email} onChange={(event) => { setEmail(event.target.value); setSent(false) }} sx={{ width: '100%', maxWidth: 400 }} />
             <TextField select label="Role" required value={roleId} onChange={(event) => { setRoleId(event.target.value); setSent(false) }} sx={{ width: '100%', maxWidth: 400 }}>
-              {roles.data?.filter((role) => role.code !== 'Owner').map((role) => <MenuItem key={role.id} value={role.id}>{role.code}</MenuItem>)}
+              {roles.data?.filter((role) => role.code !== 'Owner').map((role) => <MenuItem key={role.id} value={role.id}>{role.code === 'ReadOnly' ? 'Read only' : role.code}</MenuItem>)}
             </TextField>
+            {selectedRole && <Typography variant="body2" color="text.secondary">{selectedRole.permissions.length
+              ? `Permissions: ${selectedRole.permissions.map((permission) => permissionDescriptions[permission] ?? permission).join(', ')}.`
+              : 'This role has no permissions.'}</Typography>}
             {invitation.error && (invitation.error instanceof ApiError && invitation.error.status === 404 ? (
               <Alert severity="error">Invitations are unavailable or your access has changed. Contact your administrator.</Alert>
             ) : <ErrorAlert error={invitation.error} />)}

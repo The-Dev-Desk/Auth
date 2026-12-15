@@ -68,6 +68,7 @@ internal static class IamHosting
         builder.Services.AddSingleton(settings);
         builder.Services.AddSingleton(mfa);
         builder.Services.AddSingleton<IIdentityProvider, Auth0IdentityProvider>();
+        builder.Services.AddSingleton<IVerificationEmailProvider, Auth0IdentityProvider>();
         builder.Services.AddApiDatabase(connectionString);
         builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("database", timeout: TimeSpan.FromSeconds(4));
         builder.Services.AddScoped<OnboardingService>();
@@ -91,7 +92,8 @@ internal static class IamHosting
                 throw new InvalidOperationException("Iam:KeyVaultUri must be a valid HTTPS origin.");
 
             var invitationSecretName = Required(builder.Configuration, "Iam:KeyVaultInvitationKeySecretName");
-            var keys = KeyVaultInvitationEncryptionKeyProvider.CreateForManagedIdentity(vaultUri, invitationSecretName, TimeProvider.System,
+            var keys = KeyVaultInvitationEncryptionKeyProvider.Create(vaultUri, invitationSecretName, TimeProvider.System,
+                builder.Configuration.GetValue<bool>("Iam:KeyVaultUseAzureCliCredential"), builder.Environment.IsDevelopment(),
                 builder.Configuration["Iam:KeyVaultManagedIdentityClientId"]);
             builder.Services.AddSingleton<IInvitationEncryptionKeyProvider>(keys);
             builder.Services.AddSingleton<IInvitationSecretProtector, InvitationSecretProtector>();

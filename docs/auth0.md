@@ -11,11 +11,84 @@
 
 The issuer is the exact HTTPS origin ending in `/`, for example `https://your-tenant.us.auth0.com/`. If using a custom domain, verify that token issuer, discovery, audience, and Management API access are consistent. Do not assume similar-looking issuers are interchangeable.
 
+#### Optional custom domain
+
+An Auth0 custom domain, such as `login.example.com`, changes the address of
+Auth0's hosted login pages; it does not require deploying a separate login
+server. Configure it under **Branding > Custom Domains** in Auth0, add the DNS
+records Auth0 provides, and complete its verification. Auth0 can manage the
+TLS certificate. Follow the [custom domain instructions](https://auth0.com/docs/customize/custom-domains)
+for the selected certificate option.
+
+Auth0 currently includes one custom domain on the Free plan, subject to credit
+card verification; the domain name itself may have registration or DNS costs.
+Plans and limits can change, so check [Auth0 pricing](https://auth0.com/pricing)
+and your tenant's eligibility before making changes.
+
+To use the custom domain, configure `VITE_AUTH0_DOMAIN` with the hostname and
+the API's `Iam:Issuer` with the matching HTTPS issuer ending in `/`. Keep the
+API Identifier (`Iam:Audience` and `VITE_AUTH0_AUDIENCE`) unchanged unless
+separately migrating it. Check the worker's `Worker:Auth0Issuer` when provider
+log ingestion is enabled. Rebuild and deploy the hosted SPA when its Vite
+configuration changes, and update and restart or redeploy affected server
+hosts. Verify discovery, token issuer and audience, Management API access,
+sign-in, onboarding and invitations in the target environment.
+
+The domain, SPA client ID and API Identifier are public configuration: Vite
+embeds them in the browser bundle. Do not put Management API secrets or other
+credentials in `VITE_` variables or source control.
+
+**Existing identities require a migration plan.** This application keys local
+external identities by the exact issuer and subject, and also uses the issuer
+for idempotency and provider-log state. Switching the login domain changes the
+token issuer; changing configuration alone can prevent existing users from
+being recognized. The application does not provide an automatic issuer
+migration. Plan and test identity, operational-state, rollback and
+reconciliation handling before switching an existing environment; do not
+assume the old and new issuer are interchangeable. Users may need to sign in
+again.
+
+#### Password confirmation
+
+Auth0's standard Universal Login signup does not include a confirm-password
+field. Auth0 describes adding one with a [Universal Login partial](https://support.auth0.com/center/s/article/Confirm-re-type-password-field-on-sign-up)
+or Advanced Customizations. Partials require a custom domain and page template;
+signup customization is plan-dependent, so check current Auth0 pricing and
+tenant eligibility. A custom domain alone does not enable the feature. If
+implemented, compare passwords in the browser without submitting or storing
+the confirmation value, and test the hosted signup flow.
+
 ### 2. Create a server-side Management API client
 
 Create a separate **Machine to Machine application**, authorize it for the **Auth0 Management API**, and grant only `read:users` for profile lookup. Store its Client ID in `Iam:Auth0ClientId` and its Client Secret in a secure configuration source. These are **not** your frontend application's credentials, and its secret must never be shipped to a browser.
 
 A machine-to-machine token is used internally for profile lookup; it is not a substitute for the human bearer token required by administrative workflows.
+
+#### Optional verification-email resend
+
+Resend is disabled by default. Before enabling `Iam:VerificationEmailResendEnabled`,
+deliberately review whether to grant the server-side Management API client
+`update:users` in addition to `read:users`. **`update:users` is a powerful
+user-update grant**, not a resend-only permission; assess its least-privilege
+impact, protect the client secret, restrict access and monitor use. Missing
+scope or provider configuration causes requests to fail rather than report
+success. Do not grant the scope to the SPA.
+
+Configure and enable the Auth0 verification email template, provider and
+verification redirect for your environment. The
+[Auth0 verification job endpoint](https://auth0.com/docs/api/management/v2/jobs/post-verification-email)
+returns 201 when a job is created; neither that response nor this API's 202
+confirms email delivery. The endpoint accepts no target identity: it uses the
+validated bearer token's issuer and subject. The shared SQL database permits
+one request per identity and at most 100 requests in total per fixed ten-minute
+window, even across API replicas. Up to two requests per identity and 200 total
+can occur close to a window boundary. Reservations are made before contacting
+Auth0, so failed or uncertain provider requests also consume the budget. A full
+global budget blocks all identities, including new ones, until the next window.
+All replicas must share the same database;
+the existing worker cleanup removes expired quota records. Database failure
+blocks resend. Enabling the flag or changing Auth0 grants is a separate operator
+action, not performed by this application.
 
 ### 3. Configure the MFA policy
 

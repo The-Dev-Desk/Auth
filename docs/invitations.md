@@ -29,7 +29,21 @@ References: [sender verification](https://www.twilio.com/docs/sendgrid/ui/sendin
 3. Configure the same vault and secret name in the API and worker. For user-assigned identities, set each host's `KeyVaultManagedIdentityClientId` to its own identity Client ID.
 4. Keep old secret versions enabled and recoverable until every delivery secret encrypted with them has been removed. Include key recovery in backup/restore planning.
 
-**Local limitation:** the current Key Vault adapter uses `ManagedIdentityCredential`, not a developer credential chain. An ordinary desktop `az login` is insufficient. Enable real invitation delivery on a managed-identity-enabled host with working vault networking and permissions; local automated tests use fakes. No plaintext key or developer-authentication fallback is configured.
+For local development, the API and worker can explicitly use the signed-in
+Azure CLI identity instead of managed identity. Set
+`Iam:KeyVaultUseAzureCliCredential` and `Worker:KeyVaultUseAzureCliCredential`
+to `true` on their respective hosts, and use the same dedicated development
+secret in both. The signed-in identity needs secret-scoped Key Vault Secrets
+User access, and vault networking must allow the developer's connection. The
+option is rejected outside the `Development` environment and cannot be combined
+with a managed identity client ID. It is off by default; there is no automatic
+credential fallback. Use managed identity for deployed environments.
+
+Local delivery also needs a restricted SendGrid Mail Send key, sender and
+template, a running worker against the same local database, and a trusted
+HTTPS acceptance URL served by the local frontend. Start a worker only after
+checking the queue: it processes all eligible invitations, not just one test.
+See [web setup](../web/README.md#local-https-for-invitation-testing).
 
 ### 3. Configure the worker, then enable API invitations
 
@@ -65,6 +79,17 @@ try { dotnet run } finally { Pop-Location }
 ```
 
 Use the `WorkerRuntime` identity for that SQL connection, not the API or migration identity. For Azure hosting, use your platform's secure configuration/secret references and managed-identity SQL connection instead of development credentials.
+
+For local Development, the worker also supports .NET user secrets. They are
+stored unencrypted in the current user's profile and are not a production
+secret store. For example, set the SendGrid key without putting it in the
+repository or command history:
+
+```powershell
+$key = Read-Host -MaskInput 'SendGrid Mail Send API key'
+@{ Worker = @{ SendGridApiKey = $key } } | ConvertTo-Json | dotnet user-secrets set --project .\src\Identity.Worker\Identity.Worker.csproj
+$key = $null
+```
 
 After verifying the worker's configuration, add the following API settings and restart the API:
 

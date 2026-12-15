@@ -1,0 +1,10 @@
+@baseUrl = https://localhost:7225
+@accessToken = replace-with-access-token
+
+### Read enabled capabilities for the current deployment
+GET {{baseUrl}}/v1/capabilities
+Authorization: Bearer {{accessToken}}
+
+### Request a verification job for the authenticated subject (when explicitly enabled)
+POST {{baseUrl}}/v1/me/verification-email
+Authorization: Bearer {{accessToken}}

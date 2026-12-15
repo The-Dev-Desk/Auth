@@ -8,13 +8,24 @@ using Microsoft.AspNetCore.Authorization;
 
 namespace Identity.Api.Features.Catalog;
 
-/// <summary>Defines the tenant-scoped catalog endpoint mappings.</summary>
+/// <summary>Defines capability and tenant-scoped catalog endpoint mappings.</summary>
 internal static class CatalogEndpoints
 {
-    /// <summary>Maps tenant-scoped role and permission catalog endpoints.</summary>
+    /// <summary>Maps deployment capabilities and tenant-scoped catalog endpoints.</summary>
     /// <param name="app">The application on which to map the endpoints.</param>
-    public static void MapCatalog(this WebApplication app)
+    /// <param name="invitationsEnabled">Whether the invitation routes are mapped.</param>
+    public static void MapCatalog(this WebApplication app, bool invitationsEnabled)
     {
+        app.MapGet("/v1/capabilities", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(new CapabilitiesResponse(invitationsEnabled));
+        })
+            .WithSummary("Get enabled API capabilities")
+            .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
+            .RequireRateLimiting(IamHosting.OnboardingRateLimit)
+            .Produces<CapabilitiesResponse>().ProducesProblem(400).Produces(401).ProducesProblem(429);
+
         var group = app.MapGroup("/v1")
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
             .RequireRateLimiting(IamHosting.OnboardingRateLimit)

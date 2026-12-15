@@ -24,11 +24,12 @@ export function VerificationResult({ search }: { search: string }) {
               <Alert severity="error">The verification link may have expired or already been used.</Alert>
             )}
             <Typography>
-              Return to the app tab where you started and select <strong>I&apos;ve verified my email</strong>.
-              The app will confirm your verification status.
+              {success === 'false'
+                ? 'Return to the app tab where you started to request another verification email.'
+                : 'Return to the app tab where you started and continue. The app will confirm your verification status.'}
             </Typography>
             <Typography color="text.secondary">
-              If the check cannot complete, select <strong>Sign in again</strong> in your original app tab.
+              If your session has expired, sign in again in your original app tab.
               {success === 'false' && ' Contact your administrator if you still need help.'}
             </Typography>
           </Stack>

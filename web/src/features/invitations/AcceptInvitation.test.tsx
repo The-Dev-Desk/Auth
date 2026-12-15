@@ -17,9 +17,10 @@ it('sends the invitation secret only in the acceptance body and clears it on suc
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><AcceptInvitation api={api} subject="test-subject" /></MemoryRouter>
+      <MemoryRouter><AcceptInvitation api={api} subject="test-subject" email="member@example.test" /></MemoryRouter>
     </QueryClientProvider>,
   )
+  expect(screen.getByText('member@example.test')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }))
   await waitFor(() => expect(api).toHaveBeenCalledWith('/invitations/accept', { method: 'POST', body: { token: 'secret' } }))
   await waitFor(() => expect(getInvitation()).toBeNull())
@@ -40,4 +41,28 @@ it('explains an unavailable invitation without revealing its status', async () =
   fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }))
   expect(await screen.findByText(/Check that you signed in with the email/)).toBeTruthy()
   expect(getInvitation()).toBe('secret')
+})
+
+it.each([false, true, undefined])('retains the invitation after verification is rejected and accepts it on retry (%s)', async (emailVerified) => {
+  sessionStorage.clear()
+  history.replaceState({}, '', '/invitations/accept#secret')
+  captureInvitation()
+  const api = vi.fn()
+    .mockRejectedValueOnce(new ApiError(403, 'urn:identity:errors:identity-not-verified', 'Identity not verified'))
+    .mockResolvedValueOnce({ organizationId: 'org' })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter><AcceptInvitation api={api} subject="test-subject" emailVerified={emailVerified} /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  if (emailVerified === true) expect(screen.queryByText(/before accepting this invitation, verify/i)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }))
+  expect(await screen.findByText(/please verify your email, then try again/i)).toBeTruthy()
+  expect(screen.getByText(/before accepting this invitation, verify/i)).toBeTruthy()
+  expect(getInvitation()).toBe('secret')
+  fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }))
+  await waitFor(() => expect(getInvitation()).toBeNull())
+  expect(api).toHaveBeenCalledTimes(2)
 })

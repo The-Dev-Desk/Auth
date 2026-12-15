@@ -10,7 +10,10 @@ vi.mock('@auth0/auth0-react', () => ({
   useAuth0: () => ({ user: { email: 'member@example.test' } }),
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  sessionStorage.clear()
+})
 
 it('onboards an unregistered identity with an idempotency key', async () => {
   const mockApi = vi.fn()
@@ -33,7 +36,7 @@ it('onboards an unregistered identity with an idempotency key', async () => {
   })))
 })
 
-it.each([false, undefined])('requires email verification before showing the onboarding form (%s)', async (emailVerified) => {
+it.each([false, undefined])('shows onboarding and verification guidance with a stale or missing claim (%s)', async (emailVerified) => {
   const mockApi = vi.fn().mockRejectedValue(new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found'))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
@@ -42,23 +45,29 @@ it.each([false, undefined])('requires email verification before showing the onbo
     </QueryClientProvider>,
   )
 
-  expect(await screen.findByRole('heading', { name: 'Verify your email' })).toBeTruthy()
-  expect(screen.queryByRole('textbox', { name: /Organization name/ })).toBeNull()
+  expect(await screen.findByRole('textbox', { name: /Organization name/ })).toBeTruthy()
+  expect(screen.getByText(/before creating your organization, verify/i)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Request another email' })).toBeTruthy()
   expect(mockApi).toHaveBeenCalledTimes(1)
   expect(mockApi).toHaveBeenCalledWith('/me')
 })
 
-it('shows onboarding when the refreshed identity becomes verified', async () => {
-  const mockApi = vi.fn().mockRejectedValue(new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found'))
+it('allows retrying onboarding after the provider verifies the email, without changing the request key', async () => {
+  const mockApi = vi.fn()
+    .mockRejectedValueOnce(new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found'))
+    .mockRejectedValueOnce(new ApiError(403, 'urn:identity:errors:identity-not-verified', 'Identity not verified'))
+    .mockResolvedValue({ organizationId: 'new-org' })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const page = (emailVerified: boolean) => (
+  render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified={emailVerified} /></MemoryRouter>
-    </QueryClientProvider>
+      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified={false} /></MemoryRouter>
+    </QueryClientProvider>,
   )
-  const { rerender } = render(page(false))
 
-  expect(await screen.findByRole('heading', { name: 'Verify your email' })).toBeTruthy()
-  rerender(page(true))
-  expect(screen.getByRole('textbox', { name: /Organization name/ })).toBeTruthy()
+  fireEvent.change(await screen.findByRole('textbox', { name: /Organization name/ }), { target: { value: 'Example' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
+  expect(await screen.findByText(/please verify your email, then try again/i)).toBeTruthy()
+  const firstRequest = mockApi.mock.calls[1][1]
+  fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
+  await waitFor(() => expect(mockApi.mock.calls[2][1]).toEqual(firstRequest))
 })

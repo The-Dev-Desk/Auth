@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -9,7 +9,7 @@ const auth = vi.hoisted(() => ({
   loginWithRedirect: vi.fn(),
   getAccessTokenSilently: vi.fn(),
   isAuthenticated: false,
-  user: undefined as { sub: string; email: string; email_verified: boolean } | undefined,
+  user: undefined as { sub: string; email: string; email_verified?: boolean } | undefined,
 }))
 vi.mock('../brand', () => ({ brand: { name: 'Example Company', markUrl: '/brand/example.svg' } }))
 vi.mock('@auth0/auth0-react', () => ({
@@ -20,11 +20,12 @@ beforeEach(() => {
   auth.isAuthenticated = false
   auth.user = undefined
   auth.loginWithRedirect.mockReset().mockResolvedValue(undefined)
+  auth.getAccessTokenSilently.mockReset()
   sessionStorage.clear()
 })
 afterEach(cleanup)
 
-it('shows the brand and retains sign-in from the invitation route', () => {
+it('explains which account to use and retains the invitation route for sign-in and signup', () => {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={['/invitations/accept']}><App /></MemoryRouter>
@@ -32,37 +33,115 @@ it('shows the brand and retains sign-in from the invitation route', () => {
   )
 
   expect(screen.getByRole('link', { name: 'Example Company home' }).getAttribute('href')).toBe('/')
-  expect(screen.getByRole('heading', { name: 'Welcome to Example Company' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: "You've been invited" })).toBeTruthy()
+  expect(screen.getByText(/use the email address that received this invitation/i)).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Example Company home' }).querySelector('img')?.getAttribute('src')).toBe('/brand/example.svg')
   expect(screen.queryByText('Your account')).toBeNull()
   expect(screen.queryByText('Identity')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
   expect(auth.loginWithRedirect).toHaveBeenCalledWith({ appState: { returnTo: '/invitations/accept' } })
-})
-
-it('keeps an invitation through verification and shows acceptance after verification', async () => {
-  auth.isAuthenticated = true
-  auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: false }
-  sessionStorage.setItem('identity.invitation', 'secret')
-  const client = new QueryClient()
-  const page = () => (
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/invitations/accept']}><App /></MemoryRouter>
-    </QueryClientProvider>
-  )
-  const { rerender } = render(page())
-
-  expect(screen.getByRole('heading', { name: 'Verify your email' })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Accept invitation' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
   expect(auth.loginWithRedirect).toHaveBeenCalledWith({
     appState: { returnTo: '/invitations/accept' },
-    authorizationParams: { prompt: 'login' },
+    authorizationParams: { screen_hint: 'signup' },
   })
-  expect(sessionStorage.getItem('identity.invitation')).toBe('secret')
+})
 
-  auth.user = { ...auth.user, email_verified: true }
-  rerender(page())
+it('keeps the normal welcome screen outside the invitation route', () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/']}><App /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  expect(screen.getByRole('heading', { name: 'Welcome to Example Company' })).toBeTruthy()
+  expect(screen.getByText(/manage your organizations/i)).toBeTruthy()
+})
+
+it.each([false, undefined])('shows invitation acceptance without refreshing an unverified claim (%s)', (emailVerified) => {
+  auth.isAuthenticated = true
+  auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: emailVerified }
+  sessionStorage.setItem('identity.invitation', 'secret')
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/invitations/accept']}><App /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
   expect(screen.getByRole('button', { name: 'Accept invitation' })).toBeTruthy()
+  expect(screen.getByText(/before accepting this invitation, verify/i)).toBeTruthy()
+  expect(auth.getAccessTokenSilently).not.toHaveBeenCalled()
+  expect(sessionStorage.getItem('identity.invitation')).toBe('secret')
+})
+
+it('offers interactive recovery from a token timeout while retaining the invitation', async () => {
+  auth.isAuthenticated = true
+  auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: false }
+  auth.getAccessTokenSilently.mockRejectedValue(Object.assign(new Error('Timeout'), { error: 'timeout' }))
+  sessionStorage.setItem('identity.invitation', 'secret')
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/invitations/accept']}><App /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }))
+  await waitFor(() => expect(auth.loginWithRedirect).toHaveBeenCalledWith({
+    appState: { returnTo: '/invitations/accept' },
+  }))
+  expect(auth.getAccessTokenSilently).toHaveBeenCalledWith({ timeoutInSeconds: 10 })
+  expect(sessionStorage.getItem('identity.invitation')).toBe('secret')
+})
+
+it('offers sign-in recovery when no access token is available', async () => {
+  auth.isAuthenticated = true
+  auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: true }
+  auth.getAccessTokenSilently.mockResolvedValue('')
+  sessionStorage.setItem('identity.invitation', 'secret')
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/invitations/accept']}><App /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }))
+  expect(await screen.findByRole('button', { name: 'Sign in again' })).toBeTruthy()
+  expect(sessionStorage.getItem('identity.invitation')).toBe('secret')
+})
+
+it('reports when interactive recovery cannot start, without losing the invitation', async () => {
+  auth.isAuthenticated = true
+  auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: true }
+  auth.getAccessTokenSilently.mockRejectedValue(Object.assign(new Error('Login required'), { error: 'login_required' }))
+  auth.loginWithRedirect.mockRejectedValue(new Error('redirect failed'))
+  sessionStorage.setItem('identity.invitation', 'secret')
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/invitations/accept']}><App /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }))
+  expect(await screen.findByText(/unable to start sign-in/i)).toBeTruthy()
+  expect(sessionStorage.getItem('identity.invitation')).toBe('secret')
+})
+
+it('allows changing accounts without losing the invitation', async () => {
+  auth.isAuthenticated = true
+  auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: true }
+  sessionStorage.setItem('identity.invitation', 'secret')
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/invitations/accept']}><App /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in with another account' }))
+  await waitFor(() => expect(auth.loginWithRedirect).toHaveBeenCalledWith({
+    appState: { returnTo: '/invitations/accept' },
+    authorizationParams: { prompt: 'login' },
+  }))
   expect(sessionStorage.getItem('identity.invitation')).toBe('secret')
 })

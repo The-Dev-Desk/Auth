@@ -72,6 +72,26 @@ public sealed class OnboardingHttpTests(DatabaseFixture fixture) : HttpTestBase(
         Assert.Equal(2, identity.Calls);
     }
 
+    /// <summary>Allows retry with the same access token and idempotency key after provider-side verification.</summary>
+    [Fact]
+    public async Task RegistrationCanBeRetriedAfterProviderVerification()
+    {
+        using var key = RSA.Create(2048);
+        var identity = new FakeIdentityProvider { Verified = false };
+        using var factory = CreateFactory(key, identity);
+        using var client = CreateClient(factory);
+        var token = Token(key, Guid.NewGuid().ToString("N"));
+        using var unverified = await Send(client, token, "verification-retry", "Example");
+        Assert.Equal(HttpStatusCode.Forbidden, unverified.StatusCode);
+        Assert.Contains("identity-not-verified", await unverified.Content.ReadAsStringAsync());
+
+        identity.Verified = true;
+        using var created = await Send(client, token, "verification-retry", "Example");
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.NotNull(await created.Content.ReadFromJsonAsync<CreateOrganizationResponse>());
+        Assert.Equal(2, identity.Calls);
+    }
+
     /// <summary>Verifies anonymous and authenticated onboarding requests have separate rate-limit quotas.</summary>
     [Fact]
     public async Task RateLimitsAnonymousAndAuthenticatedRequestsSeparately()
