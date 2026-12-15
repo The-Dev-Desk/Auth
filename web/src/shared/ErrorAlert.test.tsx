@@ -6,7 +6,7 @@ import { ApiError } from './api'
 import { ErrorAlert } from './ErrorAlert'
 
 vi.mock('@auth0/auth0-react', () => ({ useAuth0: () => ({}) }))
-afterEach(() => { cleanup(); vi.useRealTimers() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers() })
 
 it('explains the retry delay and enables an explicit retry only after it expires', () => {
   vi.useFakeTimers()
@@ -22,4 +22,11 @@ it('explains the retry delay and enables an explicit retry only after it expires
   expect(retry).not.toHaveBeenCalled()
   fireEvent.click(button)
   expect(retry).toHaveBeenCalledOnce()
+})
+
+it('enables retry if the deadline passes before the effect runs', () => {
+  const now = Date.now()
+  vi.spyOn(Date, 'now').mockReturnValueOnce(now).mockReturnValue(now + 2000)
+  render(<MemoryRouter><ErrorAlert error={new ApiError(429, undefined, 'Too many requests', now + 1000)} onRetry={() => {}} /></MemoryRouter>)
+  expect(screen.getByRole('button', { name: 'Try again' }).hasAttribute('disabled')).toBe(false)
 })

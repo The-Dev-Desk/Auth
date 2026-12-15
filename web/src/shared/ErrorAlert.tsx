@@ -49,14 +49,14 @@ function RateLimitAlert({ retryAt, onRetry }: { retryAt?: number; onRetry?: () =
   const [now, setNow] = useState(Date.now)
   const seconds = retryAt === undefined ? undefined : Math.max(0, Math.ceil((retryAt - now) / 1000))
   useEffect(() => {
-    if (retryAt === undefined || retryAt <= Date.now()) return
-    let timer: ReturnType<typeof setTimeout>
+    if (retryAt === undefined) return
+    let timer: ReturnType<typeof setTimeout> | undefined
     const update = () => {
       const current = Date.now()
       if (current >= retryAt) setNow(current)
       else timer = setTimeout(update, Math.min(retryAt - current, 2_147_483_647))
     }
-    timer = setTimeout(update, Math.min(retryAt - Date.now(), 2_147_483_647))
+    update()
     return () => clearTimeout(timer)
   }, [retryAt])
   return (

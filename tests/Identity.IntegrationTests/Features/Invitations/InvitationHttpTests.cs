@@ -41,15 +41,22 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
         db.Add(new Invitation { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, Email = "Revoked@Example.invalid", NormalizedEmail = "REVOKED@EXAMPLE.INVALID",
             RoleCode = RoleCodes.User, CreatedByUserId = owner.UserId, TokenHash = new byte[32], Status = "revoked", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
         await db.SaveChangesAsync();
-        using var filtered = await GetTenant(client, "/v1/invitations?view=history&status=expired&email=EXPIRED", "Bearer", token, owner.OrganizationId);
-        Assert.Equal(HttpStatusCode.OK, filtered.StatusCode);
-        Assert.Equal(expiredId, Assert.Single((await filtered.Content.ReadFromJsonAsync<PageResponse<InvitationResponse>>())!.Items).Id);
-        using var none = await GetTenant(client, "/v1/invitations?view=pending&status=expired", "Bearer", token, owner.OrganizationId);
-        Assert.Empty((await none.Content.ReadFromJsonAsync<PageResponse<InvitationResponse>>())!.Items);
-        using var invalid = await GetTenant(client, "/v1/invitations?status=unknown", "Bearer", token, owner.OrganizationId);
-        using var duplicate = await GetTenant(client, "/v1/invitations?email=a&email=b", "Bearer", token, owner.OrganizationId);
-        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
+        try
+        {
+            using var filtered = await GetTenant(client, "/v1/invitations?view=history&status=expired&email=EXPIRED", "Bearer", token, owner.OrganizationId);
+            Assert.Equal(HttpStatusCode.OK, filtered.StatusCode);
+            Assert.Equal(expiredId, Assert.Single((await filtered.Content.ReadFromJsonAsync<PageResponse<InvitationResponse>>())!.Items).Id);
+            using var none = await GetTenant(client, "/v1/invitations?view=pending&status=expired", "Bearer", token, owner.OrganizationId);
+            Assert.Empty((await none.Content.ReadFromJsonAsync<PageResponse<InvitationResponse>>())!.Items);
+            using var invalid = await GetTenant(client, "/v1/invitations?status=unknown", "Bearer", token, owner.OrganizationId);
+            using var duplicate = await GetTenant(client, "/v1/invitations?email=a&email=b", "Bearer", token, owner.OrganizationId);
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
+        }
+        finally
+        {
+            await db.Invitations.Where(x => x.Id == expiredId).ExecuteDeleteAsync();
+        }
     }
 
     /// <summary>Retains an invitation when a different identity presents an already registered email.</summary>

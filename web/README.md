@@ -124,7 +124,8 @@ each new search starts on the first page. Ownership candidates are selected from
 the search suggestions. Recent search and membership results are cached in memory
 for 15 seconds and invalidated after changes; the API still checks eligibility.
 When the API supplies `Retry-After` with a rate-limit response, the client displays
-the wait and avoids repeating the affected request early. Search retries are
+the wait and avoids early requests sharing the affected API policy. Invitation-specific
+resend cooldowns remain separate. Search retries are
 explicit; mutations are never replayed automatically. Limits remain enforced by
 the API, and missing retry timing is reported without assuming a wait duration.
 Member details stack on narrow screens, and activity entries show a readable

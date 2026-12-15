@@ -48,16 +48,21 @@ describe('API client', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('honors Retry-After across tenant searches without blocking mutations or other searches', async () => {
+  it('honors a shared policy cooldown across reads and invitations without blocking unrelated endpoints', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
     const fetchMock = vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(new Response('{}', { status: 429, headers: { 'Retry-After': '10' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ type: 'urn:identity:errors:rate-limited' }), {
+        status: 429, headers: { 'Retry-After': '10', 'content-type': 'application/problem+json' },
+      }))
       .mockImplementation(async () => new Response('{}', { status: 200 }))
     const api = createApi(async () => 'token')
     await expect(api('/users?search=first')).rejects.toMatchObject({ status: 429, retryAt: Date.now() + 10_000 })
     await expect(api('/memberships?userId=1')).rejects.toMatchObject({ status: 429 })
     await expect(api('/users?search=second')).rejects.toMatchObject({ status: 429 })
+    await expect(api('/invitations?email=test')).rejects.toMatchObject({ status: 429 })
+    await expect(api('/audit-records?sort=recent')).rejects.toMatchObject({ status: 429 })
+    await expect(api('/invitations', { method: 'POST' })).rejects.toMatchObject({ status: 429 })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     await api('/me/organizations?search=test')
     await api('/memberships/1', { method: 'DELETE', expectedVersion: 1 })
@@ -68,16 +73,18 @@ describe('API client', () => {
     vi.useRealTimers()
   })
 
-  it('shares retry waits across changing invitation and activity filters', async () => {
+  it('keeps an invitation-specific resend cooldown separate from the shared policy', async () => {
     vi.useFakeTimers()
     const fetchMock = vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(new Response('{}', { status: 429, headers: { 'Retry-After': '10' } }))
-      .mockResolvedValueOnce(new Response('{}', { status: 429, headers: { 'Retry-After': '10' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ type: 'urn:identity:errors:invitation-resend-rate-limited' }), {
+        status: 429, headers: { 'Retry-After': '10', 'content-type': 'application/problem+json' },
+      }))
+      .mockResolvedValue(new Response('{}', { status: 200 }))
     const api = createApi(async () => 'token')
-    await expect(api('/invitations?email=one')).rejects.toMatchObject({ status: 429 })
-    await expect(api('/invitations?email=two')).rejects.toMatchObject({ status: 429 })
-    await expect(api('/audit-records?sort=recent')).rejects.toMatchObject({ status: 429 })
-    await expect(api('/audit-records?sort=recent&action=invitation.created')).rejects.toMatchObject({ status: 429 })
+    const options = { method: 'POST' as const }
+    await expect(api('/invitations/1/resend', options)).rejects.toMatchObject({ status: 429 })
+    await expect(api('/invitations/1/resend', options)).rejects.toMatchObject({ status: 429 })
+    await api('/audit-records?sort=recent')
     expect(fetchMock).toHaveBeenCalledTimes(2)
     vi.useRealTimers()
   })

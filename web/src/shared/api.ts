@@ -57,21 +57,30 @@ function retryTime(response: Response): number | undefined {
   return now + Math.max(0, date - (Number.isFinite(serverDate) ? serverDate : now))
 }
 
-function limitGroup(path: string, method: string): string {
-  if (method === 'GET' && (path.startsWith('/users?') || path.startsWith('/memberships?'))) return 'tenant-search'
-  if (method === 'GET' && path.startsWith('/me/organizations?')) return 'organization-search'
-  if (method === 'GET' && path.startsWith('/invitations?')) return 'invitation-search'
-  if (method === 'GET' && path.startsWith('/audit-records?')) return 'audit-search'
-  return `${method}:${path}`
+function policyGroup(path: string, method: string): string | undefined {
+  const endpoint = path.split('?')[0]
+  if (endpoint === '/invitations' || endpoint.startsWith('/invitations/')) return 'onboarding-policy'
+  if (method === 'GET' && (
+    endpoint === '/users' || endpoint.startsWith('/users/') || endpoint === '/memberships' ||
+    endpoint === '/audit-records' || endpoint === '/roles' || endpoint === '/permissions' ||
+    /^\/organizations\/[^/]+$/.test(endpoint)
+  )) return 'onboarding-policy'
+  if (method === 'POST' && (endpoint === '/organizations' || endpoint === '/onboarding/organizations')) return 'onboarding-policy'
+  return undefined
 }
 
 export function createApi(getToken: () => Promise<string>): ApiRequest {
   const limits = new Map<string, ApiError>()
   return async <T>(path: string, options: RequestOptions = {}): Promise<T> => {
-    const group = limitGroup(path, options.method ?? 'GET')
-    const limit = limits.get(group)
-    if (limit?.retryAt && limit.retryAt > Date.now()) throw limit
-    if (limit) limits.delete(group)
+    const method = options.method ?? 'GET'
+    const group = policyGroup(path, method)
+    const localGroup = `${method}:${path}`
+    for (const key of [group, localGroup]) {
+      if (!key) continue
+      const limit = limits.get(key)
+      if (limit?.retryAt && limit.retryAt > Date.now()) throw limit
+      if (limit) limits.delete(key)
+    }
     const token = await getToken()
     options.signal?.throwIfAborted()
     const headers = new Headers({ Authorization: `Bearer ${token}` })
@@ -98,7 +107,8 @@ export function createApi(getToken: () => Promise<string>): ApiRequest {
           : {}
       const error = new ApiError(response.status, problem.type, problem.title || `Request failed (${response.status})`,
         response.status === 429 ? retryTime(response) : undefined)
-      if (error.retryAt && error.retryAt > Date.now() && error.retryAt > (limits.get(group)?.retryAt ?? 0)) limits.set(group, error)
+      const key = group && error.problemType === 'urn:identity:errors:rate-limited' ? group : localGroup
+      if (error.retryAt && error.retryAt > Date.now() && error.retryAt > (limits.get(key)?.retryAt ?? 0)) limits.set(key, error)
       throw error
     }
     if (response.status === 204) return undefined as T
