@@ -53,7 +53,8 @@ internal static class IamHosting
 
         var audience = Required(builder.Configuration, "Iam:Audience");
         var settings = new Auth0Settings(issuer, Required(builder.Configuration, "Iam:Auth0ClientId"),
-            Required(builder.Configuration, "Iam:Auth0ClientSecret"), builder.Configuration["Iam:Auth0ManagementIssuer"]);
+            Required(builder.Configuration, "Iam:Auth0ClientSecret"), builder.Configuration["Iam:Auth0ManagementIssuer"],
+            builder.Configuration["Iam:Auth0VerificationEmailClientId"]);
         var mfa = new Auth0StepUpEvidence(issuer, Required(builder.Configuration, "Iam:TenantMfaClaimNamespace"),
             builder.Configuration.GetSection("Iam:TenantMfaAllowedClients").Get<string[]>() ?? [], TimeProvider.System,
             TimeSpan.FromHours(12));

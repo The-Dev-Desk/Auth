@@ -113,8 +113,18 @@ public sealed class DatabaseReadStoreTests(DatabaseFixture fixture)
         var tiedIds = new[] { Guid.NewGuid(), Guid.NewGuid() };
         var newestId = Guid.NewGuid();
         foreach (var (id, occurredAt) in new[] { (tiedIds[0], tiedTime), (tiedIds[1], tiedTime), (newestId, tiedTime.AddMinutes(1)) })
-            db.Add(new AuditRecord { Id = id, OrganizationId = organizationIds[0], ActorType = "user", ActorId = ownerId.ToString(), Action = "test",
-                TargetType = "user", TargetId = userId.ToString(), OccurredAt = occurredAt, CorrelationId = "test" });
+            db.Add(new AuditRecord
+            {
+                Id = id,
+                OrganizationId = organizationIds[0],
+                ActorType = "user",
+                ActorId = ownerId.ToString(),
+                Action = "test",
+                TargetType = "user",
+                TargetId = userId.ToString(),
+                OccurredAt = occurredAt,
+                CorrelationId = "test"
+            });
         await db.SaveChangesAsync();
         var recentFirst = (await audit.RecentAsync(organizationIds[0], null, 1, null, null, null, CancellationToken.None))!;
         var recentSecond = (await audit.RecentAsync(organizationIds[0], recentFirst.NextId, 1, null, null, null, CancellationToken.None))!;
@@ -152,6 +162,7 @@ public sealed class DatabaseReadStoreTests(DatabaseFixture fixture)
 
     private sealed class TestClock(DateTimeOffset now) : TimeProvider
     {
+        /// <inheritdoc />
         public override DateTimeOffset GetUtcNow() => now;
     }
 }

@@ -1,18 +1,21 @@
 import { Alert, Box, Container, Link, Stack, Typography } from '@mui/material'
 import { useEffect } from 'react'
 import { brand } from '../../brand'
+import { getInvitation } from '../invitations/invitationToken'
 
-const redirectToSignIn = () => window.location.replace('/?verification=complete')
+const redirectToApp = (path: string) => window.location.replace(path)
 
-export function VerificationResult({ search, redirect = redirectToSignIn }: {
+export function VerificationResult({ search, redirect = redirectToApp }: {
   search: string
-  redirect?: () => void
+  redirect?: (path: string) => void
 }) {
   const values = new URLSearchParams(search).getAll('success')
   const success = values.length === 1 ? values[0] : null
+  const hasInvitation = Boolean(getInvitation())
+  const returnTo = hasInvitation ? '/invitations/accept' : '/?verification=complete'
   useEffect(() => {
-    if (success === 'true') redirect()
-  }, [success, redirect])
+    if (success === 'true') redirect(returnTo)
+  }, [success, redirect, returnTo])
   const title = success === 'true'
     ? 'Email verification complete'
     : success === 'false'
@@ -33,11 +36,11 @@ export function VerificationResult({ search, redirect = redirectToSignIn }: {
               <Alert severity="error">The verification link may have expired or already been used.</Alert>
             )}
             {success === 'true' ? (
-              <Typography>Taking you to sign in. If you are not redirected, <Link href="/?verification=complete">continue to sign in</Link>.</Typography>
+              <Typography>Taking you back to the app. If you are not redirected, <Link href={returnTo}>continue</Link>.</Typography>
             ) : (
               <>
-                <Typography>Return to the app tab where you started to request another verification email or sign in again.</Typography>
-                <Typography color="text.secondary">Contact your administrator if you still need help.</Typography>
+                <Typography>Check your account or request another verification email.</Typography>
+                <Link href={hasInvitation ? '/invitations/accept' : '/'}>Continue to the app</Link>
               </>
             )}
           </Stack>

@@ -70,7 +70,12 @@ it('offers sign-in recovery when the verification email request is unauthorized'
 
 it('tells a new user to open the verification email and offers resend', () => {
   render(<MemoryRouter><VerificationHelp action="creating your organization" signup /></MemoryRouter>)
-  expect(screen.getByText(/check your inbox/i)).toBeTruthy()
+  expect(screen.getByText(/open the verification link/i)).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Request another email' })).toBeTruthy()
-  expect(screen.getByRole('link', { name: "I've verified my email" }).getAttribute('href')).toBe('/?verification=complete')
+  expect(screen.getByRole('link', { name: 'Continue' }).getAttribute('href')).toBe('/?verification=complete')
+})
+
+it('shows which inbox to check when the signed-in email is known', () => {
+  render(<MemoryRouter><VerificationHelp action="creating your organization" signup email="person@example.test" /></MemoryRouter>)
+  expect(screen.getByText('Check person@example.test for your verification link, then continue.')).toBeTruthy()
 })

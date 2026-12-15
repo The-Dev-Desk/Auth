@@ -36,10 +36,30 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
         var owner = (await response.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
         await using var db = CreateContext();
         var expiredId = Guid.NewGuid();
-        db.Add(new Invitation { Id = expiredId, OrganizationId = owner.OrganizationId, Email = "Expired@Example.invalid", NormalizedEmail = "EXPIRED@EXAMPLE.INVALID",
-            RoleCode = RoleCodes.User, CreatedByUserId = owner.UserId, TokenHash = new byte[32], Status = "pending", ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1) });
-        db.Add(new Invitation { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, Email = "Revoked@Example.invalid", NormalizedEmail = "REVOKED@EXAMPLE.INVALID",
-            RoleCode = RoleCodes.User, CreatedByUserId = owner.UserId, TokenHash = new byte[32], Status = "revoked", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
+        db.Add(new Invitation
+        {
+            Id = expiredId,
+            OrganizationId = owner.OrganizationId,
+            Email = "Expired@Example.invalid",
+            NormalizedEmail = "EXPIRED@EXAMPLE.INVALID",
+            RoleCode = RoleCodes.User,
+            CreatedByUserId = owner.UserId,
+            TokenHash = new byte[32],
+            Status = "pending",
+            ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1)
+        });
+        db.Add(new Invitation
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = owner.OrganizationId,
+            Email = "Revoked@Example.invalid",
+            NormalizedEmail = "REVOKED@EXAMPLE.INVALID",
+            RoleCode = RoleCodes.User,
+            CreatedByUserId = owner.UserId,
+            TokenHash = new byte[32],
+            Status = "revoked",
+            ExpiresAt = DateTimeOffset.UtcNow.AddDays(1)
+        });
         await db.SaveChangesAsync();
         try
         {

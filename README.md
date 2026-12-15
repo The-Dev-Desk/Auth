@@ -44,6 +44,7 @@ Replace the example branding using the [web branding guide](web/README.md#brandi
 
 Azure resources, networking, registry storage, logs, backups, alerts, and
 provider services may incur charges. Estimate costs and set budgets before
-provisioning; budgets are not spending limits. CI runs tests and validation;
-the development worker deployment and private-registry connectivity still need
-an end-to-end verification.
+provisioning; budgets are not spending limits. CI runs tests and validation and
+can deploy the development worker after successful checks on `main`; API and
+web deployments are not automated by this workflow. Verify invitation delivery
+and acceptance separately in each environment.

@@ -4,6 +4,8 @@ exports.onExecutePostLogin = async (event, api) => {
     const audience = event.secrets?.STEP_UP_AUDIENCE;
     const namespace = event.secrets?.STEP_UP_NAMESPACE;
     const configuredClients = event.secrets?.STEP_UP_CLIENT_IDS;
+    const localAudience = event.secrets?.STEP_UP_LOCAL_AUDIENCE;
+    const configuredLocalClients = event.secrets?.STEP_UP_LOCAL_CLIENT_IDS;
     let claimUri;
     try {
         claimUri = new URL(namespace);
@@ -18,7 +20,18 @@ exports.onExecutePostLogin = async (event, api) => {
     }
     const clients = configuredClients.split(',').map(value => value.trim()).filter(Boolean);
     if (!clients.length) throw new Error('Invalid step-up Action configuration.');
-    if (event.resource_server?.identifier !== audience || !clients.includes(event.client?.client_id) ||
+    const hasLocalConfiguration = localAudience !== undefined || configuredLocalClients !== undefined;
+    let localClients = [];
+    if (hasLocalConfiguration) {
+        if (typeof localAudience !== 'string' || !localAudience.trim() ||
+            typeof configuredLocalClients !== 'string' || !configuredLocalClients.trim())
+            throw new Error('Invalid step-up Action configuration.');
+        localClients = configuredLocalClients.split(',').map(value => value.trim()).filter(Boolean);
+        if (!localClients.length) throw new Error('Invalid step-up Action configuration.');
+    }
+    const audienceMatches = event.resource_server?.identifier === audience && clients.includes(event.client?.client_id) ||
+        hasLocalConfiguration && event.resource_server?.identifier === localAudience && localClients.includes(event.client?.client_id);
+    if (!audienceMatches ||
         event.transaction?.protocol !== 'oidc-basic-profile' || !event.session?.id || event.session.actor ||
         event.session.session_transfer || event.refresh_token) return;
 

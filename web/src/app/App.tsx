@@ -30,7 +30,7 @@ export function App() {
   const signInAfterVerification = async () => {
     setSignInError(false)
     try {
-      await loginWithRedirect({ appState: { returnTo: '/' } })
+      await loginWithRedirect({ appState: { returnTo: '/?verification=complete' } })
     } catch {
       setSignInError(true)
     }
@@ -44,7 +44,7 @@ export function App() {
               <Box component="img" src={brand.markUrl} alt="" sx={{ display: 'block', width: 36, height: 36, flexShrink: 0 }} />
               <Typography component="span" sx={{ fontSize: { xs: '1.1rem', sm: '1.25rem' }, fontWeight: 700, letterSpacing: '-0.035em' }}>{brand.name}</Typography>
             </Box>
-            {isAuthenticated && !verificationSignIn && <Button color="primary" onClick={() => {
+            {isAuthenticated && <Button color="primary" onClick={() => {
               clearInvitation()
               queryClient.clear()
               void logout({ logoutParams: { returnTo: window.location.origin } })
@@ -54,10 +54,10 @@ export function App() {
       </AppBar>
       <Container component="main" maxWidth="md" sx={{ px: { xs: 2, sm: 3 }, py: { xs: 3, sm: 7 } }}>
         <Box sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 2, sm: 5 }, minWidth: 0 }}>
-          {verificationSignIn ? (
+          {verificationSignIn && !isAuthenticated ? (
             <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
               <Typography component="h1" variant="h4">Continue to sign in</Typography>
-              <Typography>Sign in to continue. If you were accepting an invitation, return to your original app tab or open the invitation link again.</Typography>
+              <Typography>Sign in to continue setting up your account.</Typography>
               {signInError && <Alert severity="error">Unable to start sign-in. Please try again.</Alert>}
               <Button variant="contained" onClick={() => void signInAfterVerification()}>Sign in</Button>
             </Stack>
@@ -79,7 +79,7 @@ export function App() {
           ) : !user?.sub ? <Alert severity="error">Your authenticated identity has no subject.</Alert> : (
             <Routes>
               <Route path="/" element={<>
-                <Organizations api={api} subject={user.sub} emailVerified={user.email_verified} />
+                <Organizations api={api} subject={user.sub} email={user.email} emailVerified={user.email_verified} verificationContinued={verificationSignIn} />
                 <AccountDeletion api={api} subject={user.sub} signOut={async () => {
                   clearInvitation()
                   queryClient.clear()

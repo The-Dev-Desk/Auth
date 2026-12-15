@@ -51,6 +51,33 @@ The domain, SPA client ID and API Identifier are public configuration: Vite
 embeds them in the browser bundle. Do not put Management API secrets or other
 credentials in `VITE_` variables or source control.
 
+#### Shared local and development tenant
+
+When local and hosted development share a tenant, separate these resources:
+
+| Resource | Local | Hosted development |
+|---|---|---|
+| SPA | Local SPA application | Hosted development SPA application |
+| API / audience | Local API Identifier | Hosted development API Identifier |
+| Database connection | Local database connection | Hosted development database connection |
+| Profile-read client | Local machine-to-machine application | Hosted development machine-to-machine application |
+
+Auth0 connection names cannot be renamed. Replacing a connection creates new
+Auth0 subjects: existing SQL identities and organization memberships do not
+transfer, and an existing normalized email can block onboarding. Before any
+future connection replacement, plan SQL identity reconciliation or an
+authorized reset of the affected data.
+
+Each SPA is authorized only for its own API and connection. Keep its API's
+audience and allowed human client list aligned, and restart local hosts after
+changing configuration. The two connections separate accounts, not the tenant:
+Management API permissions such as `read:users` apply tenant-wide. Separate
+credentials limit credential sharing but do not enforce a connection-level
+security boundary. Use separate Auth0 tenants where strong isolation is needed.
+Auth0 tenant settings and email configuration remain shared.
+Auth0 API Identifiers cannot be renamed; use display names to label existing
+APIs without changing their identifiers.
+
 **Existing identities require a migration plan.** This application keys local
 external identities by the exact issuer and subject, and also uses the issuer
 for idempotency and provider-log state. Switching the login domain changes the
@@ -89,9 +116,19 @@ success. Do not grant the scope to the SPA.
 
 Configure and enable the Auth0 verification email template, provider and
 verification redirect for your environment. Point the redirect to the public
-HTTPS SPA's `/email-verification` page. Successful verification leads to the
-app's sign-in screen; failed or ambiguous results show recovery guidance. The
+HTTPS SPA's `/email-verification` page. Successful verification returns to the
+app; users without an available session are asked to sign in. Failed or
+ambiguous results offer a path back to the app. Ensure each environment's
+verification redirect leads to the intended SPA and database. The
 SPA and API do not treat the redirect as proof that an identity is verified.
+When environments share an Auth0 tenant, use separate SPA applications and
+configure the verification template's Redirect To field to select a fixed URL
+for each application. Auth0's redirect customization is plan- and tenant-dependent.
+For resend, set `Iam:Auth0VerificationEmailClientId` on each API to its own
+SPA's client ID; this is distinct from the Management API client ID. If omitted,
+Auth0 chooses the default application, which may redirect to a different
+environment. Restart the API after changing this setting. A localhost redirect
+works only on the computer running the local SPA.
 The
 [Auth0 verification job endpoint](https://auth0.com/docs/api/management/v2/jobs/post-verification-email)
 returns 201 when a job is created; neither that response nor this API's 202
@@ -122,9 +159,15 @@ Outside that Development configuration, enforcement defaults to `true`. `Iam:Ten
    | `STEP_UP_AUDIENCE` | The exact API Identifier used by `Iam:Audience` |
    | `STEP_UP_NAMESPACE` | A canonical HTTPS namespace ending in `/`, such as `https://claims.example.com/auth/` |
    | `STEP_UP_CLIENT_IDS` | Comma-separated end-user application Client IDs allowed to receive MFA evidence |
+   | `STEP_UP_LOCAL_AUDIENCE` | Optional second API Identifier, for example `https://local-api.example.com/` |
+   | `STEP_UP_LOCAL_CLIENT_IDS` | Required with `STEP_UP_LOCAL_AUDIENCE`; comma-separated clients for that audience |
 
 4. Deploy the Action and attach it to the **Login flow**. Configure the same namespace and Client IDs in `Iam:TenantMfaClaimNamespace` and `Iam:TenantMfaAllowedClients`.
 5. Sign in interactively with MFA and verify the access token contains the Action's namespaced `mfa_at` and `mfa_factor` claims. Do not copy tokens into public JWT inspection sites or logs.
+
+The optional local settings must be provided together. The Action emits evidence
+only for a matching audience/client pair; the original settings continue to
+work without the local pair. Verify both environments after deploying changes.
 
 The Action records provider-issued evidence; **it does not itself enable or enforce MFA**. When enforcement is enabled, administrative access, organization creation, and administrator invitation acceptance require supported evidence no older than 12 hours. Refresh-token exchanges do not receive these Action claims; reauthenticate interactively when needed. Missing, stale, future, duplicated, or unsupported evidence fails closed. Verify the actual tenant behavior before release.
 

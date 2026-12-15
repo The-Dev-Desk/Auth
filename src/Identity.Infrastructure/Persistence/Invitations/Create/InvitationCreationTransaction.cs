@@ -6,6 +6,7 @@ using Identity.Infrastructure.Persistence.Authorization;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Entities;
 using Identity.Infrastructure.Persistence.Idempotency;
+using Identity.Infrastructure.Persistence.Memberships;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -49,10 +50,7 @@ internal sealed class InvitationCreationTransaction(IdentityDbContext db, IDbCon
 
     /// <inheritdoc />
     public Task<bool> IsActiveMemberAsync(CancellationToken cancellationToken) =>
-        (from membership in db.Set<Membership>().AsNoTracking()
-         join user in db.Set<User>().AsNoTracking() on membership.UserId equals user.Id
-         where membership.OrganizationId == input.OrganizationId && membership.IsActive && user.NormalizedEmail == normalizedEmail
-         select user.Id).AnyAsync(cancellationToken);
+        ActiveMembershipLookup.ExistsAsync(db, input.OrganizationId, normalizedEmail, cancellationToken);
 
     /// <inheritdoc />
     public async Task<bool> ExpireAndCheckPendingAsync(CancellationToken cancellationToken)

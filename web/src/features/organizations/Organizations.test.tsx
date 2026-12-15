@@ -203,7 +203,7 @@ it('shows check-email guidance and resend instead of onboarding for an explicitl
     </QueryClientProvider>,
   )
 
-  expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Verify your email' })).toBeTruthy()
   expect(screen.queryByRole('textbox', { name: /Organization name/ })).toBeNull()
   expect(screen.getByRole('button', { name: 'Request another email' })).toBeTruthy()
   expect(mockApi).toHaveBeenCalledTimes(1)
@@ -239,8 +239,41 @@ it('allows retrying onboarding after the provider verifies the email, without ch
 
   fireEvent.change(await screen.findByRole('textbox', { name: /Organization name/ }), { target: { value: 'Example' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
-  expect(await screen.findByText(/please verify your email, then try again/i)).toBeTruthy()
+  expect(await screen.findByText(/your email isn’t verified yet/i)).toBeTruthy()
   const firstRequest = mockApi.mock.calls[1][1]
   fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
   await waitFor(() => expect(mockApi.mock.calls[2][1]).toEqual(firstRequest))
+})
+
+it('does not treat a verification redirect as proof that the email is verified', async () => {
+  const mockApi = vi.fn()
+    .mockRejectedValueOnce(new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found'))
+    .mockRejectedValueOnce(new ApiError(403, 'urn:identity:errors:identity-not-verified', 'Identity not verified'))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified={false} verificationContinued /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  fireEvent.change(await screen.findByRole('textbox', { name: /Organization name/ }), { target: { value: 'Example' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
+  expect(await screen.findByText(/your email isn’t verified yet/i)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Request another email' })).toBeTruthy()
+  expect(mockApi).toHaveBeenCalledWith('/onboarding/organizations', expect.anything())
+})
+
+it('keeps verification and first-organization setup accessible', async () => {
+  const api = vi.fn().mockRejectedValue(new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found'))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const page = (verificationContinued: boolean) => <QueryClientProvider client={client}><MemoryRouter>
+    <Organizations api={api} subject="test-subject" emailVerified={false} verificationContinued={verificationContinued} />
+  </MemoryRouter></QueryClientProvider>
+  const { baseElement, rerender } = render(page(false))
+  await screen.findByRole('heading', { name: 'Verify your email' })
+  const options = { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } }
+  expect((await axe.run(baseElement, options)).violations).toEqual([])
+  rerender(page(true))
+  expect(screen.getByRole('heading', { name: 'Set up your organization' })).toBeTruthy()
+  expect((await axe.run(baseElement, options)).violations).toEqual([])
 })
