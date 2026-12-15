@@ -3,6 +3,7 @@ using Identity.Application.Features.Invitations.Accept;
 using Identity.Application.Features.Invitations.Create;
 using Identity.Application.Features.Invitations.Revoke;
 using Identity.Application.Features.Invitations.Secrets;
+using Identity.Application.Features.Memberships.Remove;
 using Identity.Application.Features.Onboarding;
 using Identity.Application.Identity;
 using Identity.Domain;
@@ -12,6 +13,7 @@ using Identity.Infrastructure.Persistence.Invitations;
 using Identity.Infrastructure.Persistence.Invitations.Accept;
 using Identity.Infrastructure.Persistence.Invitations.Create;
 using Identity.Infrastructure.Persistence.Invitations.Revoke;
+using Identity.Infrastructure.Persistence.Memberships;
 using Identity.Infrastructure.Persistence.Onboarding;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -55,6 +57,23 @@ public sealed class DatabaseInvitationWorkflowTests(DatabaseFixture fixture)
         Assert.Equal(InvitationAcceptanceStatus.Replayed, (await Accept(invited)).Status);
         Assert.False(await db.Set<OutboxSecret>().AnyAsync(x => x.InvitationId == first.Invitation.Id));
         Assert.Equal(1, await db.Set<AuditRecord>().CountAsync(x => x.OrganizationId == organization.OrganizationId && x.Action == "invitation.accepted"));
+
+        var membership = await db.Set<Membership>().AsNoTracking()
+            .SingleAsync(x => x.OrganizationId == organization.OrganizationId && x.UserId == accepted.UserId);
+        var remove = new RemoveMembershipService(new MembershipMutationStore(db, TimeProvider.System));
+        Assert.Equal(MembershipRemovalStatus.Removed, await remove.RemoveAsync(new(owner.Issuer, owner.Subject,
+            organization.OrganizationId, membership.Id, membership.Version, "test")));
+        db.ChangeTracker.Clear();
+        var reinvitation = await Create(invited.Email, "reinvite");
+        Assert.Equal(InvitationCreationStatus.Created, reinvitation.Status);
+        db.ChangeTracker.Clear();
+        var reaccepted = await new AcceptInvitationService(new TestIdentityProvider(invited),
+            new InvitationAcceptanceStore(db, TimeProvider.System), TimeProvider.System)
+            .AcceptAsync(invited.Issuer, invited.Subject, InvitationToken.Encode(reinvitation.Invitation!.Id,
+                protector.Tokens[reinvitation.Invitation.Id]), "test", false, CancellationToken.None);
+        Assert.Equal(InvitationAcceptanceStatus.Accepted, reaccepted.Status);
+        Assert.Equal(accepted.UserId, reaccepted.UserId);
+        Assert.Equal(1, await db.Set<Membership>().CountAsync(x => x.OrganizationId == organization.OrganizationId && x.UserId == accepted.UserId));
 
         db.ChangeTracker.Clear();
         var second = await Create("revoked@example.invalid", "revoke");

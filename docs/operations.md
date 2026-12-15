@@ -10,6 +10,11 @@ resources until its deployment behavior and plan have been reviewed.
 
 Provision existing subnets/private DNS, database users and role memberships, secret values, image access, backups, and alert destinations separately. Principal IDs are used for role assignments; Client IDs select user-assigned identities. Review obsolete grants, egress, regional availability, cost, and effective permissions. Serialize migration executions and restrict migration-job permissions. Mock-plan checks do not verify Azure identity, networking, permissions, or probe isolation.
 
+Apply the membership-removal migration before deploying an API that permits
+removing a user's final membership. Rolling that migration back is blocked
+while any user has no memberships; reconcile those users before attempting a
+downgrade. Do not delete user accounts or data merely to make rollback possible.
+
 The API, web, worker, and migration images update their OS packages during the build. Rebuild all images regularly with fresh base images and without cached package-update layers (for example, `docker build --pull --no-cache` with the appropriate Dockerfile), then scan and review each resulting image before deploying its digest. Previously built images are not patched automatically.
 
 ### Deployment automation
@@ -143,6 +148,227 @@ There is no runtime platform-recovery HTTP surface. Use individually attributabl
 
 These procedures require target-environment provisioning and rehearsal. Preserve any existing audit archive until a separately approved replacement demonstrates equivalent retention, integrity, access, and recovery.
 
+### Organization and identity lifecycle policy
+
+The following is the target policy for the MVP, subject to legal and privacy
+review. A limited Development-only implementation is described below; the
+production deletion and retention policy is not implemented:
+
+- **Organization closure:** Only the Owner can close an organization. Access
+  stops immediately and the Owner can restore it during a 30-day recovery period.
+  After that period, its data is eligible for permanent deletion, subject to
+  applicable legal holds and other approved exceptions.
+- **Account deletion:** A user must transfer ownership of every owned
+  organization before deleting their account. An archived organization must be
+  restored before ownership can be transferred; otherwise the user must wait
+  until the organization is permanently deleted. Deletion removes remaining
+  memberships, disables application access, signs the user out of this
+  application, and coordinates deletion of the Auth0 identity. Provider-wide
+  session revocation is deferred because it requires an Auth0 Enterprise plan.
+  Removing an individual membership is not account deletion.
+- **Backups:** Target removal of deleted data from backups within 90 days after
+  deletion from the primary system, subject to approved holds and exceptions.
+  A restored backup must not resurrect previously deleted data or access.
+- **Audit:** Target 12 months from the event, subject to approved legal holds
+  and other applicable requirements. Retain only what is needed for security,
+  compliance, and operations; prefer pseudonymous identifiers and avoid names
+  and email addresses where they are not needed. Pseudonymous identifiers can
+  still be personal data. Existing runtime audit records remain append-only;
+  handling of existing personal data and the legal-hold process must be
+  designed and reviewed before production deletion or audit cleanup is enabled.
+
+By default, archived organizations and memberships are retained without automatic
+purge. A development-only coordinator,
+`OrganizationDeletionCoordinator`, takes an independent database context, an
+injected clock, and the enrolled user's fixed journal path. Never initialize a
+missing journal after enrollment or restore. `DeleteAsync` takes a stable unique operation ID,
+organization ID, expected version, and cancellation token. It requires a connection
+assigned only to `OrganizationDeletionRuntime`; no runtime identity is assigned
+that role by the migration. It removes memberships, invitations, outbox secrets,
+and the organization after at least 30 days, but keeps users and audit records.
+An audit-only key retains the original organization ID; existing audit content
+may still identify people or the organization. Both the injected and SQL Server
+clocks must pass the deadline, and null legacy archive times are ineligible.
+EF callers inserting organizations directly must save them before inserting
+their audit events, so the database trigger can create the audit key first.
+The purge and operation marker commit in the same SQL transaction. The journal
+is committed only after SQL confirms success. A confirmed no-op cancels the
+intent; an exception or request cancellation after recording intent leaves it
+pending. Its `EnsureSafeAsync` checks organization journal entries and SQL markers and commits a pending entry only
+when the matching marker and deleted state are proven. Missing or conflicting
+evidence blocks further deletions; never cancel an uncertain intent.
+
+Integration must prevent all database exposure and uncoordinated deletion or
+restore while reconciliation runs, and every coordinator must use the same
+canonical journal path and its `.lock` file. The lock only coordinates
+cooperating callers; it does not block direct SQL or external restores. Keep
+the journal independently protected from database backup/restore and loss;
+the local file is neither tamper-proof nor a production deletion journal.
+If both the database and journal are reverted to an earlier consistent state,
+this coordinator cannot detect the loss; independent integrity and freshness
+controls are required.
+The `DevelopmentDeletionRecoveryGuard` takes independent
+organization-verification and account-recovery contexts for the same database
+and the existing journal path. Its `EnsureSafeAsync` holds the same sidecar lock,
+compares both marker inventories with the journal, and verifies all non-cancelled
+entries before committing proven pending entries. A blocked but unfinalized
+account remains unresolved even if its journal says committed. Account recovery
+reads include sensitive provider identifiers; do not log them. Local completion
+does not prove provider-side deletion. The organization purge worker uses the
+shared guard with a separately authorized account-recovery connection.
+The organization-verification context can use the unassigned
+`OrganizationDeletionRecoveryRuntime` role, which can execute only
+`dbo.usp_ListOrganizationDeletionMarkers` and `dbo.usp_VerifyOrganizationDeletion`,
+not the deletion procedure or underlying tables. The mutation role can also
+execute these read procedures for coordinator compatibility; no identity is
+assigned either role by the migrations.
+Do not use the organization-only check or `LocalDeletionRecoveryGuard` alone as
+the cross-kind exposure gate.
+Enrolled API and worker hosts run the shared guard before starting. These
+primitives alone are not a production deletion workflow. Migrations refuse unsafe marker or audit downgrade.
+The unregistered, unscheduled SQL primitive `AccountDeletionStore` does not
+itself write or reconcile the deletion journal.
+`PrepareAsync(issuer, subject, operationId, correlationId, cancellationToken)`
+requires a stable caller-supplied operation ID and atomically checks ownership,
+blocks the account and records the request. `CompleteAsync(userId, operationId,
+correlationId, cancellationToken)` removes memberships and anonymizes the local
+profile. The disabled user and provider identity links remain as a blocking
+tombstone, including for invitation foreign keys. Historical audits and
+invitations may still contain personal information; idempotency records can
+retain principal hashes and response data, and provider-event receipts,
+provider logs, operational logs, and backups may also contain identifying
+information. The migrations grant mutation only to the unassigned
+`AccountDeletionRuntime` role. The separate, unassigned
+`AccountDeletionRecoveryRuntime` role can only execute
+`ListRequestsAsync(cancellationToken)` and
+`VerifyAsync(operationId, userId, cancellationToken)` through their SQL
+procedures; it cannot modify or directly read the underlying tables. The list
+includes every linked issuer and subject, which must be protected from logs and
+API responses. Identity-link evidence also retains issuer and subject; existing
+requests are backfilled from their links at migration time, so earlier link loss
+cannot be detected by this evidence. Verification rejects
+inconsistent state and missing, changed, or newly added identity links;
+completed requests additionally require an anonymized profile and no memberships.
+The `AccountDeletionCoordinator` accepts separate mutation,
+account-read, and organization-verification contexts for the same database,
+a provider, and the canonical journal path. `PrepareAsync(operationId, userId,
+issuer, subject, correlationId, cancellationToken)` records intent and checks
+the identity and user together under the core lock. Its
+`RetryAsync(operationId, userId, correlationId, cancellationToken)` retries all linked provider
+identities before finalizing and committing the journal. Both use the shared
+journal sidecar lock. Once a durable request exists, a later processor can
+resume without the original client; missing provider identities must be treated
+as success by the provider adapter. A pending intent without a matching SQL
+request remains blocked for manual reconciliation: it could represent an
+uncertain commit or a database restored before that commit. It must not be
+cancelled or automatically replayed solely because the marker is absent.
+Neither the coordinator nor local completion proves provider session revocation.
+
+### Opt-in local development deletion and purge
+
+This protocol is for one local machine and one OS user only. It is not a production
+backup, restore, deletion, or isolation guarantee. The API and worker must run as
+the same user, use the same local profile and database, and retain the same
+`<user-profile>\.identity\development-deletion` directory. All hosts must use
+this version of the enrollment-aware application. Do not copy or
+redirect it between users or machines. **Stop every API, worker, and direct SQL
+client before enrollment or any database restore**, and keep them stopped until
+the restore completes. Forced online restores and uncoordinated direct SQL are
+unsupported. The local locks cannot stop SQL Server or non-cooperating clients.
+Protect this directory independently of database backups. Loss or rollback of
+both its sentinel and journal is unsupported and can allow data resurrection.
+
+With all hosts stopped, explicitly initialize once in a Development shell:
+
+```powershell
+$env:DOTNET_ENVIRONMENT = 'Development'
+dotnet run --project src\Identity.Worker -- --initialize-development-deletion
+```
+
+The command creates a fixed enrollment sentinel and journal and refuses existing
+files; startup never creates either. A partially initialized enrollment fails
+closed. Do not rerun initialization or replace a missing file after a restore.
+Once enrolled, all API and worker starts inspect the sentinel regardless of
+feature flags; a missing journal, invalid state, or non-Development environment
+blocks startup. Enrollment is not a per-process switch.
+
+Configure `ConnectionStrings:Identity`, `IdentityOrganizationRecovery`, and
+`IdentityAccountRecovery` on every enrolled host, all targeting the same
+loopback SQL Server database (`localhost` or a loopback IP, optionally with a
+port or instance). Remote SQL, failover partners, tunnels, proxies, and SQL
+routing to remote servers are unsupported. The latter two connections must use the separately granted, unassigned
+`OrganizationDeletionRecoveryRuntime` and `AccountDeletionRecoveryRuntime`
+roles. Before either host exposes the database, the shared guard compares all
+markers with the fixed journal. If the journal contains a pending account
+intent, first start the worker with `ConnectionStrings:IdentityAccountDeletion`
+using the dedicated account mutation role and explicit **development Auth0
+tenant** credentials in `Worker:Auth0Issuer`, `Worker:Auth0ClientId`,
+`Worker:Auth0ClientSecret`, and, if required, `Worker:Auth0ManagementIssuer`.
+This stage can delete identities in that tenant: use a dedicated test tenant,
+never production credentials or real user identities. It attempts bounded,
+non-listening recovery of
+proven requests before the shared guard. Any failure, missing or conflicting
+marker, unresolved operation, or excessive backlog prevents startup; never
+cancel an uncertain intent. Recovery takes the enrollment lock exclusively:
+stop every enrolled API and worker before restarting the worker, then restart
+the API after recovery. If another host remains open, recovery fails closed.
+
+The migrations create these roles but do not grant them to any database user.
+A database administrator must create separate development-only principals and
+grant the corresponding roles before configuring their connection strings.
+For example, after creating the named database users:
+
+```sql
+ALTER ROLE OrganizationDeletionRecoveryRuntime ADD MEMBER [identity_dev_org_recovery];
+ALTER ROLE AccountDeletionRecoveryRuntime ADD MEMBER [identity_dev_account_recovery];
+ALTER ROLE OrganizationDeletionRuntime ADD MEMBER [identity_dev_org_deletion];
+ALTER ROLE AccountDeletionRuntime ADD MEMBER [identity_dev_account_deletion];
+```
+
+Use the recovery principals for the two recovery connections and the mutation
+principals only for their respective deletion connections. Do not assign these
+roles to the ordinary API or worker database principals.
+
+Account deletion is separately opt-in: set `Iam:AccountDeletionEnabled` on the
+Development API and `Worker:AccountDeletionEnabled` on the Development worker,
+and configure `ConnectionStrings:IdentityAccountDeletion` on both hosts.
+The worker uses the explicit development Auth0 settings above; its issuer must
+match `Iam:Issuer`. The API advertises `accountDeletion` only while the matching
+worker holds a fresh per-database lease. A stopped or failed worker makes the
+route return `503`; a stalled worker's lease expires after two minutes without
+progress. A request already durably accepted remains pending.
+Never point these settings at production identities. Test provider replacements
+do not activate the worker lease. Account deletion leasing is unavailable on macOS.
+
+Organization purge remains off unless `Worker:OrganizationDeletionEnabled` is
+explicitly true in Development. The worker also requires
+`ConnectionStrings:IdentityOrganizationDeletion` using the dedicated
+`OrganizationDeletionRuntime` role. It checks at most
+`Worker:OrganizationDeletionBatchSize` candidates per pass (default 25, range
+1–100), at `Worker:OrganizationDeletionIntervalSeconds` intervals (default 60,
+range 5–3600). SQL independently rechecks version, archive status, and both
+clocks before each purge. It may delete only after at least 30 days; there is no
+guarantee of deletion at the deadline. The authenticated `/v1/capabilities`
+response's `organizationDeletion` is true only while a matching local purge
+worker holds its lease; it is not a deadline or health guarantee.
+An already-running purge worker defers its remaining batch until the next interval
+when all evidence is valid but a pending account deletion is proven blocked.
+It rechecks under the journal lock before each organization; missing, conflicting,
+or otherwise unproven evidence still stops the worker. Lock contention is retried
+for at most 125 seconds before failing closed. Startup verification remains strict.
+New archives record their UTC archival time; organizations archived
+before timestamp tracking have no assumed timestamp. Bearer authentication
+rejects tokens linked to a disabled local account, but disabling an account
+does not itself delete it or revoke provider sessions. Authentication requires
+the identity database to check account status and fails closed if that check
+cannot be completed. Before enabling deletion,
+review the audit/foreign-key strategy, backup
+retention and restore process, and legal-hold handling. Verify that deleting an
+Auth0 identity cannot unexpectedly affect other applications, and ensure
+existing access tokens cannot continue to grant application access. Define a
+safe, communicated transition for organizations archived before recovery
+deadlines are tracked; do not retroactively purge them based on an assumed date.
+
 ### Release checklist
 
 For a development-versus-production comparison and trackable tasks, see
@@ -151,7 +377,7 @@ For a development-versus-production comparison and trackable tasks, see
 Before protecting real data, verify:
 
 - Tenant isolation and the role matrix, including MFA and delegated permissions.
-- Ownership, last-membership, invitation, and audit invariants under concurrency and restricted SQL identities.
+- Ownership, membership removal, invitation, and audit behavior under concurrency and restricted SQL identities.
 - Live Auth0 verified-email/MFA behavior, SendGrid delivery, Key Vault rotation, and real-provider log pagination.
 - Azure SQL semantics, private networking, TLS, effective permissions, and isolated health probes.
 - Automated certificate renewal and rotation, and rate limiting that remains effective across clients and replicas.

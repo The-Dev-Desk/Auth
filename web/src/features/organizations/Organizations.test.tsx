@@ -15,6 +15,58 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
+it('lists owned archived organizations and restores the selected version', async () => {
+  const mockApi = vi.fn(async (path: string) => {
+    if (path === '/me') return { id: 'user' }
+    if (path === '/capabilities') return { organizationDeletion: false }
+    if (path.startsWith('/me/organizations')) return { items: [], nextCursor: null }
+    if (path.startsWith('/me/archived-organizations')) return { items: [{ id: 'archived', name: 'Archived org', version: 3 }], nextCursor: null }
+    return { version: 4 }
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter><Organizations api={mockApi as ApiRequest} subject="test-subject" emailVerified /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  expect(await screen.findByText('Archived org')).toBeTruthy()
+  expect(await screen.findByText('Automatic deletion is not configured.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+  await waitFor(() => expect(mockApi).toHaveBeenCalledWith('/organizations/archived/restore', {
+    method: 'POST', expectedVersion: 3,
+  }))
+})
+
+it('explains the recovery period when automatic deletion is enabled', async () => {
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path === '/me') return { id: 'user' } as T
+    if (path === '/capabilities') return { organizationDeletion: true } as T
+    if (path.startsWith('/me/archived-organizations')) return { items: [{ id: 'archived', name: 'Archived org', version: 3 }], nextCursor: null } as T
+    return { items: [], nextCursor: null } as T
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <Organizations api={api} subject="test-subject" emailVerified />
+  </MemoryRouter></QueryClientProvider>)
+  expect(await screen.findByText(/older archives without an archive date are retained/i)).toBeTruthy()
+})
+
+it('does not claim automatic deletion is disabled when its status cannot be checked', async () => {
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path === '/me') return { id: 'user' } as T
+    if (path === '/capabilities') throw new Error('unavailable')
+    if (path.startsWith('/me/archived-organizations')) return { items: [{ id: 'archived', name: 'Archived org', version: 3 }], nextCursor: null } as T
+    return { items: [], nextCursor: null } as T
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <Organizations api={api} subject="test-subject" emailVerified />
+  </MemoryRouter></QueryClientProvider>)
+  expect(await screen.findByText(/could not check whether automatic deletion is enabled/i)).toBeTruthy()
+  expect(screen.queryByText('Automatic deletion is not configured.')).toBeNull()
+})
+
 it('onboards an unregistered identity with an idempotency key', async () => {
   const mockApi = vi.fn()
     .mockRejectedValueOnce(new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found'))

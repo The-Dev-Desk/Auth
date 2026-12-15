@@ -42,14 +42,12 @@ public sealed class RemoveMembershipService(IMembershipMutationStore store)
         if (state.Version != expectedVersion)
             return MembershipRemovalStatus.PreconditionFailed;
 
-        var context = await transaction.ReadRemovalContextAsync(organizationId, state.Membership.UserId, cancellationToken);
+        var ownerUserId = await transaction.ReadOrganizationOwnerAsync(organizationId, cancellationToken);
 
-        switch (state.Membership.EvaluateRemoval(context.OwnerUserId, context.MembershipCount))
+        switch (state.Membership.EvaluateRemoval(ownerUserId))
         {
             case MembershipRemovalDecision.OwnerRemovalProhibited:
                 return MembershipRemovalStatus.OwnerRemovalProhibited;
-            case MembershipRemovalDecision.LastMembershipProhibited:
-                return MembershipRemovalStatus.LastMembershipProhibited;
             case MembershipRemovalDecision.Allowed:
                 break;
             default:

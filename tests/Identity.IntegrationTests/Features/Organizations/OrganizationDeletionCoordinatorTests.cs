@@ -1,0 +1,341 @@
+using Identity.Infrastructure.Persistence.Auditing;
+using Identity.Infrastructure.Persistence.Database;
+using Identity.Infrastructure.Persistence.Operations;
+using Identity.Infrastructure.Persistence.Organizations.Deletion;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Identity.IntegrationTests.Features.Organizations;
+
+/// <summary>Exercises journal-backed deletion and reconciliation against disposable SQL Server.</summary>
+/// <param name="fixture">The SQL Server fixture.</param>
+[Collection(DatabaseCollection.Name)]
+public sealed class OrganizationDeletionCoordinatorTests(DatabaseFixture fixture)
+{
+    /// <summary>Commits the journal only after the organization and marker are atomically persisted.</summary>
+    [Fact]
+    public async Task DeletesAndVerifiesCommittedOperation()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (organization, owner) = await SeedAsync(db);
+            var audit = AuditRecords.ForUser(organization, owner, "history", "organization", organization,
+                DateTimeOffset.UtcNow, "test");
+            db.Add(audit);
+            await db.SaveChangesAsync();
+            var operation = Guid.NewGuid();
+            var coordinator = new OrganizationDeletionCoordinator(db, TimeProvider.System, path);
+            await coordinator.DeleteAsync(operation, organization, 1, CancellationToken.None);
+            await coordinator.EnsureSafeAsync(CancellationToken.None);
+            await coordinator.DeleteAsync(operation, organization, 1, CancellationToken.None);
+            Assert.Equal("committed", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+            Assert.False(await db.Organizations.AnyAsync(x => x.Id == organization));
+            Assert.True(await db.AuditRecords.AnyAsync(x => x.Id == audit.Id));
+            Assert.True(await db.Set<Identity.Infrastructure.Persistence.Entities.OrganizationDeletionMarker>()
+                .AnyAsync(x => x.OperationId == operation && x.OrganizationId == organization));
+
+            var other = Guid.NewGuid();
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                coordinator.DeleteAsync(operation, other, 1, CancellationToken.None));
+            File.Delete(path);
+            new LocalDeletionJournal(path).Initialize();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.EnsureSafeAsync(CancellationToken.None));
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Resolves an uncertain commit only from a matching durable database marker.</summary>
+    [Fact]
+    public async Task PendingCommitIsReconciledOnlyWithMatchingMarker()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (organization, _) = await SeedAsync(db);
+            var operation = Guid.NewGuid();
+            var journal = new LocalDeletionJournal(path);
+            var coordinator = new OrganizationDeletionCoordinator(db, TimeProvider.System, path);
+            journal.Begin(operation, "organization", organization);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.EnsureSafeAsync(CancellationToken.None));
+            Assert.Equal("pending", Assert.Single(journal.Read()).Phase);
+            Assert.True(await new OrganizationDeletionStore(db, TimeProvider.System)
+                .DeleteAsync(organization, 1, operation, CancellationToken.None));
+            await coordinator.EnsureSafeAsync(CancellationToken.None);
+            Assert.Equal("committed", Assert.Single(journal.Read()).Phase);
+
+            await db.Database.ExecuteSqlInterpolatedAsync($"DELETE dbo.OrganizationDeletionMarkers WHERE OperationId = {operation}");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.EnsureSafeAsync(CancellationToken.None));
+            Assert.Equal("committed", Assert.Single(journal.Read()).Phase);
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Rolls back the purge and leaves an unresolved intent when marker insertion fails.</summary>
+    [Fact]
+    public async Task MarkerFailureRollsBackPurgeWithoutCancellingIntent()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (organization, _) = await SeedAsync(db);
+            var operation = Guid.NewGuid();
+            await db.Database.ExecuteSqlRawAsync("""
+                EXEC(N'CREATE TRIGGER dbo.TR_TestMarkerFailure ON dbo.OrganizationDeletionMarkers AFTER INSERT AS
+                    THROW 51099, ''Injected marker failure.'', 1;');
+                """);
+            try
+            {
+                var coordinator = new OrganizationDeletionCoordinator(db, TimeProvider.System, path);
+                var error = await Assert.ThrowsAsync<SqlException>(() =>
+                    coordinator.DeleteAsync(operation, organization, 1, CancellationToken.None));
+                Assert.Equal(51099, error.Number);
+                Assert.Equal("pending", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+                Assert.True(await db.Organizations.AnyAsync(x => x.Id == organization));
+                Assert.True(await db.Memberships.AnyAsync(x => x.OrganizationId == organization));
+                Assert.False(await db.Set<Identity.Infrastructure.Persistence.Entities.OrganizationDeletionMarker>()
+                    .AnyAsync(x => x.OperationId == operation));
+                await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.EnsureSafeAsync(CancellationToken.None));
+            }
+            finally { await db.Database.ExecuteSqlRawAsync("DROP TRIGGER dbo.TR_TestMarkerFailure"); }
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Rejects missing, inconsistent, and unsupported journal states without deleting data.</summary>
+    [Fact]
+    public async Task ReconciliationFailsClosedForRestoredOrUnverifiableState()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (organization, _) = await SeedAsync(db);
+            var journal = new LocalDeletionJournal(path);
+            var operation = Guid.NewGuid();
+            journal.Begin(operation, "organization", organization);
+            journal.Commit(operation, "organization", organization);
+            var coordinator = new OrganizationDeletionCoordinator(db, TimeProvider.System, path);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.EnsureSafeAsync(CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                coordinator.DeleteAsync(Guid.NewGuid(), organization, 1, CancellationToken.None));
+            Assert.True(await db.Organizations.AnyAsync(x => x.Id == organization));
+            File.Delete(path);
+            await Assert.ThrowsAsync<FileNotFoundException>(() => coordinator.EnsureSafeAsync(CancellationToken.None));
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Does not write an intent under ambient transactions or pre-cancelled requests.</summary>
+    [Fact]
+    public async Task RejectsAmbientTransactionsAndPreCancellation()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var coordinator = new OrganizationDeletionCoordinator(db, TimeProvider.System, path);
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                coordinator.DeleteAsync(Guid.NewGuid(), Guid.NewGuid(), 1, cancelled.Token));
+            await using (var transaction = await db.Database.BeginTransactionAsync())
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    coordinator.DeleteAsync(Guid.NewGuid(), Guid.NewGuid(), 1, CancellationToken.None));
+                await transaction.RollbackAsync();
+            }
+            Assert.Empty(new LocalDeletionJournal(path).Read());
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Keeps the intent pending when cancellation occurs after the intent was flushed.</summary>
+    [Fact]
+    public async Task CancellationAfterIntentNeverCancelsJournal()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (organization, _) = await SeedAsync(db);
+            using var cancellation = new CancellationTokenSource();
+            var coordinator = new OrganizationDeletionCoordinator(db, new CancellingTimeProvider(cancellation), path);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                coordinator.DeleteAsync(Guid.NewGuid(), organization, 1, cancellation.Token));
+            Assert.Equal("pending", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                new OrganizationDeletionCoordinator(db, TimeProvider.System, path).EnsureSafeAsync(CancellationToken.None));
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Cancels a confirmed no-op without blocking verification or future deletions.</summary>
+    /// <param name="scenario">The reason the archived selection is no longer eligible.</param>
+    [Theory]
+    [InlineData("early")]
+    [InlineData("stale")]
+    [InlineData("restored")]
+    public async Task ConfirmedNoOpCancelsIntent(string scenario)
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (organization, owner) = await SeedAsync(db);
+            if (scenario == "early")
+            {
+                var archived = DateTimeOffset.UtcNow.AddDays(-29);
+                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.Organizations SET ArchivedAt = {archived} WHERE Id = {organization}");
+            }
+            else if (scenario == "restored")
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    EXEC dbo.usp_RestoreOrganization @OrganizationId={organization}, @OwnerUserId={owner}, @ExpectedVersion={1L};
+                    """);
+            }
+            var operation = Guid.NewGuid();
+            var coordinator = new OrganizationDeletionCoordinator(db, TimeProvider.System, path);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                coordinator.DeleteAsync(operation, organization, scenario == "stale" ? 0 : 1, CancellationToken.None));
+            Assert.Equal("cancelled", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+            Assert.False(await db.Set<Identity.Infrastructure.Persistence.Entities.OrganizationDeletionMarker>()
+                .AnyAsync(x => x.OperationId == operation));
+            Assert.True(await db.Organizations.AnyAsync(x => x.Id == organization));
+            Assert.True(await db.Memberships.AnyAsync(x => x.OrganizationId == organization));
+            await coordinator.EnsureSafeAsync(CancellationToken.None);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                coordinator.DeleteAsync(operation, organization, 1, CancellationToken.None));
+            var (other, _) = await SeedAsync(db);
+            await coordinator.DeleteAsync(Guid.NewGuid(), other, 1, CancellationToken.None);
+            await coordinator.EnsureSafeAsync(CancellationToken.None);
+            Assert.False(await db.Organizations.AnyAsync(x => x.Id == other));
+            Assert.True(await db.Organizations.AnyAsync(x => x.Id == organization));
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Refuses journal kinds it cannot verify and incomplete journal contents.</summary>
+    [Fact]
+    public async Task UnsupportedOrCorruptJournalBlocksVerification()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var journal = new LocalDeletionJournal(path);
+            journal.Begin(Guid.NewGuid(), "user", Guid.NewGuid());
+            var coordinator = new OrganizationDeletionCoordinator(database.Context, TimeProvider.System, path);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.EnsureSafeAsync(CancellationToken.None));
+            File.AppendAllText(path, "{\"OperationId\":");
+            await Assert.ThrowsAsync<InvalidDataException>(() => coordinator.EnsureSafeAsync(CancellationToken.None));
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Blocks on a conflicting marker and on an exclusive coordinator lock.</summary>
+    [Fact]
+    public async Task ConflictingMarkerAndConcurrentCoordinatorFailClosed()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (organization, _) = await SeedAsync(db);
+            var (other, _) = await SeedAsync(db);
+            var operation = Guid.NewGuid();
+            Assert.True(await new OrganizationDeletionStore(db, TimeProvider.System)
+                .DeleteAsync(organization, 1, operation, CancellationToken.None));
+            var journal = new LocalDeletionJournal(path);
+            journal.Begin(operation, "organization", other);
+            var coordinator = new OrganizationDeletionCoordinator(db, TimeProvider.System, path);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.EnsureSafeAsync(CancellationToken.None));
+            Assert.Equal("pending", Assert.Single(journal.Read()).Phase);
+            using var held = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            await Assert.ThrowsAsync<IOException>(() => coordinator.EnsureSafeAsync(CancellationToken.None));
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    private static string NewJournal()
+    {
+        var path = Path.GetFullPath($"identity-deletion-test-{Guid.NewGuid():N}.journal");
+        new LocalDeletionJournal(path).Initialize();
+        return path;
+    }
+
+    private static void DeleteJournal(string path)
+    {
+        File.Delete(path);
+        File.Delete(path + ".lock");
+    }
+
+    private static async Task<(Guid Organization, Guid Owner)> SeedAsync(IdentityDbContext db)
+    {
+        var organization = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @DisplayName={"Owner"}, @Email={"owner@example.invalid"},
+                @NormalizedEmail={"OWNER@EXAMPLE.INVALID"}, @OrganizationId={organization}, @OrganizationName={"Organization"},
+                @MembershipId={Guid.NewGuid()};
+            """);
+        var archived = DateTimeOffset.UtcNow.AddDays(-31);
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.Organizations SET Status = N'archived', ArchivedAt = {archived}, Version = 1 WHERE Id = {organization}");
+        return (organization, owner);
+    }
+
+    private sealed class CancellingTimeProvider(CancellationTokenSource cancellation) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()
+        {
+            cancellation.Cancel();
+            return DateTimeOffset.UtcNow;
+        }
+    }
+
+    private sealed class IsolatedDatabase(IdentityDbContext context) : IAsyncDisposable
+    {
+        public IdentityDbContext Context { get; } = context;
+
+        public static async Task<IsolatedDatabase> CreateAsync(DatabaseFixture fixture)
+        {
+            var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+            {
+                InitialCatalog = $"IdentityCoordinator_{Guid.NewGuid():N}"
+            };
+            var options = new DbContextOptionsBuilder<IdentityDbContext>()
+                .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable))
+                .Options;
+            var context = new IdentityDbContext(options);
+            try
+            {
+                await context.Database.MigrateAsync();
+                return new IsolatedDatabase(context);
+            }
+            catch
+            {
+                await context.Database.EnsureDeletedAsync();
+                await context.DisposeAsync();
+                throw;
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            try { await Context.Database.EnsureDeletedAsync(); }
+            finally { await Context.DisposeAsync(); }
+        }
+    }
+}

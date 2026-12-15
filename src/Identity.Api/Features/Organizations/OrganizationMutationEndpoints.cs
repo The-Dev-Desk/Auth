@@ -2,6 +2,7 @@ using Identity.Api.Hosting;
 using Identity.Api.Http;
 using Identity.Api.Security;
 using Identity.Application.Features.Organizations.TransferOwnership;
+using Identity.Application.Features.Organizations.Recovery;
 using Identity.Application.Features.Organizations.Update;
 using Identity.Contracts.V1.Organizations;
 using Identity.Domain;
@@ -40,6 +41,15 @@ internal static class OrganizationMutationEndpoints
             .Produces<UpdateOrganizationResponse>().DescribeVersionResponse("200")
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404)
             .ProducesProblem(412).ProducesProblem(428).ProducesProblem(429);
+        app.MapPost("/v1/organizations/{organizationId:guid}/restore", RestoreOrganizationAsync)
+            .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
+            .RequireRateLimiting(IamHosting.TenantMutationRateLimit)
+            .AddEndpointFilter<RequireTenantMfaFilter>()
+            .DescribeExpectedVersion()
+            .WithSummary("Restore an archived organization owned by the current user")
+            .Produces<UpdateOrganizationResponse>().DescribeVersionResponse("200")
+            .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404)
+            .ProducesProblem(412).ProducesProblem(428).ProducesProblem(429);
     }
 
     private static async Task<IResult> RenameOrganizationAsync(HttpContext context, Guid organizationId, UpdateOrganizationRequest request,
@@ -73,6 +83,16 @@ internal static class OrganizationMutationEndpoints
         OrganizationUpdateStatus.PreconditionFailed => PreconditionFailed(),
         _ => throw new InvalidOperationException("Unknown organization update result.")
     };
+
+    private static async Task<IResult> RestoreOrganizationAsync(HttpContext context, Guid organizationId,
+        IOrganizationRecoveryStore store, CancellationToken cancellationToken)
+    {
+        if (!TryVersion(context, out var version, out var error))
+            return error!;
+
+        return OrganizationResult(context, await store.RestoreAsync(Issuer(context), Subject(context), organizationId,
+            version, Correlation(context), cancellationToken));
+    }
 
     private static async Task<IResult> TransferAsync(HttpContext context, Guid organizationId, TransferOwnershipRequest request,
         OwnershipTransferService service, CancellationToken cancellationToken)

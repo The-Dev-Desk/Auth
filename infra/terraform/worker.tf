@@ -103,7 +103,10 @@ resource "azurerm_container_app" "worker" {
             Worker__Auth0Issuer       = var.worker.provider_logs.issuer
             Worker__Auth0ClientId     = var.worker.provider_logs.client_id
             Worker__Auth0InitialLogId = var.worker.provider_logs.initial_log_id
-          }
+          },
+          var.worker.provider_logs == null ? {} : (var.worker.provider_logs.management_issuer == null ? {} : {
+            Worker__Auth0ManagementIssuer = var.worker.provider_logs.management_issuer
+          })
         )
         content {
           name  = env.key

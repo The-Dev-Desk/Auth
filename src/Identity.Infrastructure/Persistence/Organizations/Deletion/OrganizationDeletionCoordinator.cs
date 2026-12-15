@@ -1,0 +1,169 @@
+using System.Transactions;
+using System.Diagnostics;
+using Identity.Infrastructure.Persistence.Database;
+using Identity.Infrastructure.Persistence.Operations;
+using Microsoft.EntityFrameworkCore;
+
+namespace Identity.Infrastructure.Persistence.Organizations.Deletion;
+
+/// <summary>Coordinates development-only organization deletion with an external local journal.</summary>
+/// <param name="db">The independent deletion database context.</param>
+/// <param name="timeProvider">The eligibility clock.</param>
+/// <param name="journalPath">The absolute path of an already initialized journal outside database backups.</param>
+/// <param name="accountDb">An optional independent account recovery context for shared verification.</param>
+internal sealed class OrganizationDeletionCoordinator(IdentityDbContext db, TimeProvider timeProvider, string journalPath,
+    IdentityDbContext? accountDb = null)
+{
+    private readonly LocalDeletionJournal journal = new(journalPath);
+    private readonly OrganizationDeletionStore store = new(db, timeProvider);
+
+    /// <summary>Records an intent, purges the organization, and records the confirmed commit.</summary>
+    /// <param name="operationId">A unique, durable operation identifier.</param>
+    /// <param name="organizationId">The organization to delete.</param>
+    /// <param name="expectedVersion">The archived organization's observed version.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task completed after the confirmed deletion is journaled.</returns>
+    public async Task DeleteAsync(Guid operationId, Guid organizationId, long expectedVersion, CancellationToken cancellationToken)
+    {
+        if (!await TryDeleteAsync(operationId, organizationId, expectedVersion, cancellationToken))
+            throw new InvalidOperationException("The organization was unavailable, changed, or not yet eligible; deletion was not applied.");
+    }
+
+    /// <summary>Attempts deletion, returning false for a confirmed ineligible or changed organization.</summary>
+    /// <param name="operationId">A unique, durable operation identifier.</param>
+    /// <param name="organizationId">The organization to delete.</param>
+    /// <param name="expectedVersion">The archived organization's observed version.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>True when deletion was applied, otherwise false for a confirmed no-op.</returns>
+    public async Task<bool> TryDeleteAsync(Guid operationId, Guid organizationId, long expectedVersion, CancellationToken cancellationToken) =>
+        await DeleteCoreAsync(operationId, organizationId, expectedVersion, allowBlockedPending: false, cancellationToken)
+            == OrganizationPurgeResult.Deleted;
+
+    internal Task<OrganizationPurgeResult> TryPurgeAsync(
+        Guid operationId, Guid organizationId, long expectedVersion, CancellationToken cancellationToken) =>
+        DeleteCoreAsync(operationId, organizationId, expectedVersion, allowBlockedPending: true, cancellationToken);
+
+    internal async Task<bool> IsPurgeSafeAsync(CancellationToken cancellationToken)
+    {
+        EnsureIndependent();
+        using var coordination = await LockForPurgeAsync(cancellationToken);
+        return await IsPurgeSafeLockedAsync(cancellationToken);
+    }
+
+    private async Task<OrganizationPurgeResult> DeleteCoreAsync(
+        Guid operationId, Guid organizationId, long expectedVersion, bool allowBlockedPending, CancellationToken cancellationToken)
+    {
+        if (operationId == Guid.Empty || organizationId == Guid.Empty)
+            throw new ArgumentException("Operation and organization identifiers must be nonempty.");
+        EnsureIndependent();
+        cancellationToken.ThrowIfCancellationRequested();
+        using var coordination = allowBlockedPending ? await LockForPurgeAsync(cancellationToken) : Lock();
+        if (allowBlockedPending)
+        {
+            if (!await IsPurgeSafeLockedAsync(cancellationToken))
+                return OrganizationPurgeResult.Deferred;
+        }
+        else
+            await EnsureSafeCoreAsync(cancellationToken);
+        var existing = journal.Read().SingleOrDefault(x => x.OperationId == operationId);
+        if (existing is not null)
+        {
+            if (existing.Kind != "organization" || existing.ResourceId != organizationId || existing.Phase != "committed")
+                throw new InvalidOperationException("The journal operation is unavailable or has a different target.");
+            return OrganizationPurgeResult.Deleted;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        journal.Begin(operationId, "organization", organizationId);
+        if (!await store.DeleteAsync(organizationId, expectedVersion, operationId, cancellationToken))
+        {
+            journal.Cancel(operationId, "organization", organizationId);
+            return OrganizationPurgeResult.NotEligible;
+        }
+        journal.Commit(operationId, "organization", organizationId);
+        return OrganizationPurgeResult.Deleted;
+    }
+
+    /// <summary>Reconciles proven pending operations and rejects any database state that is not proven safe.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task completed only when all non-cancelled journal entries are verified.</returns>
+    public async Task EnsureSafeAsync(CancellationToken cancellationToken)
+    {
+        EnsureIndependent();
+        cancellationToken.ThrowIfCancellationRequested();
+        using var coordination = Lock();
+        await EnsureSafeCoreAsync(cancellationToken);
+    }
+
+    private async Task EnsureSafeCoreAsync(CancellationToken cancellationToken)
+    {
+        if (accountDb is not null)
+        {
+            await new DevelopmentDeletionRecoveryGuard(db, accountDb, journalPath).EnsureSafeLockedAsync(cancellationToken);
+            return;
+        }
+
+        var operations = journal.Read().ToDictionary(x => x.OperationId);
+        foreach (var marker in await store.ListMarkersAsync(cancellationToken))
+        {
+            if (!operations.TryGetValue(marker.OperationId, out var operation) || operation.Kind != "organization" ||
+                operation.ResourceId != marker.OrganizationId || operation.Phase is not ("pending" or "committed"))
+                throw new InvalidOperationException("The database contains an operation missing from the journal.");
+        }
+        foreach (var operation in operations.Values)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (operation.Phase == "cancelled")
+                continue;
+            if (operation.Kind != "organization")
+                throw new InvalidOperationException("The journal contains a deletion kind this coordinator cannot verify.");
+            var state = await store.VerifyAsync(operation.ResourceId, operation.OperationId, cancellationToken);
+            if (state != OrganizationDeletionVerification.Applied)
+                throw new InvalidOperationException("The journal operation is not proven applied in this database.");
+            if (operation.Phase == "pending")
+                journal.Commit(operation.OperationId, operation.Kind, operation.ResourceId);
+        }
+    }
+
+    private async Task<bool> IsPurgeSafeLockedAsync(CancellationToken cancellationToken)
+    {
+        if (accountDb is null)
+        {
+            await EnsureSafeCoreAsync(cancellationToken);
+            return true;
+        }
+        return await new DevelopmentDeletionRecoveryGuard(db, accountDb, journalPath)
+            .IsOrganizationPurgeSafeLockedAsync(cancellationToken);
+    }
+
+    private void EnsureIndependent()
+    {
+        if (db.Database.CurrentTransaction is not null || Transaction.Current is not null)
+            throw new InvalidOperationException("Deletion coordination requires an independent database transaction.");
+    }
+
+    private FileStream Lock() => new(journalPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+
+    private async Task<FileStream> LockForPurgeAsync(CancellationToken cancellationToken)
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try { return Lock(); }
+            catch (IOException exception) when ((exception.HResult & 0xffff) is 11 or 32 or 33)
+            {
+                if (elapsed.Elapsed >= TimeSpan.FromSeconds(125))
+                    throw new IOException("Timed out acquiring the development deletion journal lock.", exception);
+                await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
+            }
+        }
+    }
+}
+
+internal enum OrganizationPurgeResult
+{
+    Deleted,
+    NotEligible,
+    Deferred
+}

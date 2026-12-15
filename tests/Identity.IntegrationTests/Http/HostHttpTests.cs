@@ -68,6 +68,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             "GET /v1/capabilities",
             "GET /v1/invitations",
             "GET /v1/me/",
+            "GET /v1/me/archived-organizations",
             "GET /v1/me/organizations",
             "GET /v1/memberships",
             "GET /v1/organizations/{organizationId:guid}",
@@ -85,7 +86,8 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             "POST /v1/onboarding/organizations",
             "POST /v1/organizations",
             "POST /v1/organizations/{organizationId:guid}/archive",
-            "POST /v1/organizations/{organizationId:guid}/ownership-transfers"
+            "POST /v1/organizations/{organizationId:guid}/ownership-transfers",
+            "POST /v1/organizations/{organizationId:guid}/restore"
         ];
 
     /// <summary>Applies consistent organization-name and problem-response validation across onboarding and organization endpoints.</summary>
@@ -180,6 +182,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             "POST /v1/organizations/{organizationId:guid}/ownership-transfers",
             "PATCH /v1/organizations/{organizationId:guid}",
             "POST /v1/organizations/{organizationId:guid}/archive",
+            "POST /v1/organizations/{organizationId:guid}/restore",
             "PATCH /v1/memberships/{membershipId:guid}",
             "DELETE /v1/memberships/{membershipId:guid}",
             "PATCH /v1/users/{userId:guid}"

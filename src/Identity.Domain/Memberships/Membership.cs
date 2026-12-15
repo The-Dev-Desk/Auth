@@ -46,25 +46,17 @@ public sealed class Membership
     /// <summary>Gets whether the membership is active.</summary>
     public bool IsActive { get; }
 
-    /// <summary>Evaluates removal against ownership and the user's membership count.</summary>
+    /// <summary>Evaluates whether the designated owner is protected from removal.</summary>
     /// <param name="organizationOwnerUserId">The current organization's owner.</param>
-    /// <param name="memberOrganizationCount">The number of organizations the user belongs to.</param>
     /// <returns>The applicable removal decision.</returns>
     /// <exception cref="ArgumentException">The organization owner identifier is empty.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The membership count is less than one.</exception>
-    public MembershipRemovalDecision EvaluateRemoval(Guid organizationOwnerUserId, int memberOrganizationCount)
+    public MembershipRemovalDecision EvaluateRemoval(Guid organizationOwnerUserId)
     {
         if (organizationOwnerUserId == Guid.Empty)
             throw new ArgumentException("The organization owner ID must not be empty.", nameof(organizationOwnerUserId));
 
-        if (memberOrganizationCount < 1)
-            throw new ArgumentOutOfRangeException(nameof(memberOrganizationCount), "The member must belong to at least one organization.");
-
         if (organizationOwnerUserId == UserId)
             return MembershipRemovalDecision.OwnerRemovalProhibited;
-
-        if (memberOrganizationCount == 1)
-            return MembershipRemovalDecision.LastMembershipProhibited;
 
         return MembershipRemovalDecision.Allowed;
     }

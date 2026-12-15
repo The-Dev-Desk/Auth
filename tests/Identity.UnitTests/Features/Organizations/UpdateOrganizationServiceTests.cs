@@ -37,6 +37,18 @@ public sealed class UpdateOrganizationServiceTests
         Assert.Equal((fake.State, fake.ActorId, (string?)null, true, 3L, "correlation"), fake.Completion);
     }
 
+    /// <summary>Checks an authorized non-owner can rename but cannot archive.</summary>
+    [Fact]
+    public async Task NonOwnerCannotArchive()
+    {
+        var fake = new OrganizationUpdateFake();
+        fake.State = fake.State with { OwnerUserId = Guid.NewGuid() };
+        var result = await new UpdateOrganizationService(fake).ArchiveAsync("issuer", "subject", fake.OrganizationId, 3, "correlation");
+
+        Assert.Equal(OrganizationUpdateStatus.Forbidden, result.Status);
+        Assert.Null(fake.Completion);
+    }
+
     /// <summary>Checks rejected or unchanged requests do not complete an update.</summary>
     /// <param name="scenario">The update scenario.</param>
     /// <param name="expected">The expected update status.</param>

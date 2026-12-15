@@ -53,7 +53,7 @@ internal static class IamHosting
 
         var audience = Required(builder.Configuration, "Iam:Audience");
         var settings = new Auth0Settings(issuer, Required(builder.Configuration, "Iam:Auth0ClientId"),
-            Required(builder.Configuration, "Iam:Auth0ClientSecret"));
+            Required(builder.Configuration, "Iam:Auth0ClientSecret"), builder.Configuration["Iam:Auth0ManagementIssuer"]);
         var mfa = new Auth0StepUpEvidence(issuer, Required(builder.Configuration, "Iam:TenantMfaClaimNamespace"),
             builder.Configuration.GetSection("Iam:TenantMfaAllowedClients").Get<string[]>() ?? [], TimeProvider.System,
             TimeSpan.FromHours(12));
@@ -133,7 +133,7 @@ internal static class IamHosting
             };
             options.Events = new JwtBearerEvents
             {
-                OnTokenValidated = context =>
+                OnTokenValidated = async context =>
                 {
                     var subjects = context.Principal?.FindAll("sub").ToArray() ?? [];
                     var issuers = context.Principal?.FindAll("iss").ToArray() ?? [];
@@ -142,9 +142,14 @@ internal static class IamHosting
                         Encoding.UTF8.GetByteCount(subjects[0].Value) > 512 || subjects[0].Value is "." or ".." ||
                         subjects[0].Value.Any(c => c is '/' or '\\' || char.IsControl(c)) ||
                         issuers.Length != 1 || !string.Equals(issuers[0].Value, issuer, StringComparison.Ordinal))
+                    {
                         context.Fail("The bearer token identity is invalid.");
+                        return;
+                    }
 
-                    return Task.CompletedTask;
+                    var accessStore = context.HttpContext.RequestServices.GetRequiredService<IIdentityAccessStore>();
+                    if (await accessStore.IsBlockedAsync(issuer, subjects[0].Value, context.HttpContext.RequestAborted))
+                        context.Fail("The bearer token identity is blocked.");
                 }
             };
         });

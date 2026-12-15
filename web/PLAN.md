@@ -18,6 +18,16 @@ This plan is the agreed scope. Changes to the scope require approval before impl
 3. Show organization members and let authorized users invite people; support
    accepting an emailed invitation for both new and existing identities.
 4. Verify the workflows and document local setup and remaining provider limitations.
+5. Add authorized organization and member administration, invitation management,
+   and audit viewing for existing API capabilities. Membership removal continues
+   to honor the API's owner protection.
+6. Allow an Owner to archive an organization and restore it from their organization
+   list. Retain its data until the deletion safeguards are ready.
+7. Add development-only account deletion and automatic organization deletion
+   after the 30-day recovery period, with audit preservation, access blocking,
+   and a local test journal. Do not enable either deletion workflow until its
+   recovery and retry safeguards are in place. Provider-wide Auth0 session
+   revocation and production-grade deletion safeguards remain release concerns.
 
 The API is the authority for identity verification, tenant access, permissions, and
 the configured MFA policy. MFA is optional for test-only MVP development; the

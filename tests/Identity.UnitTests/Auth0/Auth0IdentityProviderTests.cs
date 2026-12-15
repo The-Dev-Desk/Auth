@@ -97,6 +97,31 @@ public sealed class Auth0IdentityProviderTests
         Assert.Equal(2, handler.Calls);
     }
 
+    /// <summary>Uses the canonical tenant audience while calling both endpoints through the custom issuer.</summary>
+    [Fact]
+    public async Task CustomDomainUsesCanonicalManagementAudience()
+    {
+        const string tenantIssuer = "https://tenant.example.invalid/";
+        var handler = new Handler(async request =>
+        {
+            Assert.Equal("identity.example.invalid", request.RequestUri!.Host);
+            if (request.RequestUri.AbsolutePath == "/oauth/token")
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+                Assert.Equal(tenantIssuer + "api/v2/", body.RootElement.GetProperty("audience").GetString());
+                return Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""");
+            }
+
+            Assert.Equal("/api/v2/users/subject", request.RequestUri.AbsolutePath);
+            return Json(HttpStatusCode.OK, """{"user_id":"subject","email":"user@example.invalid","email_verified":true}""");
+        });
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret", tenantIssuer), handler);
+
+        var profile = await provider.GetProfileAsync(Issuer, "subject", CancellationToken.None);
+        Assert.True(profile.EmailVerified);
+        Assert.Equal(2, handler.Calls);
+    }
+
     /// <summary>Checks missing verification defaults to false and display name falls back to email.</summary>
     [Fact]
     public async Task MissingVerificationFailsClosedAndNameFallbackIsExplicit()

@@ -18,7 +18,7 @@ if ($model.name -cne 'identity' -or $model.services.api.image -cne 'identity-api
 	throw 'Compose project and image names must use Identity resource names.'
 }
 Assert-Names @($model.services.api.environment.PSObject.Properties.Name) @(
-	'ASPNETCORE_ENVIRONMENT', 'ConnectionStrings__Identity', 'Iam__Audience', 'Iam__Auth0ClientId',
+	'ASPNETCORE_ENVIRONMENT', 'ConnectionStrings__Identity', 'Iam__Audience', 'Iam__Auth0ClientId', 'Iam__Auth0ManagementIssuer',
 	'Iam__Auth0ClientSecret', 'Iam__Enabled', 'Iam__InvitationsEnabled', 'Iam__Issuer',
 	'Iam__KeyVaultInvitationKeySecretName', 'Iam__KeyVaultUri', 'Iam__TenantMfaAllowedClients__0',
 	'Iam__TenantMfaClaimNamespace'
@@ -26,7 +26,7 @@ Assert-Names @($model.services.api.environment.PSObject.Properties.Name) @(
 Assert-Names @($model.services.worker.environment.PSObject.Properties.Name) @(
 	'ConnectionStrings__Identity', 'ConnectionStrings__IdentityProviderLogs', 'DOTNET_ENVIRONMENT',
 	'Worker__AcceptanceUri', 'Worker__Auth0ClientId', 'Worker__Auth0ClientSecret', 'Worker__Auth0InitialLogId',
-	'Worker__Auth0Issuer', 'Worker__InvitationDeliveryEnabled', 'Worker__InvitationKeySecretName',
+	'Worker__Auth0Issuer', 'Worker__Auth0ManagementIssuer', 'Worker__InvitationDeliveryEnabled', 'Worker__InvitationKeySecretName',
 	'Worker__KeyVaultUri', 'Worker__MaintenanceEnabled', 'Worker__MonitorProviderCheckpoints',
 	'Worker__MonitoringEnabled', 'Worker__MonitoringIntervalSeconds', 'Worker__OldestDueWarningSeconds',
 	'Worker__ProviderLogAgeWarningSeconds', 'Worker__ProviderLogPollSeconds', 'Worker__ProviderLogsEnabled',

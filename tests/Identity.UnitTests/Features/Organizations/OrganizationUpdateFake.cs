@@ -32,7 +32,7 @@ internal sealed class OrganizationUpdateFake : IOrganizationUpdateStore, IOrgani
     public OrganizationUpdateFake()
     {
         Actor = new TenantActor(ActorId, [PermissionCodes.Tenant.OrganizationWrite]);
-        State = new OrganizationUpdateState(OrganizationId, "Original", "active", 3);
+        State = new OrganizationUpdateState(OrganizationId, "Original", "active", 3, ActorId);
     }
 
     /// <inheritdoc />

@@ -45,6 +45,22 @@ public sealed class Auth0IssuerValidationTests
         Assert.NotNull(evidence);
     }
 
+    /// <summary>Rejects invalid canonical management issuer origins.</summary>
+    /// <param name="managementIssuer">The invalid management issuer.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData("http://tenant.example.invalid/")]
+    [InlineData("https://tenant.example.invalid")]
+    [InlineData("https://tenant.example.invalid/api/v2/")]
+    [InlineData("https://user@tenant.example.invalid/")]
+    [InlineData("https://tenant.example.invalid/?query=1")]
+    public void SettingsRejectInvalidManagementIssuer(string managementIssuer)
+    {
+        var error = Assert.Throws<ArgumentException>(() =>
+            new Auth0Settings("https://identity.example.invalid/", "client", "secret", managementIssuer));
+        Assert.Equal("managementIssuer", error.ParamName);
+    }
+
     /// <summary>Checks implementation records remain private nested types.</summary>
     [Fact]
     public void ExtractedImplementationRecordsRemainPrivateNestedTypes()

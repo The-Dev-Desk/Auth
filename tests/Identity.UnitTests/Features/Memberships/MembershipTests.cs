@@ -7,19 +7,16 @@ namespace Identity.UnitTests.Features.Memberships;
 /// <summary>Verifies membership domain invariants and decisions.</summary>
 public sealed class MembershipTests
 {
-    /// <summary>Checks removal protects the owner and the user's last membership.</summary>
+    /// <summary>Checks removal protects the designated owner.</summary>
     [Fact]
-    public void RemovalRequiresNonOwnerWithAnotherMembership()
+    public void RemovalRequiresNonOwner()
     {
         var ownerId = Guid.NewGuid();
         var member = new Membership(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), RoleCodes.User, true);
 
-        Assert.Equal(MembershipRemovalDecision.OwnerRemovalProhibited, member.EvaluateRemoval(member.UserId, 2));
-        Assert.Equal(MembershipRemovalDecision.OwnerRemovalProhibited, member.EvaluateRemoval(member.UserId, 1));
-        Assert.Equal(MembershipRemovalDecision.LastMembershipProhibited, member.EvaluateRemoval(ownerId, 1));
-        Assert.Equal(MembershipRemovalDecision.Allowed, member.EvaluateRemoval(ownerId, 2));
-        Assert.Throws<ArgumentOutOfRangeException>(() => member.EvaluateRemoval(ownerId, 0));
-        Assert.Throws<ArgumentException>(() => member.EvaluateRemoval(Guid.Empty, 2));
+        Assert.Equal(MembershipRemovalDecision.OwnerRemovalProhibited, member.EvaluateRemoval(member.UserId));
+        Assert.Equal(MembershipRemovalDecision.Allowed, member.EvaluateRemoval(ownerId));
+        Assert.Throws<ArgumentException>(() => member.EvaluateRemoval(Guid.Empty));
     }
 
     /// <summary>Checks ordinary role changes protect owner roles and memberships.</summary>

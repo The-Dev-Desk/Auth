@@ -239,6 +239,7 @@ run "enabled_iam_uses_versioned_secrets_and_management_probes" {
     }
     iam = {
       issuer                  = "https://example.invalid/"
+      auth0_management_issuer = "https://tenant.example.invalid/"
       audience                = "https://api.example.invalid"
       auth0_client_id         = "example-client"
       mfa_claim_namespace     = "https://claims.example.invalid/"
@@ -257,6 +258,7 @@ run "enabled_iam_uses_versioned_secrets_and_management_probes" {
       length(azurerm_role_assignment.api_secrets) == 2 &&
       endswith(azurerm_role_assignment.api_secrets["database"].scope, "/secrets/api-database") &&
       endswith(azurerm_role_assignment.api_secrets["auth0"].scope, "/secrets/auth0-client") &&
+      one([for value in azurerm_container_app.api[0].template[0].container[0].env : value.value if value.name == "Iam__Auth0ManagementIssuer"]) == "https://tenant.example.invalid/" &&
       azurerm_container_app.api[0].template[0].container[0].liveness_probe[0].port == 8081 &&
       azurerm_container_app.api[0].template[0].container[0].readiness_probe[0].port == 8081
     )
@@ -450,6 +452,7 @@ run "provider_logs_use_separate_identity_and_secrets" {
         auth0_secret_name       = "auth0-log"
         auth0_secret_version    = "77777777777777777777777777777777"
         issuer                  = "https://example.invalid/"
+        management_issuer       = "https://tenant.example.invalid/"
         client_id               = "log-reader"
         initial_log_id          = "example-log-id"
       }
@@ -459,6 +462,7 @@ run "provider_logs_use_separate_identity_and_secrets" {
   assert {
     condition = (
       length(azurerm_role_assignment.worker_secrets) == 3 &&
+      one([for value in azurerm_container_app.worker[0].template[0].container[0].env : value.value if value.name == "Worker__Auth0ManagementIssuer"]) == "https://tenant.example.invalid/" &&
       length(azurerm_container_app.worker[0].identity[0].identity_ids) == 2 &&
       azurerm_container_app.worker[0].template[0].min_replicas == 1
     )

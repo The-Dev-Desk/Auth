@@ -109,6 +109,9 @@ resource "azurerm_container_app" "api" {
             Iam__TenantMfaRequired       = tostring(var.iam.mfa_required)
             Iam__InvitationsEnabled      = tostring(var.invitation_delivery != null)
           },
+          var.iam == null ? {} : (var.iam.auth0_management_issuer == null ? {} : {
+            Iam__Auth0ManagementIssuer = var.iam.auth0_management_issuer
+          }),
           var.invitation_delivery == null ? {} : {
             Iam__KeyVaultUri                     = azurerm_key_vault.main.vault_uri
             Iam__KeyVaultManagedIdentityClientId = azurerm_user_assigned_identity.runtime["api"].client_id

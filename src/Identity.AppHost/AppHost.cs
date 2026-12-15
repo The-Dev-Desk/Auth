@@ -2,7 +2,8 @@ using Microsoft.Extensions.Configuration;
 
 var builder = DistributedApplication.CreateBuilder(args);
 
-var server = builder.AddSqlServer("sql")
+var sqlPassword = builder.AddParameter("sql-password", secret: true);
+var server = builder.AddSqlServer("sql", password: sqlPassword, port: 14334)
     .WithImage("mssql/server", "2022-latest")
     .WithImageRegistry("mcr.microsoft.com")
     .WithImageSHA256("aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff")

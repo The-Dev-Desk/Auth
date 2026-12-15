@@ -10,8 +10,13 @@ internal sealed class OrganizationConfiguration : IEntityTypeConfiguration<Organ
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<Organization> organizations)
     {
-        organizations.ToTable("Organizations", table => table.HasCheckConstraint("CK_Organizations_Status",
-            "[Status] IN (N'active', N'archived', N'disabled') AND DATALENGTH([Status]) = DATALENGTH(RTRIM([Status]))"));
+        organizations.ToTable("Organizations", table =>
+        {
+            table.HasCheckConstraint("CK_Organizations_Status",
+                "[Status] IN (N'active', N'archived', N'disabled') AND DATALENGTH([Status]) = DATALENGTH(RTRIM([Status]))");
+            table.HasTrigger("TR_Organizations_AuditKey");
+            table.UseSqlOutputClause(false);
+        });
         organizations.HasKey(x => x.Id);
         organizations.Property(x => x.Id).ValueGeneratedNever();
         organizations.Property(x => x.Name).HasMaxLength(200).IsRequired();

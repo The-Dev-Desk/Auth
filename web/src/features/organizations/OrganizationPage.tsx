@@ -1,10 +1,11 @@
 import { Alert, Box, Button, Chip, CircularProgress, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { allPages, ApiError, type ApiRequest, type Organization, type Role, type TenantUser } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { pendingRequest } from '../../shared/idempotency'
+import { OrganizationAdministration } from './OrganizationAdministration'
 
 const permissionDescriptions: Record<string, string> = {
   'organization.read': 'view organization details',
@@ -21,6 +22,7 @@ const permissionDescriptions: Record<string, string> = {
 
 export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: string }) {
   const { organizationId = '' } = useParams()
+  const queryClient = useQueryClient()
   const [email, setEmail] = useState('')
   const [roleId, setRoleId] = useState('')
   const [sent, setSent] = useState(false)
@@ -49,7 +51,7 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
       if (typeof result?.invitationsEnabled !== 'boolean') throw new Error('Invalid capabilities response')
       return { invitationsEnabled: result.invitationsEnabled }
     },
-    enabled: canInvite,
+    enabled: canInvite || Boolean(actorRole?.permissions.includes('invitation.read')),
   })
   const invitation = useMutation({
     mutationFn: async () => {
@@ -62,7 +64,12 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
       await api('/invitations', { method: 'POST', tenantId: organizationId, body: pending.body, idempotencyKey: pending.key })
       sessionStorage.removeItem(pending.storageKey)
     },
-    onSuccess: () => { setEmail(''); setRoleId(''); setSent(true) },
+    onSuccess: async () => {
+      setEmail(''); setRoleId(''); setSent(true)
+      await Promise.all(['invitations', 'audit'].map(
+        (key) => queryClient.invalidateQueries({ queryKey: [key, subject, organizationId] }),
+      ))
+    },
   })
 
   if (organizations.isLoading) return <CircularProgress aria-label="Loading organization" />
@@ -106,9 +113,9 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
         ))}
       </Box>
       {roles.error && <ErrorAlert error={roles.error} />}
-      {canInvite && capabilities.isLoading && <CircularProgress aria-label="Checking invitation availability" />}
-      {canInvite && capabilities.error && <Alert severity="error">Could not check whether invitations are available. Refresh the page or contact support.</Alert>}
-      {canInvite && capabilities.data?.invitationsEnabled === false && <Alert severity="info">Invitations are not available in this environment.</Alert>}
+      {(canInvite || actorRole?.permissions.includes('invitation.read')) && capabilities.isLoading && <CircularProgress aria-label="Checking invitation availability" />}
+      {(canInvite || actorRole?.permissions.includes('invitation.read')) && capabilities.error && <Alert severity="error">Could not check whether invitations are available. Refresh the page or contact support.</Alert>}
+      {(canInvite || actorRole?.permissions.includes('invitation.read')) && capabilities.data?.invitationsEnabled === false && <Alert severity="info">Invitations are not available in this environment.</Alert>}
       {canInvite && capabilities.data?.invitationsEnabled === true && (
         <Paper component="section" aria-labelledby="invite-heading" variant="outlined" sx={{ p: { xs: 2, sm: 3 }, bgcolor: 'background.default' }}>
           <Stack component="form" onSubmit={submit} spacing={2} sx={{ alignItems: 'flex-start' }}>
@@ -128,6 +135,11 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
             <Button type="submit" variant="contained" disabled={invitation.isPending || !email.trim() || !roleId}>{invitation.isPending ? 'Inviting…' : 'Send invitation'}</Button>
           </Stack>
         </Paper>
+      )}
+      {actorRole && (
+        <OrganizationAdministration api={api} subject={subject} organization={selected} roles={roles.data ?? []}
+          permissions={actorRole.permissions} users={users.data ?? []}
+          invitationsEnabled={capabilities.data?.invitationsEnabled === true} />
       )}
     </Stack>
   )

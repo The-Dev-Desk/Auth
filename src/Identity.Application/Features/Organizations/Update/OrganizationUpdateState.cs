@@ -5,4 +5,5 @@ namespace Identity.Application.Features.Organizations.Update;
 /// <param name="Name">The current name.</param>
 /// <param name="Status">The current status.</param>
 /// <param name="Version">The current concurrency version.</param>
-public sealed record OrganizationUpdateState(Guid Id, string Name, string Status, long Version);
+/// <param name="OwnerUserId">The designated owner's user identifier.</param>
+public sealed record OrganizationUpdateState(Guid Id, string Name, string Status, long Version, Guid OwnerUserId);

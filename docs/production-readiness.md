@@ -41,7 +41,7 @@ pointer to protected evidence in the appropriate private operations records.
 - [ ] Verify signup, email verification, sign-in, and invitation acceptance
   with real provider integrations and authorized test accounts. Confirm the
   invited address matches the verified identity.
-- [ ] Verify the role matrix and tenant isolation, ownership and last-membership
+- [ ] Verify the role matrix and tenant isolation, ownership and membership removal
   rules, invitation authorization, and concurrency behavior using restricted
   identities.
 
@@ -73,7 +73,17 @@ pointer to protected evidence in the appropriate private operations records.
   as long as recovery and retention require them.
 - [ ] Set backup, recovery, and audit-retention objectives. Test database and
   key restoration, preserve existing audit records, and independently audit
-  privileged access.
+  privileged access. Keep Azure SQL's default 7-day point-in-time recovery for
+  now; consider 35 days for production after evaluating recovery needs and
+  additional storage costs. This database recovery window is separate from the
+  proposed 30-day organization recovery period.
+- [ ] Before enabling permanent deletion, approve and implement the
+  [organization and identity lifecycle policy](operations.md#organization-and-identity-lifecycle-policy),
+  including audit retention, legal holds, Auth0 identity scope, backup handling,
+  and access-token invalidation.
+- [ ] Deny application access for deleted accounts, including requests using
+  already-issued access tokens. Provider-wide session revocation is deferred:
+  Auth0's Management API session endpoints require an Enterprise plan.
 
 ### Deployment and operations
 

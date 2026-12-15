@@ -1,6 +1,5 @@
 using Identity.Application.Authorization;
 using Identity.Application.Features.Memberships;
-using Identity.Application.Features.Memberships.Remove;
 using Identity.Domain;
 using Identity.Domain.Memberships;
 
@@ -25,8 +24,8 @@ internal sealed class MembershipMutationFake : IMembershipMutationStore, IMember
     public TenantActor? Actor { get; set; }
     /// <summary>Gets or sets the membership state returned by lookup.</summary>
     public MembershipState? State { get; set; }
-    /// <summary>Gets or sets the removal context returned by lookup.</summary>
-    public MembershipRemovalContext Context { get; set; }
+    /// <summary>Gets or sets the owner returned by lookup.</summary>
+    public Guid OwnerId { get; set; }
     /// <summary>Gets or sets the permissions returned for a role.</summary>
     public IReadOnlyList<string> RolePermissions { get; set; } = [];
     /// <summary>Gets the last membership removal arguments.</summary>
@@ -41,7 +40,7 @@ internal sealed class MembershipMutationFake : IMembershipMutationStore, IMember
     {
         Actor = new TenantActor(ActorId, [PermissionCodes.Tenant.UserDelete, PermissionCodes.Tenant.MembershipWrite]);
         State = new MembershipState(new Membership(MemberId, OrganizationId, UserId, RoleCodes.User, true), 3);
-        Context = new MembershipRemovalContext(ActorId, 2);
+        OwnerId = ActorId;
     }
 
     /// <inheritdoc />
@@ -67,10 +66,10 @@ internal sealed class MembershipMutationFake : IMembershipMutationStore, IMember
     }
 
     /// <inheritdoc />
-    public Task<MembershipRemovalContext> ReadRemovalContextAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
+    public Task<Guid> ReadOrganizationOwnerAsync(Guid organizationId, CancellationToken cancellationToken)
     {
-        Calls.Add("removal-context");
-        return Task.FromResult(Context);
+        Calls.Add("owner");
+        return Task.FromResult(OwnerId);
     }
 
     /// <inheritdoc />

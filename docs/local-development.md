@@ -73,24 +73,32 @@ Use the local SQL administrator only for development database setup and migratio
 
 #### Option C: Aspire SQL Server
 
-Start AppHost as described above. It creates a SQL Server container with an
-`Identity` database and a persistent Docker data volume. The data is separate
-from LocalDB and hosted databases. AppHost runs its migration resource before
-starting the API and worker; the manual migration steps below are for setups
-managed independently.
+Before starting AppHost, store the local SQL Server administrator password in
+AppHost user secrets. For an existing Aspire data volume, use its current
+administrator password: setting a different container password does not change
+the password stored in an existing SQL Server database.
+
+```powershell
+$password = Read-Host -MaskInput 'Local SQL Server administrator password'
+@{ 'Parameters:sql-password' = $password } | ConvertTo-Json -Compress |
+    dotnet user-secrets set --project .\src\Identity.AppHost\Identity.AppHost.csproj
+Remove-Variable password
+```
+
+Choose a strong SQL Server-compatible password for a new volume. Keep it
+private and do not commit it. AppHost creates a SQL Server container with an
+`Identity` database and a persistent Docker data volume. It uses local port
+`14334`, which must be available. The data is separate from LocalDB and hosted
+databases. AppHost runs its migration resource before starting the API and
+worker; the manual migration steps below are for setups managed independently.
 
 To inspect this database from a local SQL client:
 
-1. Find the SQL Server container and its current host port with
-   `docker ps`. Look for the SQL Server image and a mapping such as
-   `127.0.0.1:<host-port>->1433/tcp`. The container name and host port can
-   change when AppHost recreates the container.
-2. Connect to `tcp:127.0.0.1,<host-port>`, replacing `<host-port>` with the
-   displayed port. Choose SQL Server Authentication, enter `sa` as the user,
-   and select the `Identity` database.
-3. Use the local SQL administrator password from the Aspire dashboard. If
+1. Connect to `tcp:127.0.0.1,14334`. Choose SQL Server Authentication,
+   enter `sa` as the user, and select the `Identity` database.
+2. Use the local SQL administrator password stored in AppHost user secrets. If
    needed, run the following in a private PowerShell window, replacing
-   `YOUR_SQL_CONTAINER` with the container name from step 1:
+   `YOUR_SQL_CONTAINER` with the name shown by `docker ps`:
 
    ```powershell
    docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' YOUR_SQL_CONTAINER | Select-String '^(MSSQL_SA_PASSWORD|SA_PASSWORD)='
@@ -99,7 +107,7 @@ To inspect this database from a local SQL client:
    The password is the value after `=`. This command displays a secret; do not
    share its output, screenshots, or connection strings. Use the administrator
    account only for local setup, migration, or database inspection.
-4. Enable encryption and trust the server certificate for this local
+3. Enable encryption and trust the server certificate for this local
    self-signed SQL container. Do not use certificate trust bypasses for hosted
    or production databases.
 
@@ -222,6 +230,7 @@ The API and worker are separate hosts: configure each independently. Feature fla
 | `ConnectionStrings:Identity` | The host's restricted SQL connection |
 | `Iam:Enabled` | Enables authenticated `/v1` features |
 | `Iam:Issuer`, `Iam:Audience` | Exact trusted Auth0 issuer and API Identifier |
+| `Iam:Auth0ManagementIssuer` | Canonical Auth0 tenant HTTPS origin for the Management API audience; omit when it matches `Iam:Issuer` |
 | `Iam:Auth0ClientId`, `Iam:Auth0ClientSecret` | Server-only Management API profile-read credentials |
 | `Iam:TenantMfaRequired` | Enforces MFA for protected actions; defaults to `true`, but is `false` in local Development |
 | `Iam:TenantMfaClaimNamespace`, `Iam:TenantMfaAllowedClients` | Action namespace and allowed end-user Client IDs |
@@ -259,6 +268,7 @@ Use a separate Auth0 Management API client with only `read:logs`, plus a distinc
 ```text
 Worker:ProviderLogsEnabled = true
 Worker:Auth0Issuer = https://your-tenant.us.auth0.com/
+Worker:Auth0ManagementIssuer = https://your-tenant.us.auth0.com/
 Worker:Auth0ClientId = <log-reader-client-id>
 Worker:Auth0ClientSecret = <securely-supplied-secret>
 Worker:Auth0InitialLogId = <known-starting-log-id>

@@ -7,8 +7,8 @@ using Identity.Application.Identity;
 
 namespace Identity.Auth0;
 
-/// <summary>Retrieves trusted identity profiles from Auth0.</summary>
-public sealed class Auth0IdentityProvider : IIdentityProvider, IVerificationEmailProvider, IDisposable
+/// <summary>Manages trusted identities with Auth0.</summary>
+public sealed class Auth0IdentityProvider : IIdentityProvider, IVerificationEmailProvider, IIdentityDeletionProvider, IDisposable
 {
     /// <summary>The request option marking an outgoing request as sensitive.</summary>
     public static readonly HttpRequestOptionsKey<bool> SensitiveRequestKey = new("Identity.SensitiveRequest");
@@ -120,6 +120,47 @@ public sealed class Auth0IdentityProvider : IIdentityProvider, IVerificationEmai
                 tokens.Invalidate(token);
             EnsureSuccess(response);
             if (response.StatusCode != HttpStatusCode.Created)
+                throw new IdentityProviderUnavailableException("The identity provider returned an unexpected response.");
+        }
+        catch (HttpRequestException)
+        {
+            throw new IdentityProviderUnavailableException("The identity provider could not be reached.");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new IdentityProviderUnavailableException("The identity provider request timed out.");
+        }
+        catch (JsonException)
+        {
+            throw new IdentityProviderUnavailableException("The identity provider returned an invalid response.");
+        }
+        catch (FormatException)
+        {
+            throw new IdentityProviderUnavailableException("The identity provider returned an invalid response.");
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task DeleteIdentityAsync(string issuer, string subject, CancellationToken cancellationToken)
+    {
+        if (!string.Equals(issuer, settings.Issuer, StringComparison.Ordinal) ||
+            string.IsNullOrWhiteSpace(subject) || subject is "." or ".." ||
+            subject.Any(c => c is '/' or '\\' || char.IsControl(c)))
+            throw new InvalidOperationException("The authenticated identity is invalid.");
+
+        try
+        {
+            var token = await tokens.GetAsync(cancellationToken);
+            using var request = new HttpRequestMessage(HttpMethod.Delete, $"api/v2/users/{Uri.EscapeDataString(subject)}");
+            request.Options.Set(SensitiveRequestKey, true);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var response = await client.SendAsync(request, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+                tokens.Invalidate(token);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                return;
+            EnsureSuccess(response);
+            if (response.StatusCode != HttpStatusCode.NoContent)
                 throw new IdentityProviderUnavailableException("The identity provider returned an unexpected response.");
         }
         catch (HttpRequestException)

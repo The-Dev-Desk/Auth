@@ -99,6 +99,31 @@ before the updated SPA; an older API cannot answer that check, so the SPA
 shows an availability error instead of offering a form that may not work.
 This capability reports route configuration, not guaranteed email delivery.
 
+## Organization administration
+
+The organization page shows administration actions according to the current
+role's permissions. Authorized users can rename the organization,
+manage member display names and roles, remove eligible memberships, view and
+revoke invitations, and view audit records. Only the current Owner can transfer
+ownership, archive an organization, or restore it from the organization list.
+Archiving disables member access but retains the organization and its data.
+Automatic deletion is disabled by default; when the guarded local-development
+worker is active, organizations with a recorded archive date become eligible
+for permanent deletion after 30 days. Older archives without a recorded archive
+date are retained. The SPA checks the API capability before describing its status.
+
+Account deletion is offered only when the API reports that its guarded
+local-development workflow is available. The confirmation explains that the
+user must transfer ownership first. An accepted request blocks access and
+can continue processing after sign-out; it does not guarantee provider-wide
+session revocation. The API remains authoritative for permissions and
+concurrency checks.
+
+The API prevents removing the organization Owner. Removing a membership,
+including a user's last one, does not delete the user's account or their
+memberships in other organizations. If a change is
+rejected because its version is stale, refresh and review it before retrying.
+
 ### Local HTTPS for invitation testing
 
 The worker requires an HTTPS acceptance URL. To test on the same computer,

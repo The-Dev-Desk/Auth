@@ -7,8 +7,5 @@ public enum MembershipRemovalDecision
     Allowed,
 
     /// <summary>The organization owner cannot be removed.</summary>
-    OwnerRemovalProhibited,
-
-    /// <summary>The user's last membership cannot be removed.</summary>
-    LastMembershipProhibited
+    OwnerRemovalProhibited
 }

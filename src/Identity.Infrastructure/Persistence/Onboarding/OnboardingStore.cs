@@ -7,6 +7,7 @@ using Identity.Infrastructure.Persistence.Concurrency;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Entities;
 using Identity.Infrastructure.Persistence.Idempotency;
+using Identity.Infrastructure.Persistence.Users;
 using Microsoft.EntityFrameworkCore;
 
 namespace Identity.Infrastructure.Persistence.Onboarding;
@@ -27,6 +28,9 @@ internal sealed class OnboardingStore(IdentityDbContext db, TimeProvider timePro
         var now = timeProvider.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await CoreLock.AcquireAsync(db, cancellationToken);
+
+        if (await IdentityAccessStore.IsBlockedAsync(db, profile.Issuer, profile.Subject, cancellationToken))
+            throw new IdentityAlreadyRegisteredException();
 
         var existing = await IdempotencyRecords.FindAsync(db, principalHash, Operation, idempotencyKey, cancellationToken);
         if (existing is not null)

@@ -6,6 +6,7 @@ using Identity.Infrastructure.Persistence.Authorization;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Entities;
 using Identity.Infrastructure.Persistence.Onboarding;
+using Identity.Infrastructure.Persistence.Users;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -16,6 +17,23 @@ namespace Identity.IntegrationTests.Features.Users;
 [Collection(DatabaseCollection.Name)]
 public sealed class UserTenantAuthorizationTests(DatabaseFixture fixture)
 {
+    /// <summary>Blocks only the matching disabled provider identity and permits unregistered identities.</summary>
+    [Fact]
+    public async Task IdentityAccessTracksCurrentStatusAndExactProviderIdentity()
+    {
+        var profile = Profile() with { Subject = $"auth0|CaseSensitive-{Guid.NewGuid():N}" };
+        var registered = await Create(profile);
+        await using var db = CreateContext();
+        var access = new IdentityAccessStore(db);
+
+        Assert.False(await access.IsBlockedAsync(profile.Issuer, profile.Subject, CancellationToken.None));
+        await db.Users.Where(x => x.Id == registered.UserId).ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "disabled"));
+        Assert.True(await access.IsBlockedAsync(profile.Issuer, profile.Subject, CancellationToken.None));
+        Assert.False(await access.IsBlockedAsync("https://other.example.invalid/", profile.Subject, CancellationToken.None));
+        Assert.False(await access.IsBlockedAsync(profile.Issuer, profile.Subject.ToUpperInvariant(), CancellationToken.None));
+        Assert.False(await access.IsBlockedAsync(profile.Issuer, "unknown", CancellationToken.None));
+    }
+
     /// <summary>Verifies authorization rechecks issuer, identity, membership activity, and persisted grants.</summary>
     [Fact]
     public async Task RechecksIdentityMembershipStatusAndPersistedPermissions()

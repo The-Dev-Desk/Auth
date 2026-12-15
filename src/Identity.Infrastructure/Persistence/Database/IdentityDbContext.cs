@@ -51,6 +51,8 @@ internal sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> opti
         modelBuilder.ApplyConfiguration(new ExternalIdentityConfiguration());
         modelBuilder.ApplyConfiguration(new ProviderCheckpointConfiguration());
         modelBuilder.ApplyConfiguration(new ProviderEventReceiptConfiguration());
+        modelBuilder.ApplyConfiguration(new AuditOrganizationConfiguration());
+        modelBuilder.ApplyConfiguration(new OrganizationDeletionMarkerConfiguration());
         modelBuilder.ApplyConfiguration(new AuditRecordConfiguration());
         modelBuilder.ApplyConfiguration(new IdempotencyRecordConfiguration());
         modelBuilder.ApplyConfiguration(new InvitationConfiguration());

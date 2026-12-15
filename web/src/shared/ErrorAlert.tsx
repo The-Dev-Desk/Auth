@@ -11,6 +11,8 @@ export function ErrorAlert({ error }: { error: unknown }) {
   const mfa = error instanceof ApiError && error.problemType?.endsWith(':mfa-required')
   const verified = isEmailNotVerified(error)
   const session = isSessionError(error)
+  const stale = error instanceof ApiError && error.status === 412
+  const membershipProtected = error instanceof ApiError && error.problemType?.endsWith(':membership-protected')
   const signInAgain = async () => {
     setRedirectError(false)
     try {
@@ -26,7 +28,9 @@ export function ErrorAlert({ error }: { error: unknown }) {
   return (
     <Alert severity="error">
       <Stack spacing={1}>
-        <span>{verified ? 'Please verify your email, then try again.' : session
+        <span>{stale ? 'This information has changed. Refresh the page and try again.' : membershipProtected
+          ? 'The organization owner cannot be removed. Transfer ownership first.'
+          : verified ? 'Please verify your email, then try again.' : session
           ? 'Your session could not be refreshed. Sign in again to continue.'
           : error instanceof Error ? error.message : 'Something went wrong.'}</span>
         {(mfa || session) && <Button type="button" onClick={() => void signInAgain()}>{mfa ? 'Sign in again with MFA' : 'Sign in again'}</Button>}

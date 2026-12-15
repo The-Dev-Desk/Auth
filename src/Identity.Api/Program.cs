@@ -7,6 +7,7 @@ using Identity.Api.Features.Organizations;
 using Identity.Api.Features.Users;
 using Identity.Api.Hosting;
 using Identity.Api.Middleware;
+using Identity.Infrastructure.Persistence.Operations;
 using Identity.ServiceDefaults;
 using OpenTelemetry.Logs;
 
@@ -20,6 +21,16 @@ public class Program
     public static void Main(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
+        using var enrollment = DevelopmentDeletionEnrollment.OpenHost(builder.Environment.IsDevelopment());
+        DevelopmentDeletionRuntime? deletionRuntime = null;
+        if (enrollment.IsEnrolled)
+        {
+            deletionRuntime = new DevelopmentDeletionRuntime(
+                builder.Configuration.GetConnectionString("Identity")!,
+                builder.Configuration.GetConnectionString("IdentityOrganizationRecovery")!,
+                builder.Configuration.GetConnectionString("IdentityAccountRecovery")!, enrollment);
+            deletionRuntime.EnsureSafeAsync(CancellationToken.None).GetAwaiter().GetResult();
+        }
         builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("Identity.Api.Middleware.SecurityFailureMonitoringMiddleware", LogLevel.None);
         builder.AddServiceDefaults();
@@ -39,6 +50,7 @@ public class Program
         var trustedProxiesEnabled = builder.ConfigureTrustedProxies();
         var corsEnabled = builder.ConfigureIamCors();
         var iamEnabled = builder.AddIam();
+        var accountDeletionEnabled = DevelopmentAccountDeletionApiHosting.Configure(builder, enrollment, deletionRuntime, iamEnabled);
         var managementPort = ProductionHealthHosting.GetManagementPort(builder, iamEnabled);
 
         var app = builder.Build();
@@ -95,7 +107,8 @@ public class Program
             app.MapCurrentUser();
             app.MapOrganizations();
             app.MapOrganizationMutations();
-            app.MapCatalog(invitationsEnabled);
+            var accountDeletionMapped = accountDeletionEnabled && app.MapDevelopmentAccountDeletion();
+            app.MapCatalog(invitationsEnabled, accountDeletionMapped, deletionRuntime);
             app.MapTenantUsers();
             app.MapMemberships();
             app.MapAudit();

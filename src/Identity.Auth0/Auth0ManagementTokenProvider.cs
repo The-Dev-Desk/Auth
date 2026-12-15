@@ -47,7 +47,7 @@ internal sealed class Auth0ManagementTokenProvider(HttpClient client, Auth0Setti
                     grant_type = "client_credentials",
                     client_id = settings.ClientId,
                     client_secret = settings.ClientSecret,
-                    audience = settings.Issuer + "api/v2/"
+                    audience = settings.ManagementAudience
                 })
             };
             request.Options.Set(Auth0IdentityProvider.SensitiveRequestKey, true);

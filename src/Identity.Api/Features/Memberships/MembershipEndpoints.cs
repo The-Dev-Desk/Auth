@@ -86,7 +86,7 @@ internal static class MembershipEndpoints
             MembershipRemovalStatus.Inaccessible => ApiProblems.Inaccessible(),
             MembershipRemovalStatus.Forbidden => ApiProblems.Create(403, "forbidden", "Insufficient permission"),
             MembershipRemovalStatus.PreconditionFailed => PreconditionFailed(),
-            MembershipRemovalStatus.OwnerRemovalProhibited or MembershipRemovalStatus.LastMembershipProhibited => ApiProblems.Create(409, "membership-protected", "Membership cannot be removed"),
+            MembershipRemovalStatus.OwnerRemovalProhibited => ApiProblems.Create(409, "membership-protected", "Membership cannot be removed"),
             _ => throw new InvalidOperationException("Unknown membership removal result.")
         };
     }

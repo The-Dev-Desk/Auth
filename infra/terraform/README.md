@@ -68,6 +68,10 @@ processing flags off. Invitation delivery, provider-log ingestion, the manual
 `migration` job, and `security_alert` require their respective configuration
 objects and separately provisioned credentials or action group. The API and
 worker receive only individually scoped Key Vault secret-read grants.
+For an Auth0 custom domain, set `iam.auth0_management_issuer` and, when
+provider logs are enabled, `worker.provider_logs.management_issuer` to the
+canonical Auth0 tenant HTTPS origin ending in `/`. Omit them when the relevant
+issuer already uses that origin. See the [Auth0 guide](../../docs/auth0.md).
 Terraform resource ordering does not guarantee that DNS or Azure RBAC
 propagation has completed before an image pull or secret lookup.
 

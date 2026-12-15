@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { brand } from '../brand'
+import { AccountDeletion } from '../features/account/AccountDeletion'
 import { AcceptInvitation } from '../features/invitations/AcceptInvitation'
 import { clearInvitation } from '../features/invitations/invitationToken'
 import { OrganizationPage } from '../features/organizations/OrganizationPage'
@@ -60,7 +61,14 @@ export function App() {
             </Stack>
           ) : !user?.sub ? <Alert severity="error">Your authenticated identity has no subject.</Alert> : (
             <Routes>
-              <Route path="/" element={<Organizations api={api} subject={user.sub} emailVerified={user.email_verified} />} />
+              <Route path="/" element={<>
+                <Organizations api={api} subject={user.sub} emailVerified={user.email_verified} />
+                <AccountDeletion api={api} subject={user.sub} signOut={async () => {
+                  clearInvitation()
+                  queryClient.clear()
+                  await logout({ logoutParams: { returnTo: window.location.origin } })
+                }} />
+              </>} />
               <Route path="/organizations/:organizationId" element={<OrganizationPage api={api} subject={user.sub} />} />
               <Route path="/invitations/accept" element={<AcceptInvitation api={api} subject={user.sub} email={user.email} emailVerified={user.email_verified} />} />
               <Route path="*" element={<Navigate to="/" replace />} />
