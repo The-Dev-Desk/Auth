@@ -72,6 +72,9 @@ public sealed class UpdateOrganizationService(IOrganizationUpdateStore store)
 
         var organization = await transaction.ReadAsync(organizationId, cancellationToken);
 
+        if (archive && organization.OwnerUserId != actor.UserId)
+            return new(OrganizationUpdateStatus.Forbidden);
+
         if (organization.Version != expectedVersion)
             return new(OrganizationUpdateStatus.PreconditionFailed);
 

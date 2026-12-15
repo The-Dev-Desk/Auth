@@ -1,0 +1,129 @@
+using System.Data;
+using System.Transactions;
+using Identity.Infrastructure.Persistence.Database;
+using Identity.Infrastructure.Persistence.Organizations.Deletion;
+using Identity.Infrastructure.Persistence.Users.Deletion;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using static Identity.Infrastructure.Persistence.Users.Deletion.AccountDeletionStore;
+
+namespace Identity.Infrastructure.Persistence.Operations;
+
+/// <summary>Verifies organization and account deletion evidence before a development database is exposed.</summary>
+/// <param name="organizationDb">An independent context authorized for organization deletion verification.</param>
+/// <param name="accountDb">An independent context authorized for account deletion recovery reads.</param>
+/// <param name="journalPath">The absolute path of the existing journal outside database backups.</param>
+internal sealed class DevelopmentDeletionRecoveryGuard(
+    IdentityDbContext organizationDb, IdentityDbContext accountDb, string journalPath)
+{
+    private readonly LocalDeletionJournal journal = new(journalPath);
+    private readonly OrganizationDeletionStore organizations = new(organizationDb, TimeProvider.System);
+    private readonly AccountDeletionStore accounts = new(accountDb);
+
+    /// <summary>Rejects missing, conflicting, incomplete, or unverified operations and reconciles proven pending entries.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task completed only when all deletion evidence is consistent and finalized.</returns>
+    public async Task EnsureSafeAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var coordination = new FileStream(journalPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        await EnsureSafeLockedAsync(cancellationToken);
+    }
+
+    internal async Task EnsureSafeLockedAsync(CancellationToken cancellationToken) =>
+        _ = await CheckLockedAsync(allowBlockedPending: false, cancellationToken);
+
+    internal Task<bool> IsOrganizationPurgeSafeLockedAsync(CancellationToken cancellationToken) =>
+        CheckLockedAsync(allowBlockedPending: true, cancellationToken);
+
+    private async Task<bool> CheckLockedAsync(bool allowBlockedPending, CancellationToken cancellationToken)
+    {
+        if (Transaction.Current is not null || organizationDb.Database.CurrentTransaction is not null ||
+            accountDb.Database.CurrentTransaction is not null)
+            throw new InvalidOperationException("Deletion recovery requires independent database connections.");
+        cancellationToken.ThrowIfCancellationRequested();
+        var operations = journal.Read().ToDictionary(x => x.OperationId);
+        var organizationIdentity = await DatabaseIdentityAsync(organizationDb, cancellationToken);
+        var accountIdentity = await DatabaseIdentityAsync(accountDb, cancellationToken);
+        if (organizationIdentity != accountIdentity)
+            throw new InvalidOperationException("Deletion recovery contexts must target the same database.");
+
+        var organizationMarkers = await organizations.ListMarkersAsync(cancellationToken);
+        var accountMarkers = await accounts.ListRequestsAsync(cancellationToken);
+        foreach (var marker in organizationMarkers)
+            EnsureMatchingJournal(operations, marker.OperationId, "organization", marker.OrganizationId);
+        foreach (var marker in accountMarkers)
+            EnsureMatchingJournal(operations, marker.OperationId, "user", marker.UserId);
+
+        var reconciled = new List<LocalDeletionOperation>();
+        var blockedPending = false;
+        foreach (var operation in operations.Values)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (operation.Phase == "cancelled")
+                continue;
+            bool applied;
+            if (operation.Kind == "user")
+            {
+                var state = await accounts.VerifyAsync(operation.OperationId, operation.ResourceId, cancellationToken);
+                if (allowBlockedPending && operation.Phase == "pending" && state == AccountDeletionVerification.Blocked)
+                {
+                    blockedPending = true;
+                    continue;
+                }
+                applied = state == AccountDeletionVerification.Completed;
+            }
+            else if (operation.Kind == "organization")
+                applied = await organizations.VerifyAsync(operation.ResourceId, operation.OperationId, cancellationToken)
+                    == OrganizationDeletionVerification.Applied;
+            else
+                throw new InvalidDataException("The deletion journal contains an unknown operation kind.");
+            if (!applied)
+                throw new InvalidOperationException("The journal operation is not proven fully applied in this database.");
+            if (operation.Phase == "pending")
+                reconciled.Add(operation);
+        }
+
+        if (blockedPending)
+            return false;
+
+        foreach (var operation in reconciled)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            journal.Commit(operation.OperationId, operation.Kind, operation.ResourceId);
+        }
+        return true;
+    }
+
+    private static void EnsureMatchingJournal(
+        IReadOnlyDictionary<Guid, LocalDeletionOperation> operations, Guid operationId, string kind, Guid resourceId)
+    {
+        if (!operations.TryGetValue(operationId, out var operation) || operation.Kind != kind ||
+            operation.ResourceId != resourceId || operation.Phase is not ("pending" or "committed"))
+            throw new InvalidOperationException("A database deletion marker conflicts with the journal.");
+    }
+
+    internal static async Task<(string Server, string Database)> DatabaseIdentityAsync(
+        IdentityDbContext db, CancellationToken cancellationToken)
+    {
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await using var command = new SqlCommand(
+                "SELECT CONVERT(nvarchar(128), SERVERPROPERTY('ServerName')), DB_NAME();",
+                (SqlConnection)db.Database.GetDbConnection()) { CommandType = CommandType.Text };
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken) || reader.IsDBNull(0) || reader.IsDBNull(1))
+                throw new InvalidOperationException("Unable to identify the deletion recovery database.");
+            var server = reader.GetString(0);
+            var database = reader.GetString(1);
+            if (string.IsNullOrWhiteSpace(server) || string.IsNullOrWhiteSpace(database))
+                throw new InvalidOperationException("Unable to identify the deletion recovery database.");
+            return (server, database);
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+}

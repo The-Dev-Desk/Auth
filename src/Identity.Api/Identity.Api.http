@@ -5,6 +5,19 @@
 GET {{baseUrl}}/v1/capabilities
 Authorization: Bearer {{accessToken}}
 
+### Request account deletion only when accountDeletion capability is true (requires recent MFA)
+DELETE {{baseUrl}}/v1/me
+Authorization: Bearer {{accessToken}}
+
+### List archived organizations owned by the authenticated user
+GET {{baseUrl}}/v1/me/archived-organizations?pageSize=100
+Authorization: Bearer {{accessToken}}
+
+### Restore an archived organization using its listed version
+POST {{baseUrl}}/v1/organizations/00000000-0000-0000-0000-000000000001/restore
+Authorization: Bearer {{accessToken}}
+If-Match: "1"
+
 ### Request a verification job for the authenticated subject (when explicitly enabled)
 POST {{baseUrl}}/v1/me/verification-email
 Authorization: Bearer {{accessToken}}

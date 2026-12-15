@@ -2,7 +2,10 @@ using Identity.Api.Hosting;
 using Identity.Api.Http;
 using Identity.Api.Security;
 using Identity.Application.Features.Catalog;
+using Identity.Application.Features.Users.Deletion;
+using Identity.Api.Features.Users;
 using Identity.Contracts.V1.Catalog;
+using Identity.Infrastructure.Persistence.Operations;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 
@@ -14,12 +17,18 @@ internal static class CatalogEndpoints
     /// <summary>Maps deployment capabilities and tenant-scoped catalog endpoints.</summary>
     /// <param name="app">The application on which to map the endpoints.</param>
     /// <param name="invitationsEnabled">Whether the invitation routes are mapped.</param>
-    public static void MapCatalog(this WebApplication app, bool invitationsEnabled)
+    /// <param name="accountDeletionMapped">Whether the development account deletion route is mapped.</param>
+    /// <param name="organizationRuntime">The verified local organization deletion runtime, if enrolled.</param>
+    public static void MapCatalog(this WebApplication app, bool invitationsEnabled, bool accountDeletionMapped = false,
+        DevelopmentDeletionRuntime? organizationRuntime = null)
     {
-        app.MapGet("/v1/capabilities", (HttpContext context) =>
+        app.MapGet("/v1/capabilities", async (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            return Results.Ok(new CapabilitiesResponse(invitationsEnabled));
+            var gate = context.RequestServices.GetService<IDevelopmentAccountDeletionGate>();
+            return Results.Ok(new CapabilitiesResponse(invitationsEnabled,
+                accountDeletionMapped && app.Environment.IsDevelopment() && DevelopmentAccountDeletionEndpoints.Available(gate),
+                organizationRuntime is not null && await organizationRuntime.IsOrganizationPurgeEnabledAsync(context.RequestAborted)));
         })
             .WithSummary("Get enabled API capabilities")
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })

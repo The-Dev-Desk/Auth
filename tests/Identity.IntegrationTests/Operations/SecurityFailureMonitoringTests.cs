@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using Identity.Api;
 using Identity.Application.Authorization;
 using Identity.Application.Features.Catalog;
+using Identity.Application.Identity;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -64,6 +65,8 @@ public sealed class SecurityFailureMonitoringTests
                 services.AddSingleton<IUserTenantAuthorization>(authorization);
                 services.RemoveAll<ICatalogReader>();
                 services.AddSingleton<ICatalogReader, FakeCatalog>();
+                services.RemoveAll<IIdentityAccessStore>();
+                services.AddSingleton<IIdentityAccessStore, FakeIdentityAccessStore>();
                 services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme,
                     options => options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(metadata));
             });
@@ -115,6 +118,12 @@ public sealed class SecurityFailureMonitoringTests
         await Check("/v1/roles", token, tenant.ToString("D"), HttpStatusCode.OK, null);
         await Check("/v1/roles", token, "invalid", HttpStatusCode.BadRequest, null);
         await Check("/v1/unknown", token, tenant.ToString("D"), HttpStatusCode.NotFound, null);
+    }
+
+    private sealed class FakeIdentityAccessStore : IIdentityAccessStore
+    {
+        public Task<bool> IsBlockedAsync(string issuer, string subject, CancellationToken cancellationToken) =>
+            Task.FromResult(false);
     }
 
     /// <summary>Returns a configurable tenant-authorization result to the API host.</summary>

@@ -11,7 +11,7 @@ namespace Identity.UnitTests.Features.Memberships;
 /// <summary>Verifies membership removal and role change service workflows.</summary>
 public sealed class MembershipMutationServiceTests
 {
-    private static readonly string[] RemovalCalls = ["begin", "actor", "membership", "removal-context", "remove", "dispose"];
+    private static readonly string[] RemovalCalls = ["begin", "actor", "membership", "owner", "remove", "dispose"];
     private static readonly string[] RoleChangeCalls = ["begin", "actor", "membership", "role-permissions", "change-role", "dispose"];
     private static readonly string[] RoleChangeWithoutMutationCalls = ["begin", "actor", "membership", "role-permissions", "dispose"];
 
@@ -72,8 +72,7 @@ public sealed class MembershipMutationServiceTests
     [InlineData("forbidden", MembershipRemovalStatus.Forbidden, "begin,actor,dispose")]
     [InlineData("missing", MembershipRemovalStatus.Inaccessible, "begin,actor,membership,dispose")]
     [InlineData("version", MembershipRemovalStatus.PreconditionFailed, "begin,actor,membership,dispose")]
-    [InlineData("owner", MembershipRemovalStatus.OwnerRemovalProhibited, "begin,actor,membership,removal-context,dispose")]
-    [InlineData("last", MembershipRemovalStatus.LastMembershipProhibited, "begin,actor,membership,removal-context,dispose")]
+    [InlineData("owner", MembershipRemovalStatus.OwnerRemovalProhibited, "begin,actor,membership,owner,dispose")]
     public async Task RemovalRejectsBeforeMutation(string scenario, MembershipRemovalStatus expected, string calls)
     {
         var fake = new MembershipMutationFake();
@@ -84,8 +83,7 @@ public sealed class MembershipMutationServiceTests
             case "forbidden": fake.Actor = new TenantActor(fake.ActorId, []); break;
             case "missing": fake.State = null; break;
             case "version": version = 2; break;
-            case "owner": fake.Context = new MembershipRemovalContext(fake.UserId, 2); break;
-            case "last": fake.Context = new MembershipRemovalContext(fake.ActorId, 1); break;
+            case "owner": fake.OwnerId = fake.UserId; break;
         }
 
         var result = await new RemoveMembershipService(fake).RemoveAsync(new("issuer", "subject", fake.OrganizationId, fake.MemberId, version, "test"));

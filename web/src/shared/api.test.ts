@@ -30,6 +30,24 @@ describe('API client', () => {
     } satisfies Partial<ApiError>)
   })
 
+  it('sends a versioned DELETE and accepts an empty response', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }))
+    await expect(createApi(async () => 'token')('/memberships/id', {
+      method: 'DELETE', tenantId: 'tenant', expectedVersion: 4,
+    })).resolves.toBeUndefined()
+    const headers = fetchMock.mock.calls[0][1]?.headers as Headers
+    expect(headers.get('If-Match')).toBe('"4"')
+    expect(headers.get('X-Tenant-Id')).toBe('tenant')
+  })
+
+  it('rejects invalid concurrency versions without making a request', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+    await expect(createApi(async () => 'token')('/memberships/id', {
+      method: 'DELETE', expectedVersion: Number.MAX_SAFE_INTEGER + 1,
+    })).rejects.toThrow('Invalid resource version')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('follows opaque pagination cursors', async () => {
     const api = vi.fn()
       .mockResolvedValueOnce({ items: [1], nextCursor: 'opaque+/=' })

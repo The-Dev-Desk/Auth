@@ -27,7 +27,7 @@ internal sealed class OrganizationUpdateTransaction(IdentityDbContext db, IDbCon
     public async Task<OrganizationUpdateState> ReadAsync(Guid organizationId, CancellationToken cancellationToken)
     {
         var organization = await db.Set<Organization>().AsNoTracking().SingleAsync(x => x.Id == organizationId, cancellationToken);
-        return new OrganizationUpdateState(organization.Id, organization.Name, organization.Status, organization.Version);
+        return new OrganizationUpdateState(organization.Id, organization.Name, organization.Status, organization.Version, organization.OwnerUserId);
     }
 
     /// <inheritdoc />

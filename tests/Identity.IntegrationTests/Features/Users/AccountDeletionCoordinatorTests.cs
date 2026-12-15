@@ -1,0 +1,607 @@
+using Identity.Application.Features.Users.Deletion;
+using Identity.Application.Identity;
+using Identity.Infrastructure.Persistence.Concurrency;
+using Identity.Infrastructure.Persistence.Database;
+using Identity.Infrastructure.Persistence.Entities;
+using Identity.Infrastructure.Persistence.Operations;
+using Identity.Infrastructure.Persistence.Users.Deletion;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using Verification = Identity.Infrastructure.Persistence.Users.Deletion.AccountDeletionStore.AccountDeletionVerification;
+
+namespace Identity.IntegrationTests.Features.Users;
+
+/// <summary>Exercises the unscheduled, journal-backed account deletion coordinator using disposable SQL Server.</summary>
+[Collection(DatabaseCollection.Name)]
+public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
+{
+    /// <summary>The registered runtime checks the gate and only accepts a durable blocked request.</summary>
+    [Fact]
+    public async Task GuardedRuntimeQueuesDurablyAndRequiresRecoveryAuthorization()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (_, organization, _, _) = await SeedOwnerAsync(db);
+            var (user, issuer, subject) = await SeedMemberAsync(db, organization);
+            var connection = db.Database.GetConnectionString()!;
+            var gate = new TestDeletionGate();
+            var provider = new FakeProvider();
+            await using var runtime = new DevelopmentAccountDeletionRuntime(
+                new DevelopmentAccountDeletionConnections(connection, connection, connection, path), gate, provider);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.EnqueueAsync(user, issuer, subject, "test", CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.ProcessBatchAsync(null, 1, TimeSpan.FromSeconds(10), CancellationToken.None));
+            Assert.Empty(new LocalDeletionJournal(path).Read());
+
+            gate.IsGuardActive = gate.IsRetryWorkerActive = true;
+            Assert.Equal(AccountDeletionPreparationStatus.Ready, await runtime.EnqueueAsync(user, issuer, subject, "test", CancellationToken.None));
+            var operation = Assert.Single(new LocalDeletionJournal(path).Read());
+            Assert.Equal("pending", operation.Phase);
+            Assert.Equal(Verification.Blocked, await new AccountDeletionStore(db).VerifyAsync(operation.OperationId, user, CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.ProcessBatchAsync(null, 1, TimeSpan.FromSeconds(10), CancellationToken.None));
+            gate.CanRunRecovery = true;
+            var batch = await runtime.ProcessBatchAsync(null, 1, TimeSpan.FromSeconds(10), CancellationToken.None);
+            Assert.Equal(1, batch.Attempted);
+            Assert.Equal(0, batch.Failed);
+            Assert.Equal(Verification.Completed, await new AccountDeletionStore(db).VerifyAsync(operation.OperationId, user, CancellationToken.None));
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Rejects active and archived owners and a mismatched authenticated user without changing either account.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RejectedRequestsAreConclusivelyCancelled(bool archived)
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (owner, organization, ownerIssuer, ownerSubject) = await SeedOwnerAsync(db);
+            var (member, memberIssuer, memberSubject) = await SeedMemberAsync(db, organization);
+            if (archived)
+                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.Organizations SET Status = N'archived' WHERE Id = {organization}");
+            var provider = new FakeProvider();
+            var coordinator = Create(db, provider, path);
+            var ownerOperation = Guid.NewGuid();
+            var ownerResult = await coordinator.PrepareAsync(ownerOperation, owner, ownerIssuer, ownerSubject, "test", CancellationToken.None);
+            Assert.Equal(AccountDeletionPreparationStatus.OwnershipTransferRequired, ownerResult.Status);
+            var mismatchOperation = Guid.NewGuid();
+            var mismatch = await coordinator.PrepareAsync(mismatchOperation, owner, memberIssuer, memberSubject, "test", CancellationToken.None);
+            Assert.Equal(AccountDeletionPreparationStatus.Inaccessible, mismatch.Status);
+            var journal = new LocalDeletionJournal(path);
+            Assert.All(journal.Read(), entry => Assert.Equal("cancelled", entry.Phase));
+            Assert.Equal(Verification.NotRecorded, await new AccountDeletionStore(db).VerifyAsync(ownerOperation, owner, CancellationToken.None));
+            Assert.Equal(Verification.NotRecorded, await new AccountDeletionStore(db).VerifyAsync(mismatchOperation, member, CancellationToken.None));
+            Assert.Equal(2, await db.Users.CountAsync(x => (x.Id == owner || x.Id == member) && x.Status == "active"));
+            Assert.Empty(provider.Calls);
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Retries every linked provider identity after a partial failure and leaves the guard closed until local completion.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PartialProviderFailureIsRetryableAfterRestart(bool unavailable)
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (_, organization, _, _) = await SeedOwnerAsync(db);
+            var (user, issuer, subject) = await SeedMemberAsync(db, organization);
+            var second = $"other-{Guid.NewGuid():N}";
+            db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = second });
+            await db.SaveChangesAsync();
+            var provider = new FakeProvider { FailOnCall = 2, Unavailable = unavailable };
+            provider.Existing.Add((issuer, subject));
+            provider.Existing.Add((issuer, second));
+            var operation = Guid.NewGuid();
+            var coordinator = Create(db, provider, path);
+            Assert.Equal(AccountDeletionPreparationStatus.Ready,
+                (await coordinator.PrepareAsync(operation, user, issuer, subject, "test", CancellationToken.None)).Status);
+            var guard = new DevelopmentDeletionRecoveryGuard(db, db, path);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => guard.EnsureSafeAsync(CancellationToken.None));
+            var error = await Record.ExceptionAsync(() =>
+                coordinator.RetryAsync(operation, user, "test", CancellationToken.None));
+            if (unavailable)
+                Assert.IsType<IdentityProviderUnavailableException>(error);
+            else
+                Assert.IsType<InvalidOperationException>(error);
+            Assert.NotNull(error);
+            Assert.DoesNotContain("sensitive-provider-data", error.ToString());
+            Assert.Equal("pending", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+            Assert.Equal(Verification.Blocked, await new AccountDeletionStore(db).VerifyAsync(operation, user, CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => guard.EnsureSafeAsync(CancellationToken.None));
+
+            var restarted = Create(db, provider, path);
+            await restarted.RetryAsync(operation, user, "test", CancellationToken.None);
+            Assert.Empty(provider.Existing);
+            Assert.Equal(4, provider.Calls.Count);
+            Assert.Equal(Verification.Completed, await new AccountDeletionStore(db).VerifyAsync(operation, user, CancellationToken.None));
+            Assert.Equal("committed", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+            await guard.EnsureSafeAsync(CancellationToken.None);
+            await restarted.RetryAsync(operation, user, "test", CancellationToken.None);
+            Assert.Equal(4, provider.Calls.Count);
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>A disconnected client leaves a durable block that a fresh processor can resume.</summary>
+    [Fact]
+    public async Task CancellationDuringProviderDeletionIsRetryable()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (_, organization, _, _) = await SeedOwnerAsync(db);
+            var (user, issuer, subject) = await SeedMemberAsync(db, organization);
+            var extra = $"other-{Guid.NewGuid():N}";
+            db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = extra });
+            await db.SaveChangesAsync();
+            using var cancelled = new CancellationTokenSource();
+            var provider = new FakeProvider();
+            provider.Existing.Add((issuer, subject));
+            provider.Existing.Add((issuer, extra));
+            provider.OnDelete = () => { cancelled.Cancel(); provider.OnDelete = null; return Task.CompletedTask; };
+            var operation = Guid.NewGuid();
+            var coordinator = Create(db, provider, path);
+            await coordinator.PrepareAsync(operation, user, issuer, subject, "test", CancellationToken.None);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                coordinator.RetryAsync(operation, user, "test", cancelled.Token));
+            Assert.Equal("pending", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+            await Create(db, provider, path).RetryAsync(operation, user, "test", CancellationToken.None);
+            Assert.Empty(provider.Existing);
+            Assert.Equal("committed", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>A bounded batch advances past failed requests and retries them after the cursor wraps.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecoveryBatchIsBoundedAndDoesNotStarveOtherRequests(bool unavailable)
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (_, organization, _, _) = await SeedOwnerAsync(db);
+            var provider = new FakeProvider { FailOnCall = 1, Unavailable = unavailable };
+            var coordinator = Create(db, provider, path);
+            for (var i = 0; i < 3; i++)
+            {
+                var (user, issuer, subject) = await SeedMemberAsync(db, organization);
+                provider.Existing.Add((issuer, subject));
+                await coordinator.PrepareAsync(Guid.NewGuid(), user, issuer, subject, "test", CancellationToken.None);
+            }
+
+            var processor = new AccountDeletionRecoveryProcessor(coordinator);
+            var first = await processor.ProcessBatchAsync(null, 2, TimeSpan.FromSeconds(10), CancellationToken.None);
+            Assert.Equal(2, first.Attempted);
+            Assert.Equal(1, first.Failed);
+            Assert.NotNull(first.NextCursor);
+            var second = await processor.ProcessBatchAsync(first.NextCursor, 2, TimeSpan.FromSeconds(10), CancellationToken.None);
+            Assert.Equal(1, second.Attempted);
+            Assert.Equal(0, second.Failed);
+            Assert.Null(second.NextCursor);
+            var retry = await processor.ProcessBatchAsync(null, 2, TimeSpan.FromSeconds(10), CancellationToken.None);
+            Assert.Equal(1, retry.Attempted);
+            Assert.Equal(0, retry.Failed);
+            Assert.Empty(provider.Existing);
+            Assert.All(new LocalDeletionJournal(path).Read(), entry => Assert.Equal("committed", entry.Phase));
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Unexpected provider failures propagate without finalizing the pending request.</summary>
+    [Fact]
+    public async Task RecoveryBatchDoesNotSwallowUnexpectedProviderFailure()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (_, organization, _, _) = await SeedOwnerAsync(db);
+            var (user, issuer, subject) = await SeedMemberAsync(db, organization);
+            var provider = new FakeProvider { OnDelete = () => throw new FormatException("Unexpected provider failure") };
+            var coordinator = Create(db, provider, path);
+            await coordinator.PrepareAsync(Guid.NewGuid(), user, issuer, subject, "test", CancellationToken.None);
+            var operation = Assert.Single(new LocalDeletionJournal(path).Read());
+            await Assert.ThrowsAsync<FormatException>(() => new AccountDeletionRecoveryProcessor(coordinator)
+                .ProcessBatchAsync(null, 1, TimeSpan.FromSeconds(10), CancellationToken.None));
+            Assert.Equal("pending", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+            Assert.Equal(Verification.Blocked, await new AccountDeletionStore(db).VerifyAsync(operation.OperationId, user, CancellationToken.None));
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>A per-request timeout is counted while leaving the operation retryable.</summary>
+    [Fact]
+    public async Task RecoveryBatchCountsPerRequestTimeout()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (_, organization, _, _) = await SeedOwnerAsync(db);
+            var (user, issuer, subject) = await SeedMemberAsync(db, organization);
+            var provider = new FakeProvider { OnDeleteWithCancellation = token => Task.Delay(Timeout.InfiniteTimeSpan, token) };
+            var coordinator = Create(db, provider, path);
+            await coordinator.PrepareAsync(Guid.NewGuid(), user, issuer, subject, "test", CancellationToken.None);
+            var batch = await new AccountDeletionRecoveryProcessor(coordinator)
+                .ProcessBatchAsync(null, 1, TimeSpan.FromSeconds(1), CancellationToken.None);
+            Assert.Equal(1, batch.Failed);
+            Assert.Equal("pending", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Concurrent requests reuse the same proven operation without leaving an orphaned intent.</summary>
+    [Fact]
+    public async Task ConcurrentPreparationsReuseTheExistingOperation()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var (_, organization, _, _) = await SeedOwnerAsync(database.Context);
+            var (user, issuer, subject) = await SeedMemberAsync(database.Context, organization);
+            await using var firstDb = database.NewContext();
+            await using var secondDb = database.NewContext();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var first = Create(firstDb, new FakeProvider(), path)
+                .PrepareAsync(Guid.NewGuid(), user, issuer, subject, "first", timeout.Token);
+            var second = Create(secondDb, new FakeProvider(), path)
+                .PrepareAsync(Guid.NewGuid(), user, issuer, subject, "second", timeout.Token);
+            var results = await Task.WhenAll(first, second);
+            Assert.All(results, result => Assert.Equal(AccountDeletionPreparationStatus.Ready, result.Status));
+            Assert.Equal(results[0].OperationId, results[1].OperationId);
+            var operation = Assert.Single(new LocalDeletionJournal(path).Read());
+            Assert.Equal(results[0].OperationId, operation.OperationId);
+            Assert.Equal("pending", operation.Phase);
+            Assert.Equal(Verification.Blocked, await new AccountDeletionStore(database.Context)
+                .VerifyAsync(operation.OperationId, user, timeout.Token));
+            await Assert.ThrowsAsync<SqlException>(() => Create(secondDb, new FakeProvider(), path)
+                .PrepareAsync(Guid.NewGuid(), user, issuer, "wrong-subject", "test", timeout.Token));
+            Assert.Single(new LocalDeletionJournal(path).Read());
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Contended journal access waits, respects cancellation, and succeeds after the lock is released.</summary>
+    [Fact]
+    public async Task ExistingSidecarLockIsRetriedAndCanBeCancelled()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            using var held = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            var coordinator = Create(database.Context, new FakeProvider(), path);
+            using var cancelled = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                coordinator.PrepareAsync(Guid.NewGuid(), Guid.NewGuid(), "issuer", "subject", "test", cancelled.Token));
+            Assert.Empty(new LocalDeletionJournal(path).Read());
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var waiting = new AccountDeletionRecoveryProcessor(coordinator)
+                .ProcessBatchAsync(null, 1, TimeSpan.FromSeconds(5), timeout.Token);
+            await Task.Delay(250, timeout.Token);
+            Assert.False(waiting.IsCompleted);
+            held.Dispose();
+            var batch = await waiting;
+            Assert.Equal(0, batch.Attempted);
+            Assert.Equal(0, batch.Failed);
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Works with the separate least-privilege SQL roles without direct table access.</summary>
+    [Fact]
+    public async Task CoordinatorWorksWithDedicatedRoles()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (_, organization, _, _) = await SeedOwnerAsync(db);
+            var (user, issuer, subject) = await SeedMemberAsync(db, organization);
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE USER account_mutation_test WITHOUT LOGIN;
+                CREATE USER account_read_test WITHOUT LOGIN;
+                CREATE USER organization_read_test WITHOUT LOGIN;
+                ALTER ROLE AccountDeletionRuntime ADD MEMBER account_mutation_test;
+                ALTER ROLE AccountDeletionRecoveryRuntime ADD MEMBER account_read_test;
+                ALTER ROLE OrganizationDeletionRuntime ADD MEMBER organization_read_test;
+                """);
+            await using var mutation = database.NewContext();
+            await using var accountRead = database.NewContext();
+            await using var organizationRead = database.NewContext();
+            await mutation.Database.OpenConnectionAsync();
+            await accountRead.Database.OpenConnectionAsync();
+            await organizationRead.Database.OpenConnectionAsync();
+            try
+            {
+                await mutation.Database.ExecuteSqlRawAsync("EXECUTE AS USER = 'account_mutation_test'");
+                await accountRead.Database.ExecuteSqlRawAsync("EXECUTE AS USER = 'account_read_test'");
+                await organizationRead.Database.ExecuteSqlRawAsync("EXECUTE AS USER = 'organization_read_test'");
+                var coordinator = new AccountDeletionCoordinator(mutation, accountRead, organizationRead, new FakeProvider(), path);
+                var operation = Guid.NewGuid();
+                Assert.Equal(AccountDeletionPreparationStatus.Ready,
+                    (await coordinator.PrepareAsync(operation, user, issuer, subject, "test", CancellationToken.None)).Status);
+                await coordinator.RetryAsync(operation, user, "test", CancellationToken.None);
+                Assert.Equal("committed", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+            }
+            finally
+            {
+                await mutation.Database.ExecuteSqlRawAsync("REVERT");
+                await accountRead.Database.ExecuteSqlRawAsync("REVERT");
+                await organizationRead.Database.ExecuteSqlRawAsync("REVERT");
+            }
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Preserves an uncertain intent when marker insertion fails and fails closed if a marker cannot be proven.</summary>
+    [Fact]
+    public async Task UncertainPrepareIsNeverCancelledOrReplayed()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (_, organization, _, _) = await SeedOwnerAsync(db);
+            var (user, issuer, subject) = await SeedMemberAsync(db, organization);
+            var operation = Guid.NewGuid();
+            var provider = new FakeProvider();
+            await db.Database.ExecuteSqlRawAsync("""
+                EXEC(N'CREATE TRIGGER dbo.TR_TestAccountMarkerFailure ON dbo.AccountDeletionRequests AFTER INSERT AS
+                    THROW 51199, ''Injected marker failure.'', 1;');
+                """);
+            try
+            {
+                var coordinator = Create(db, provider, path);
+                await Assert.ThrowsAsync<SqlException>(() =>
+                    coordinator.PrepareAsync(operation, user, issuer, subject, "test", CancellationToken.None));
+            }
+            finally { await db.Database.ExecuteSqlRawAsync("DROP TRIGGER dbo.TR_TestAccountMarkerFailure"); }
+            Assert.Equal("pending", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Create(db, provider, path).RetryAsync(operation, user, "test", CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                new DevelopmentDeletionRecoveryGuard(db, db, path).EnsureSafeAsync(CancellationToken.None));
+            Assert.Equal(Verification.NotRecorded, await new AccountDeletionStore(db).VerifyAsync(operation, user, CancellationToken.None));
+            Assert.Empty(provider.Calls);
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>A completed SQL transaction is reconciled after a crash before journal commit.</summary>
+    [Fact]
+    public async Task CompletedDatabaseStateCommitsPendingJournalOnRetry()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (_, organization, _, _) = await SeedOwnerAsync(db);
+            var (user, issuer, subject) = await SeedMemberAsync(db, organization);
+            var provider = new FakeProvider();
+            provider.Existing.Add((issuer, subject));
+            var operation = Guid.NewGuid();
+            await Create(db, provider, path).PrepareAsync(operation, user, issuer, subject, "test", CancellationToken.None);
+            await provider.DeleteIdentityAsync(issuer, subject, CancellationToken.None);
+            await new AccountDeletionStore(db).CompleteCheckedAsync(user, operation, "test", CancellationToken.None);
+            Assert.Equal("pending", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+            await Create(db, provider, path).RetryAsync(operation, user, "test", CancellationToken.None);
+            Assert.Single(provider.Calls);
+            Assert.Equal("committed", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>The preparation observes ownership transfer committed while it waits on the core lock.</summary>
+    [Fact]
+    public async Task OwnershipRaceIsSerialized()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            await using var other = database.NewContext();
+            var (owner, organization, _, _) = await SeedOwnerAsync(db);
+            var (user, issuer, subject) = await SeedMemberAsync(db, organization);
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await CoreLock.AcquireAsync(db, CancellationToken.None);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_TransferOwnership @OrganizationId={organization}, @CurrentOwnerUserId={owner},
+                    @TargetUserId={user}, @ExpectedVersion={0L};
+                """);
+            var operation = Guid.NewGuid();
+            var pending = Create(other, new FakeProvider(), path)
+                .PrepareAsync(operation, user, issuer, subject, "test", CancellationToken.None);
+            await Task.Delay(250);
+            Assert.False(pending.IsCompleted);
+            await transaction.CommitAsync();
+            var result = await pending.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Equal(AccountDeletionPreparationStatus.OwnershipTransferRequired, result.Status);
+            Assert.Equal("cancelled", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Rejects a database restored before the committed deletion without calling the provider.</summary>
+    [Fact]
+    public async Task RestoredDatabaseIsNeverReplayed()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            await using var restored = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            var (_, organization, _, _) = await SeedOwnerAsync(db);
+            var (user, issuer, subject) = await SeedMemberAsync(db, organization);
+            var provider = new FakeProvider();
+            var operation = Guid.NewGuid();
+            var coordinator = Create(db, provider, path);
+            await coordinator.PrepareAsync(operation, user, issuer, subject, "test", CancellationToken.None);
+            await coordinator.RetryAsync(operation, user, "test", CancellationToken.None);
+            var calls = provider.Calls.Count;
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Create(restored.Context, provider, path).RetryAsync(operation, user, "test", CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                new DevelopmentDeletionRecoveryGuard(restored.Context, restored.Context, path).EnsureSafeAsync(CancellationToken.None));
+            Assert.Equal(calls, provider.Calls.Count);
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    /// <summary>Refuses to finalize when a provider identity changes while external deletion is in flight.</summary>
+    [Fact]
+    public async Task IdentityChangeDuringProviderCallBlocksFinalization()
+    {
+        var path = NewJournal();
+        try
+        {
+            await using var database = await IsolatedDatabase.CreateAsync(fixture);
+            var db = database.Context;
+            await using var other = database.NewContext();
+            var (_, organization, _, _) = await SeedOwnerAsync(db);
+            var (user, issuer, subject) = await SeedMemberAsync(db, organization);
+            var extra = new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = $"extra-{Guid.NewGuid():N}" };
+            var provider = new FakeProvider
+            {
+                OnDelete = async () => { other.ExternalIdentities.Add(extra); await other.SaveChangesAsync(); }
+            };
+            var operation = Guid.NewGuid();
+            var coordinator = Create(db, provider, path);
+            await coordinator.PrepareAsync(operation, user, issuer, subject, "test", CancellationToken.None);
+            await Assert.ThrowsAsync<SqlException>(() => coordinator.RetryAsync(operation, user, "test", CancellationToken.None));
+            Assert.Equal("pending", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+            Assert.True(await db.Memberships.AnyAsync(x => x.UserId == user));
+            await other.Database.ExecuteSqlInterpolatedAsync($"DELETE dbo.ExternalIdentities WHERE Id = {extra.Id}");
+            provider.OnDelete = null;
+            await coordinator.RetryAsync(operation, user, "test", CancellationToken.None);
+            Assert.Equal("committed", Assert.Single(new LocalDeletionJournal(path).Read()).Phase);
+        }
+        finally { DeleteJournal(path); }
+    }
+
+    private sealed class TestDeletionGate : IDevelopmentAccountDeletionGate
+    {
+        public bool IsGuardActive { get; set; }
+        public bool IsRetryWorkerActive { get; set; }
+        public bool CanRunRecovery { get; set; }
+        public CancellationToken RevocationToken => CancellationToken.None;
+    }
+
+    private static AccountDeletionCoordinator Create(IdentityDbContext db, FakeProvider provider, string path) =>
+        new(db, db, db, provider, path);
+
+    private static string NewJournal()
+    {
+        var path = Path.GetFullPath($"identity-account-journal-{Guid.NewGuid():N}.journal");
+        new LocalDeletionJournal(path).Initialize();
+        return path;
+    }
+
+    private static void DeleteJournal(string path) { File.Delete(path); File.Delete(path + ".lock"); }
+
+    private static async Task<(Guid User, Guid Organization, string Issuer, string Subject)> SeedOwnerAsync(IdentityDbContext db)
+    {
+        var user = Guid.NewGuid();
+        var organization = Guid.NewGuid();
+        var issuer = $"issuer-{Guid.NewGuid():N}";
+        var subject = $"subject-{Guid.NewGuid():N}";
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            EXEC dbo.usp_CreateUserAndOrganization @UserId={user}, @DisplayName={"Owner"}, @Email={"owner@example.invalid"},
+                @NormalizedEmail={"OWNER@EXAMPLE.INVALID"}, @OrganizationId={organization}, @OrganizationName={"Organization"},
+                @MembershipId={Guid.NewGuid()};
+            """);
+        db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = subject });
+        await db.SaveChangesAsync();
+        return (user, organization, issuer, subject);
+    }
+
+    private static async Task<(Guid User, string Issuer, string Subject)> SeedMemberAsync(IdentityDbContext db, Guid organization)
+    {
+        var user = Guid.NewGuid();
+        var issuer = $"issuer-{Guid.NewGuid():N}";
+        var subject = $"subject-{Guid.NewGuid():N}";
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            EXEC dbo.usp_CreateUserAndMembership @UserId={user}, @DisplayName={"Member"}, @Email={"member@example.invalid"},
+                @NormalizedEmail={"MEMBER@EXAMPLE.INVALID"}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()}, @RoleCode={"User"};
+            """);
+        db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = subject });
+        await db.SaveChangesAsync();
+        return (user, issuer, subject);
+    }
+
+    private sealed class FakeProvider : IIdentityDeletionProvider
+    {
+        public HashSet<(string Issuer, string Subject)> Existing { get; } = [];
+        public List<(string Issuer, string Subject)> Calls { get; } = [];
+        public int FailOnCall { get; set; }
+        public bool Unavailable { get; init; }
+        public Func<Task>? OnDelete { get; set; }
+        public Func<CancellationToken, Task>? OnDeleteWithCancellation { get; set; }
+
+        public async Task DeleteIdentityAsync(string issuer, string subject, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Calls.Add((issuer, subject));
+            if (Calls.Count == FailOnCall)
+            {
+                if (Unavailable)
+                    throw new IdentityProviderUnavailableException("sensitive-provider-data");
+                throw new InvalidOperationException("sensitive-provider-data");
+            }
+            if (OnDelete is not null)
+                await OnDelete();
+            if (OnDeleteWithCancellation is not null)
+                await OnDeleteWithCancellation(cancellationToken);
+            Existing.Remove((issuer, subject));
+        }
+    }
+
+    private sealed class IsolatedDatabase(IdentityDbContext context, DbContextOptions<IdentityDbContext> options) : IAsyncDisposable
+    {
+        public IdentityDbContext Context { get; } = context;
+        public IdentityDbContext NewContext() => new(options);
+
+        public static async Task<IsolatedDatabase> CreateAsync(DatabaseFixture fixture)
+        {
+            var connection = new SqlConnectionStringBuilder(fixture.ConnectionString) { InitialCatalog = $"IdentityAccountJournal_{Guid.NewGuid():N}" };
+            var options = new DbContextOptionsBuilder<IdentityDbContext>()
+                .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable)).Options;
+            var context = new IdentityDbContext(options);
+            try { await context.Database.MigrateAsync(); return new IsolatedDatabase(context, options); }
+            catch { await context.Database.EnsureDeletedAsync(); await context.DisposeAsync(); throw; }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            try { await Context.Database.EnsureDeletedAsync(); }
+            finally { await Context.DisposeAsync(); }
+        }
+    }
+}

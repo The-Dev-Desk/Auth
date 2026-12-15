@@ -1,14 +1,15 @@
 namespace Identity.Auth0;
 
-/// <summary>Contains the issuer and management API credentials for Auth0.</summary>
+/// <summary>Contains the issuer, management API audience, and credentials for Auth0.</summary>
 public sealed class Auth0Settings
 {
     /// <summary>Initializes Auth0 connection settings.</summary>
     /// <param name="issuer">The Auth0 HTTPS issuer origin ending in a slash.</param>
     /// <param name="clientId">The management API client identifier.</param>
     /// <param name="clientSecret">The management API client secret.</param>
-    /// <exception cref="ArgumentException">The issuer is invalid, or the client identifier or secret is null or whitespace.</exception>
-    public Auth0Settings(string issuer, string clientId, string clientSecret)
+    /// <param name="managementIssuer">The canonical Auth0 tenant origin, or null to use the issuer.</param>
+    /// <exception cref="ArgumentException">An issuer is invalid, or the client identifier or secret is null or whitespace.</exception>
+    public Auth0Settings(string issuer, string clientId, string clientSecret, string? managementIssuer = null)
     {
         if (!Auth0IssuerValidation.IsValid(issuer))
         {
@@ -18,13 +19,22 @@ public sealed class Auth0Settings
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientSecret);
 
+        if (managementIssuer is not null && !Auth0IssuerValidation.IsValid(managementIssuer))
+        {
+            throw new ArgumentException("The Auth0 management issuer must be an HTTPS origin ending in a slash.", nameof(managementIssuer));
+        }
+
         Issuer = issuer;
+        ManagementAudience = (managementIssuer ?? issuer) + "api/v2/";
         ClientId = clientId;
         ClientSecret = clientSecret;
     }
 
     /// <summary>Gets the Auth0 issuer origin.</summary>
     public string Issuer { get; }
+
+    /// <summary>Gets the Management API audience based on the canonical tenant origin.</summary>
+    internal string ManagementAudience { get; }
 
     /// <summary>Gets the management API client identifier.</summary>
     internal string ClientId { get; }

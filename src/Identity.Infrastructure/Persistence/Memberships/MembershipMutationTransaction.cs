@@ -1,6 +1,5 @@
 using Identity.Application.Authorization;
 using Identity.Application.Features.Memberships;
-using Identity.Application.Features.Memberships.Remove;
 using Identity.Infrastructure.Persistence.Auditing;
 using Identity.Infrastructure.Persistence.Authorization;
 using Identity.Infrastructure.Persistence.Database;
@@ -35,16 +34,8 @@ internal sealed class MembershipMutationTransaction(IdentityDbContext db, IDbCon
     }
 
     /// <inheritdoc />
-    public async Task<MembershipRemovalContext> ReadRemovalContextAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken)
-    {
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            SELECT Id FROM dbo.Users WITH (UPDLOCK, HOLDLOCK) WHERE Id = {userId};
-            SELECT Id FROM dbo.Memberships WITH (UPDLOCK, HOLDLOCK) WHERE UserId = {userId};
-            """, cancellationToken);
-        var ownerId = await db.Set<Organization>().Where(x => x.Id == organizationId).Select(x => x.OwnerUserId).SingleAsync(cancellationToken);
-        var count = await db.Set<Membership>().CountAsync(x => x.UserId == userId, cancellationToken);
-        return new MembershipRemovalContext(ownerId, count);
-    }
+    public Task<Guid> ReadOrganizationOwnerAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        db.Set<Organization>().Where(x => x.Id == organizationId).Select(x => x.OwnerUserId).SingleAsync(cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<string>> ReadRolePermissionsAsync(string roleCode, CancellationToken cancellationToken) =>

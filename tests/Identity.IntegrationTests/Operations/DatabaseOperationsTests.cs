@@ -16,6 +16,30 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
     private static readonly int[] DuplicateKeyErrorNumbers = [2601, 2627];
     private static readonly int[] PermissionErrorNumbers = [229, 1088];
 
+    /// <summary>Allows the restricted API role to restore only the matching archived organization version.</summary>
+    [Fact]
+    public async Task RestrictedRuntimeCanRestoreArchivedOrganization()
+    {
+        var owner = Guid.NewGuid();
+        var organization = Guid.NewGuid();
+        await using var connection = await OpenRuntimeConnectionAsync();
+        await CreateOwnerAsync(connection, owner, organization, Guid.NewGuid());
+        await ExecuteProcedureAsync(connection, "usp_UpdateOrganization",
+            ("@OrganizationId", organization), ("@ExpectedVersion", 0L), ("@Name", DBNull.Value), ("@Archive", true));
+        var wrongOwner = await Assert.ThrowsAsync<SqlException>(() => ExecuteProcedureAsync(connection, "usp_RestoreOrganization",
+            ("@OrganizationId", organization), ("@OwnerUserId", Guid.NewGuid()), ("@ExpectedVersion", 1L)));
+        Assert.Equal(51002, wrongOwner.Number);
+        var stale = await Assert.ThrowsAsync<SqlException>(() => ExecuteProcedureAsync(connection, "usp_RestoreOrganization",
+            ("@OrganizationId", organization), ("@OwnerUserId", owner), ("@ExpectedVersion", 0L)));
+        Assert.Equal(51002, stale.Number);
+        await ExecuteProcedureAsync(connection, "usp_RestoreOrganization",
+            ("@OrganizationId", organization), ("@OwnerUserId", owner), ("@ExpectedVersion", 1L));
+        await using var context = fixture.CreateContext();
+        var restored = await context.Set<Organization>().AsNoTracking().SingleAsync(x => x.Id == organization);
+        Assert.Equal("active", restored.Status);
+        Assert.Equal(2, restored.Version);
+    }
+
     /// <summary>Creates, changes, transfers, and removes memberships through atomic runtime operations.</summary>
     [Fact]
     public async Task RuntimeOperationsCreateChangeTransferAndRemoveAtomically()
@@ -71,9 +95,6 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
         await CreateOwnerAsync(connection, owner, organization, ownerMembership);
         await CreateMemberAsync(connection, target, organization, targetMembership);
 
-        var lastMembership = await Assert.ThrowsAsync<SqlException>(() => ExecuteProcedureAsync(connection, "usp_RemoveMembership",
-            ("@OrganizationId", organization), ("@MembershipId", targetMembership), ("@ExpectedVersion", 0L)));
-        Assert.Equal(51004, lastMembership.Number);
         var ownerChange = await Assert.ThrowsAsync<SqlException>(() => ExecuteProcedureAsync(connection, "usp_ChangeMembershipRole",
             ("@OrganizationId", organization), ("@MembershipId", ownerMembership), ("@ExpectedVersion", 0L), ("@RoleCode", RoleCodes.User)));
         Assert.Equal(51002, ownerChange.Number);
@@ -192,9 +213,9 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
         Assert.Equal(229, error.Number);
     }
 
-    /// <summary>Serializes concurrent membership removals so a user retains at least one membership.</summary>
+    /// <summary>Serializes concurrent removal of a user's memberships without deleting the user.</summary>
     [Fact]
-    public async Task ConcurrentRemovalsCannotLeaveAUserWithoutMembership()
+    public async Task ConcurrentRemovalsCanLeaveAUserWithoutMembership()
     {
         var owner = Guid.NewGuid();
         var user = Guid.NewGuid();
@@ -210,25 +231,17 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
         await ExecuteProcedureAsync(connection, "usp_AddMembership",
             ("@UserId", user), ("@OrganizationId", secondOrganization), ("@MembershipId", secondMembership), ("@RoleCode", RoleCodes.User));
 
-        async Task<int> RemoveAsync(Guid organizationId, Guid membershipId)
+        async Task RemoveAsync(Guid organizationId, Guid membershipId)
         {
             await using var runtime = await OpenRuntimeConnectionAsync();
-            try
-            {
-                await ExecuteProcedureAsync(runtime, "usp_RemoveMembership",
-                    ("@OrganizationId", organizationId), ("@MembershipId", membershipId), ("@ExpectedVersion", 0L));
-                return 0;
-            }
-            catch (SqlException exception) when (exception.Number == 51004)
-            {
-                return exception.Number;
-            }
+            await ExecuteProcedureAsync(runtime, "usp_RemoveMembership",
+                ("@OrganizationId", organizationId), ("@MembershipId", membershipId), ("@ExpectedVersion", 0L));
         }
 
-        var results = await Task.WhenAll(RemoveAsync(firstOrganization, firstMembership), RemoveAsync(secondOrganization, secondMembership));
-        Assert.Equal([0, 51004], results.Order());
+        await Task.WhenAll(RemoveAsync(firstOrganization, firstMembership), RemoveAsync(secondOrganization, secondMembership));
         await using var context = fixture.CreateContext();
-        Assert.Equal(1, await context.Set<Membership>().CountAsync(x => x.UserId == user));
+        Assert.False(await context.Set<Membership>().AnyAsync(x => x.UserId == user));
+        Assert.True(await context.Set<User>().AnyAsync(x => x.Id == user));
     }
 
     /// <summary>Opens a non-pooled connection and executes as the restricted runtime test user.</summary>

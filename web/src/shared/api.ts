@@ -26,14 +26,15 @@ export function isSessionError(error: unknown): boolean {
 
 export type Page<T> = { items: T[]; nextCursor: string | null }
 export type Organization = { id: string; name: string; membershipId: string; role: string }
-export type TenantUser = { id: string; displayName: string; email: string; status: string }
+export type TenantUser = { id: string; displayName: string; email: string; status: string; version: number }
 export type Role = { id: string; code: string; permissions: string[] }
 
 type RequestOptions = {
-  method?: 'GET' | 'POST'
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
   body?: object
   tenantId?: string
   idempotencyKey?: string
+  expectedVersion?: number
 }
 
 export type ApiRequest = <T>(path: string, options?: RequestOptions) => Promise<T>
@@ -45,6 +46,10 @@ export function createApi(getToken: () => Promise<string>): ApiRequest {
     if (options.body) headers.set('Content-Type', 'application/json')
     if (options.tenantId) headers.set('X-Tenant-Id', options.tenantId)
     if (options.idempotencyKey) headers.set('Idempotency-Key', options.idempotencyKey)
+    if (options.expectedVersion !== undefined) {
+      if (!Number.isSafeInteger(options.expectedVersion) || options.expectedVersion < 0) throw new Error('Invalid resource version')
+      headers.set('If-Match', `"${options.expectedVersion}"`)
+    }
     const response = await fetch(`/v1${path}`, {
       method: options.method ?? 'GET',
       headers,
@@ -60,6 +65,7 @@ export function createApi(getToken: () => Promise<string>): ApiRequest {
           : {}
       throw new ApiError(response.status, problem.type, problem.title || `Request failed (${response.status})`)
     }
+    if (response.status === 204) return undefined as T
     return await response.json() as T
   }
 }

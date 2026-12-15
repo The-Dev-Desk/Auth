@@ -6,12 +6,14 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Identity.Api;
+using Identity.Application.Identity;
 using Identity.Contracts.V1.Catalog;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
@@ -53,11 +55,13 @@ public sealed class ApiOpenApiTests
             new("/v1/organizations/{organizationId}", "get", ["200"], true, ETags: ["200"]),
             new("/v1/organizations/{organizationId}", "patch", ["200"], true, Version: true, ETags: ["200"]),
             new("/v1/organizations/{organizationId}/archive", "post", ["200"], true, Version: true, ETags: ["200"]),
+            new("/v1/organizations/{organizationId}/restore", "post", ["200"], false, Version: true, ETags: ["200"]),
             new("/v1/organizations/{organizationId}/ownership-transfers", "post", ["200"], true, Version: true, ETags: ["200"]),
             new("/v1/users", "get", ["200"], true, Pagination: true),
             new("/v1/users/{userId}", "get", ["200"], true, ETags: ["200"]),
             new("/v1/users/{userId}", "patch", ["200"], true, Version: true, ETags: ["200"]),
             new("/v1/me", "get", ["200"], false),
+            new("/v1/me/archived-organizations", "get", ["200"], false, Pagination: true),
             new("/v1/me/verification-email", "post", ["202"], false),
             new("/v1/me/organizations", "get", ["200"], false, Pagination: true)
         ];
@@ -153,8 +157,12 @@ public sealed class ApiOpenApiTests
         var metadata = new OpenIdConnectConfiguration { Issuer = "https://identity.example.invalid/" };
         metadata.SigningKeys.Add(signingKey);
         using var factory = CreateFactory(invitationsEnabled).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IIdentityAccessStore>();
+            services.AddSingleton<IIdentityAccessStore, UnblockedIdentityAccessStore>();
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme,
-                options => options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(metadata))));
+                options => options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(metadata));
+        }));
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/v1/capabilities")).StatusCode);
@@ -165,7 +173,10 @@ public sealed class ApiOpenApiTests
         using var response = await client.GetAsync("/v1/capabilities");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
-        Assert.Equal(invitationsEnabled, (await response.Content.ReadFromJsonAsync<CapabilitiesResponse>())?.InvitationsEnabled);
+        var capabilities = await response.Content.ReadFromJsonAsync<CapabilitiesResponse>();
+        Assert.Equal(invitationsEnabled, capabilities?.InvitationsEnabled);
+        Assert.False(capabilities?.AccountDeletion);
+        Assert.False(capabilities?.OrganizationDeletion);
     }
 
     /// <summary>Verifies the API accepts explicitly configured Azure CLI credentials in Development.</summary>
@@ -236,4 +247,9 @@ public sealed class ApiOpenApiTests
 
     private sealed record Operation(string Path, string Method, string[] Success, bool Tenant, bool Idempotency = false,
         bool Version = false, bool Pagination = false, string[]? ETags = null);
+
+    private sealed class UnblockedIdentityAccessStore : IIdentityAccessStore
+    {
+        public Task<bool> IsBlockedAsync(string issuer, string subject, CancellationToken cancellationToken) => Task.FromResult(false);
+    }
 }

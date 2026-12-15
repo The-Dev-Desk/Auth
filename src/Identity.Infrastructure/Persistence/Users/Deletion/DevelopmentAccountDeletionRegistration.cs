@@ -1,0 +1,163 @@
+using Identity.Application.Features.Users.Deletion;
+using Identity.Application.Identity;
+using Identity.Infrastructure.Persistence.Database;
+using Identity.Infrastructure.Persistence.Operations;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+namespace Identity.Infrastructure.Persistence.Users.Deletion;
+
+/// <summary>Connection settings for guarded local account deletion.</summary>
+public sealed class DevelopmentAccountDeletionConnections
+{
+    /// <summary>Creates settings for the three dedicated SQL roles and an existing external journal.</summary>
+    public DevelopmentAccountDeletionConnections(string mutation, string accountRecovery, string organizationRecovery, string journalPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(mutation);
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountRecovery);
+        ArgumentException.ThrowIfNullOrWhiteSpace(organizationRecovery);
+        if (string.IsNullOrWhiteSpace(journalPath) || !Path.IsPathFullyQualified(journalPath))
+            throw new ArgumentException("The existing journal path must be absolute.", nameof(journalPath));
+        Mutation = mutation;
+        AccountRecovery = accountRecovery;
+        OrganizationRecovery = organizationRecovery;
+        JournalPath = Path.GetFullPath(journalPath);
+    }
+
+    internal string Mutation { get; }
+    internal string AccountRecovery { get; }
+    internal string OrganizationRecovery { get; }
+    internal string JournalPath { get; }
+
+    /// <summary>Verifies the mutation principal targets the guarded database and can execute its required procedures.</summary>
+    public async Task VerifyMutationTargetAsync(DevelopmentDeletionRuntime runtime, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        if (!runtime.TryGetVerifiedIdentity(out var server, out var database))
+            throw new InvalidOperationException("The enrolled database has not passed the startup guard.");
+        await using var connection = new SqlConnection(DevelopmentDeletionRuntime.ValidateLocalConnection(Mutation));
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT CONVERT(nvarchar(128), SERVERPROPERTY('ServerName')), DB_NAME(),
+                HAS_PERMS_BY_NAME(N'dbo.usp_PrepareAccountDeletionForUser', N'OBJECT', N'EXECUTE'),
+                HAS_PERMS_BY_NAME(N'dbo.usp_CompleteAccountDeletionChecked', N'OBJECT', N'EXECUTE');
+            """;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken) || reader.IsDBNull(0) || reader.IsDBNull(1) ||
+            reader.GetString(0) != server || reader.GetString(1) != database ||
+            reader.IsDBNull(2) || reader.IsDBNull(3) || reader.GetInt32(2) != 1 || reader.GetInt32(3) != 1)
+            throw new InvalidOperationException("The account deletion mutation connection is not authorized for the guarded database.");
+    }
+}
+
+/// <summary>Registers, but does not activate or schedule, local account deletion.</summary>
+public static class DevelopmentAccountDeletionRegistration
+{
+    /// <summary>Registers only the guarded request queue; it cannot perform provider deletion.</summary>
+    public static IServiceCollection AddDevelopmentAccountDeletionQueue(this IServiceCollection services,
+        IHostEnvironment environment, DevelopmentAccountDeletionConnections connections)
+    {
+        Validate(services, environment, connections);
+        services.AddScoped<DevelopmentAccountDeletionRuntime>(provider => new DevelopmentAccountDeletionRuntime(
+            connections, provider.GetRequiredService<IDevelopmentAccountDeletionGate>(), null));
+        services.AddScoped<IDevelopmentAccountDeletionQueue>(provider => provider.GetRequiredService<DevelopmentAccountDeletionRuntime>());
+        return services;
+    }
+
+    /// <summary>Registers scoped queue and recovery operations for an explicitly guarded Development host.</summary>
+    /// <remarks>The caller must separately register a trustworthy gate and provider; this method does not register either.</remarks>
+    public static IServiceCollection AddDevelopmentAccountDeletionPersistence(this IServiceCollection services,
+        IHostEnvironment environment, DevelopmentAccountDeletionConnections connections)
+    {
+        Validate(services, environment, connections);
+        services.AddScoped<DevelopmentAccountDeletionRuntime>(provider => new DevelopmentAccountDeletionRuntime(
+            connections, provider.GetRequiredService<IDevelopmentAccountDeletionGate>(),
+            provider.GetRequiredService<IIdentityDeletionProvider>()));
+        services.AddScoped<IDevelopmentAccountDeletionQueue>(provider => provider.GetRequiredService<DevelopmentAccountDeletionRuntime>());
+        services.AddScoped<IDevelopmentAccountDeletionRecovery>(provider => provider.GetRequiredService<DevelopmentAccountDeletionRuntime>());
+        return services;
+    }
+
+    private static void Validate(IServiceCollection services, IHostEnvironment environment, DevelopmentAccountDeletionConnections connections)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(connections);
+        if (!environment.IsDevelopment())
+            throw new InvalidOperationException("Account deletion persistence is restricted to Development.");
+        if (!File.Exists(connections.JournalPath))
+            throw new InvalidOperationException("The initialized deletion journal is missing.");
+    }
+}
+
+internal sealed class DevelopmentAccountDeletionRuntime : IDevelopmentAccountDeletionQueue, IDevelopmentAccountDeletionRecovery, IAsyncDisposable
+{
+    private readonly IdentityDbContext mutation;
+    private readonly IdentityDbContext accountRecovery;
+    private readonly IdentityDbContext organizationRecovery;
+    private readonly IDevelopmentAccountDeletionGate gate;
+    private readonly AccountDeletionCoordinator coordinator;
+
+    public DevelopmentAccountDeletionRuntime(DevelopmentAccountDeletionConnections connections,
+        IDevelopmentAccountDeletionGate gate, IIdentityDeletionProvider? provider)
+    {
+        this.gate = gate;
+        mutation = Context(connections.Mutation);
+        accountRecovery = Context(connections.AccountRecovery);
+        organizationRecovery = Context(connections.OrganizationRecovery);
+        coordinator = new AccountDeletionCoordinator(mutation, accountRecovery, organizationRecovery, provider, connections.JournalPath);
+    }
+
+    public async Task<AccountDeletionPreparationStatus> EnqueueAsync(Guid userId, string issuer, string subject,
+        string correlationId, CancellationToken cancellationToken)
+    {
+        EnsureAccepting();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, gate.RevocationToken);
+        var result = await coordinator.PrepareAsync(Guid.NewGuid(), userId, issuer, subject, correlationId, linked.Token);
+        EnsureAccepting();
+        return result.Status;
+    }
+
+    public async Task<DevelopmentAccountDeletionBatch> ProcessBatchAsync(Guid? afterOperationId, int limit,
+        TimeSpan perRequestTimeout, CancellationToken cancellationToken)
+    {
+        if (limit is < 1 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(limit));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, gate.RevocationToken);
+        var processor = new AccountDeletionRecoveryProcessor(coordinator);
+        var attempted = 0;
+        var failed = 0;
+        var cursor = afterOperationId;
+        while (attempted < limit)
+        {
+            if (!gate.CanRunRecovery || gate.RevocationToken.IsCancellationRequested)
+                throw new InvalidOperationException("Guarded account recovery is unavailable.");
+            var result = await processor.ProcessBatchAsync(cursor, 1, perRequestTimeout, linked.Token);
+            attempted += result.Attempted;
+            failed += result.Failed;
+            cursor = result.NextCursor;
+            if (result.Attempted == 0)
+                break;
+        }
+        return new DevelopmentAccountDeletionBatch(attempted, failed, cursor);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await mutation.DisposeAsync();
+        await accountRecovery.DisposeAsync();
+        await organizationRecovery.DisposeAsync();
+    }
+
+    private void EnsureAccepting()
+    {
+        if (!gate.IsGuardActive || !gate.IsRetryWorkerActive || gate.RevocationToken.IsCancellationRequested)
+            throw new InvalidOperationException("Guarded account deletion is unavailable.");
+    }
+
+    private static IdentityDbContext Context(string connectionString) => new(new DbContextOptionsBuilder<IdentityDbContext>()
+        .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable)).Options);
+}

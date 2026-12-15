@@ -84,7 +84,7 @@ public sealed class OrganizationHttpTests(DatabaseFixture fixture) : HttpTestBas
         Assert.Equal(2, await db.AuditRecords.CountAsync(x => x.OrganizationId == created.OrganizationId));
         await db.Users.Where(x => x.Id == user.UserId).ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "disabled"));
         using var disabled = await Mutate(client, HttpMethod.Post, "/v1/organizations", token, null, null, request, "another-organization");
-        Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, disabled.StatusCode);
     }
 
     /// <summary>Verifies versioned organization updates and archiving block tenant access while retaining memberships.</summary>
@@ -115,9 +115,80 @@ public sealed class OrganizationHttpTests(DatabaseFixture fixture) : HttpTestBas
         await using var db = CreateContext();
         var organization = await db.Organizations.SingleAsync(x => x.Id == created.OrganizationId);
         Assert.Equal("archived", organization.Status);
+        Assert.InRange(organization.ArchivedAt!.Value, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1));
         Assert.Equal(created.UserId, organization.OwnerUserId);
         Assert.True(await db.Memberships.AnyAsync(x => x.Id == created.MembershipId));
         Assert.Equal(1, await db.AuditRecords.CountAsync(x => x.OrganizationId == created.OrganizationId && x.Action == "organization.archived"));
+    }
+
+    /// <summary>Verifies owner-only closure and recovery preserve memberships and enforce authentication, MFA, versions, and audit atomicity.</summary>
+    [Fact]
+    public async Task OnlyOwnerCanArchiveAndRecoverOrganization()
+    {
+        using var key = RSA.Create(2048);
+        using var factory = CreateFactory(key, new FakeIdentityProvider());
+        using var client = CreateClient(factory);
+        var ownerSubject = Guid.NewGuid().ToString("N");
+        var ownerToken = Token(key, ownerSubject);
+        var adminToken = Token(key, Guid.NewGuid().ToString("N"));
+        using var ownerResponse = await Send(client, ownerToken, "recovery-owner", "Recovery org");
+        using var adminResponse = await Send(client, adminToken, "recovery-admin", "Admin org");
+        var owner = (await ownerResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var admin = (await adminResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        await using var db = CreateContext();
+        db.Memberships.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, UserId = admin.UserId, RoleCode = RoleCodes.Admin, IsActive = true });
+        await db.SaveChangesAsync();
+        var path = $"/v1/organizations/{owner.OrganizationId:D}";
+        using var denied = await Mutate(client, HttpMethod.Post, $"{path}/archive", adminToken, owner.OrganizationId, "\"0\"", null);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var rename = await Mutate(client, HttpMethod.Patch, path, adminToken, owner.OrganizationId, "\"0\"", new UpdateOrganizationRequest("Renamed"));
+        Assert.Equal(HttpStatusCode.OK, rename.StatusCode);
+        using var archive = await Mutate(client, HttpMethod.Post, $"{path}/archive", ownerToken, owner.OrganizationId, "\"1\"", null);
+        Assert.Equal(HttpStatusCode.OK, archive.StatusCode);
+        var archiveTime = (await db.Organizations.AsNoTracking().SingleAsync(x => x.Id == owner.OrganizationId)).ArchivedAt;
+        Assert.NotNull(archiveTime);
+        using var ownerList = await Get(client, "/v1/me/archived-organizations", ownerToken);
+        var owned = (await ownerList.Content.ReadFromJsonAsync<ArchivedOrganizationsResponse>())!;
+        Assert.Contains(owned.Items, x => x.Id == owner.OrganizationId && x.Version == 2);
+        using var adminList = await Get(client, "/v1/me/archived-organizations", adminToken);
+        Assert.DoesNotContain((await adminList.Content.ReadFromJsonAsync<ArchivedOrganizationsResponse>())!.Items, x => x.Id == owner.OrganizationId);
+        using var forbidden = await Mutate(client, HttpMethod.Post, $"{path}/restore", adminToken, null, "\"2\"", null);
+        Assert.Equal(HttpStatusCode.NotFound, forbidden.StatusCode);
+        using var noMfa = await Mutate(client, HttpMethod.Post, $"{path}/restore", Token(key, ownerSubject, includeMfa: false), null, "\"2\"", null);
+        Assert.Equal(HttpStatusCode.Forbidden, noMfa.StatusCode);
+        using var stale = await Mutate(client, HttpMethod.Post, $"{path}/restore", ownerToken, null, "\"1\"", null);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+
+        await using var connection = new SqlConnection(Fixture.ConnectionString);
+        await connection.OpenAsync();
+        await using (var setup = new SqlCommand("ALTER TABLE AuditRecords WITH NOCHECK ADD CONSTRAINT test_reject_organization_restore CHECK (Action <> 'organization.restored')", connection))
+            await setup.ExecuteNonQueryAsync();
+        try
+        {
+            using var failed = await Mutate(client, HttpMethod.Post, $"{path}/restore", ownerToken, null, "\"2\"", null);
+            Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+            Assert.Equal("archived", (await db.Organizations.AsNoTracking().SingleAsync(x => x.Id == owner.OrganizationId)).Status);
+            Assert.Equal(archiveTime, (await db.Organizations.AsNoTracking().SingleAsync(x => x.Id == owner.OrganizationId)).ArchivedAt);
+        }
+        finally
+        {
+            await using var cleanup = new SqlCommand("ALTER TABLE AuditRecords DROP CONSTRAINT test_reject_organization_restore", connection);
+            await cleanup.ExecuteNonQueryAsync();
+        }
+
+        var results = await Task.WhenAll(
+            Mutate(client, HttpMethod.Post, $"{path}/restore", ownerToken, null, "\"2\"", null),
+            Mutate(client, HttpMethod.Post, $"{path}/restore", ownerToken, null, "\"2\"", null));
+        using var first = results[0];
+        using var second = results[1];
+        Assert.Single(results, x => x.StatusCode == HttpStatusCode.OK);
+        Assert.Single(results, x => x.StatusCode == HttpStatusCode.NotFound);
+        Assert.Equal("\"3\"", results.Single(x => x.StatusCode == HttpStatusCode.OK).Headers.ETag!.ToString());
+        Assert.Equal(2, await db.Memberships.CountAsync(x => x.OrganizationId == owner.OrganizationId && x.IsActive));
+        Assert.Equal(1, await db.AuditRecords.CountAsync(x => x.OrganizationId == owner.OrganizationId && x.Action == "organization.restored"));
+        Assert.Null((await db.Organizations.AsNoTracking().SingleAsync(x => x.Id == owner.OrganizationId)).ArchivedAt);
+        using var accessible = await GetTenant(client, path, "Bearer", adminToken, owner.OrganizationId);
+        Assert.Equal(HttpStatusCode.OK, accessible.StatusCode);
     }
 
     /// <summary>Verifies concurrent updates fence stale versions and audit failures roll back organization changes.</summary>

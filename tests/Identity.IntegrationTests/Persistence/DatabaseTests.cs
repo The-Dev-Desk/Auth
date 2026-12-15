@@ -17,8 +17,8 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
 {
     private static readonly string[] ExpectedTables =
     [
-        "AuditRecords", "ExternalIdentities", "IdempotencyRecords", "Invitations", "Memberships",
-        "Organizations", "OutboxSecrets", "Permissions", "ProviderEventReceipts", "ProviderIngestionCheckpoints",
+        "AccountDeletionIdentityLinks", "AccountDeletionRequests", "AuditOrganizations", "AuditRecords", "ExternalIdentities", "IdempotencyRecords", "Invitations", "Memberships",
+        "OrganizationDeletionMarkers", "Organizations", "OutboxSecrets", "Permissions", "ProviderEventReceipts", "ProviderIngestionCheckpoints",
         "RolePermissions", "Roles", "Users", "__EFMigrationsHistory"
     ];
     private static readonly int[] DuplicateKeyErrorNumbers = [2601, 2627];
@@ -92,16 +92,16 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
         [
             ("SELECT name AS [Value] FROM sys.procedures WHERE schema_id = SCHEMA_ID(N'dbo')",
             [
-                "usp_AddMembership", "usp_ChangeMembershipRole", "usp_CreateOrganization", "usp_CreateUserAndMembership",
-                "usp_CreateUserAndOrganization", "usp_GetAuditHealth", "usp_GetProviderCheckpointHealth", "usp_LockCore",
-                "usp_ReconcileProviderReceipts", "usp_RemoveMembership", "usp_ReplayFailedInvitationDelivery",
-                "usp_ReplayProviderLogs", "usp_TransferOwnership", "usp_UpdateOrganization", "usp_UpdateTenantDisplayName",
-                "usp_ValidateMemberRole"
+                "usp_AddMembership", "usp_ChangeMembershipRole", "usp_CompleteAccountDeletion", "usp_CompleteAccountDeletionChecked", "usp_CreateOrganization", "usp_CreateUserAndMembership",
+                "usp_CreateUserAndOrganization", "usp_DeleteArchivedOrganization", "usp_GetAuditHealth", "usp_GetProviderCheckpointHealth", "usp_ListAccountDeletionRequests", "usp_ListOrganizationDeletionCandidates", "usp_ListOrganizationDeletionMarkers", "usp_LockCore",
+                "usp_PrepareAccountDeletion", "usp_PrepareAccountDeletionForUser", "usp_ReconcileProviderReceipts", "usp_RemoveMembership", "usp_ReplayFailedInvitationDelivery",
+                "usp_ReplayProviderLogs", "usp_RestoreOrganization", "usp_TransferOwnership", "usp_UpdateOrganization", "usp_UpdateTenantDisplayName",
+                "usp_ValidateMemberRole", "usp_VerifyAccountDeletion", "usp_VerifyOrganizationDeletion"
             ]),
             ("SELECT name AS [Value] FROM sys.objects WHERE type = 'TR' AND schema_id = SCHEMA_ID(N'dbo')",
-            ["TR_AuditRecords_AppendOnly", "TR_Permissions_Protect", "TR_RolePermissions_Protect", "TR_Roles_Protect"]),
+            ["TR_AccountDeletionRequests_IdentityLinks", "TR_AuditRecords_AppendOnly", "TR_Organizations_AuditKey", "TR_Permissions_Protect", "TR_RolePermissions_Protect", "TR_Roles_Protect"]),
             ("SELECT name AS [Value] FROM sys.database_principals WHERE type = 'R' AND is_fixed_role = 0 AND principal_id > 4",
-            ["ApiRuntime", "CoreRuntime", "ProviderLogRuntime", "WorkerRuntime"]),
+            ["AccountDeletionRecoveryRuntime", "AccountDeletionRuntime", "ApiRuntime", "CoreRuntime", "OrganizationDeletionRecoveryRuntime", "OrganizationDeletionRuntime", "ProviderLogRuntime", "WorkerRuntime"]),
             ("SELECT name AS [Value] FROM sys.table_types WHERE schema_id = SCHEMA_ID(N'dbo')",
             ["ProviderEventIds"]),
             ("SELECT name AS [Value] FROM sys.check_constraints WHERE schema_id = SCHEMA_ID(N'dbo')",
@@ -118,7 +118,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
             ]),
             ("SELECT name AS [Value] FROM sys.default_constraints WHERE schema_id = SCHEMA_ID(N'dbo')",
             [
-                "DF_Invitations_Version", "DF_Memberships_Version", "DF_Organizations_InvariantRevision", "DF_Organizations_Version",
+                "DF_AccountDeletionRequests_Completed", "DF_Invitations_Version", "DF_Memberships_Version", "DF_Organizations_InvariantRevision", "DF_Organizations_Version",
                 "DF_OutboxSecrets_DeliveryAttempts", "DF_OutboxSecrets_DeliveryAvailableAt", "DF_OutboxSecrets_DeliveryStatus",
                 "DF_ProviderIngestionCheckpoints_Version", "DF_Users_InvariantRevision"
             ])
@@ -192,19 +192,132 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
         }
     }
 
+    /// <summary>Verifies upgrade preserves existing data and downgrade refuses users without memberships.</summary>
+    [Fact]
+    public async Task MembershipRemovalMigrationUpgradesAndSafelyDowngrades()
+    {
+        const string initialMigration = "20261212075526_Initial";
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            InitialCatalog = $"IdentityMembershipMigration_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var context = new IdentityDbContext(options);
+        try
+        {
+            var migrator = context.GetService<IMigrator>();
+            await migrator.MigrateAsync(initialMigration);
+            var ownerId = Guid.NewGuid();
+            var userId = Guid.NewGuid();
+            var organizationId = Guid.NewGuid();
+            var membershipId = Guid.NewGuid();
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateUserAndOrganization
+                    @UserId={ownerId}, @DisplayName={"Owner"}, @Email={"owner@example.invalid"},
+                    @NormalizedEmail={"OWNER@EXAMPLE.INVALID"}, @OrganizationId={organizationId},
+                    @OrganizationName={"Organization"}, @MembershipId={Guid.NewGuid()};
+                """);
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateUserAndMembership
+                    @UserId={userId}, @DisplayName={"Member"}, @Email={"member@example.invalid"},
+                    @NormalizedEmail={"MEMBER@EXAMPLE.INVALID"}, @OrganizationId={organizationId},
+                    @MembershipId={membershipId}, @RoleCode={RoleCodes.User};
+                """);
+
+            var original = await Assert.ThrowsAsync<SqlException>(() => context.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_RemoveMembership @OrganizationId={organizationId}, @MembershipId={membershipId}, @ExpectedVersion={0L};
+                """));
+            Assert.Equal(51004, original.Number);
+
+            await migrator.MigrateAsync();
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_RemoveMembership @OrganizationId={organizationId}, @MembershipId={membershipId}, @ExpectedVersion={0L};
+                """);
+            Assert.True(await context.Users.AnyAsync(user => user.Id == userId));
+            Assert.False(await context.Memberships.AnyAsync(membership => membership.UserId == userId));
+
+            var downgrade = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(initialMigration));
+            Assert.Equal(51008, downgrade.Number);
+            Assert.Equal(2, (await context.Database.GetAppliedMigrationsAsync()).Count());
+            Assert.True(await context.Users.AnyAsync(user => user.Id == userId));
+
+            var restoredMembershipId = Guid.NewGuid();
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_AddMembership @UserId={userId}, @OrganizationId={organizationId},
+                    @MembershipId={restoredMembershipId}, @RoleCode={RoleCodes.User};
+                """);
+            await migrator.MigrateAsync(initialMigration);
+            var restored = await Assert.ThrowsAsync<SqlException>(() => context.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_RemoveMembership @OrganizationId={organizationId}, @MembershipId={restoredMembershipId}, @ExpectedVersion={0L};
+                """));
+            Assert.Equal(51004, restored.Number);
+        }
+        finally
+        {
+            await context.Database.EnsureDeletedAsync();
+        }
+    }
+
+    /// <summary>Preserves unknown historical archive times across upgrade and restores the earlier procedures on downgrade.</summary>
+    [Fact]
+    public async Task ArchiveTimeMigrationPreservesLegacyOrganizationsAndCanBeReversed()
+    {
+        const string previousMigration = "20261215022012_RestoreArchivedOrganizations";
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            InitialCatalog = $"IdentityArchiveTimeMigration_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var context = new IdentityDbContext(options);
+        try
+        {
+            var migrator = context.GetService<IMigrator>();
+            await migrator.MigrateAsync(previousMigration);
+            var ownerId = Guid.NewGuid();
+            var organizationId = Guid.NewGuid();
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateUserAndOrganization
+                    @UserId={ownerId}, @DisplayName={"Owner"}, @Email={"owner@example.invalid"},
+                    @NormalizedEmail={"OWNER@EXAMPLE.INVALID"}, @OrganizationId={organizationId},
+                    @OrganizationName={"Organization"}, @MembershipId={Guid.NewGuid()};
+                EXEC dbo.usp_UpdateOrganization @OrganizationId={organizationId}, @ExpectedVersion={0L}, @Name={null}, @Archive={true};
+                """);
+            await migrator.MigrateAsync();
+            Assert.Null((await context.Organizations.AsNoTracking().SingleAsync(x => x.Id == organizationId)).ArchivedAt);
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_RestoreOrganization @OrganizationId={organizationId}, @OwnerUserId={ownerId}, @ExpectedVersion={1L};
+                EXEC dbo.usp_UpdateOrganization @OrganizationId={organizationId}, @ExpectedVersion={2L}, @Name={null}, @Archive={true};
+                """);
+            Assert.NotNull((await context.Organizations.AsNoTracking().SingleAsync(x => x.Id == organizationId)).ArchivedAt);
+            await migrator.MigrateAsync(previousMigration);
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_RestoreOrganization @OrganizationId={organizationId}, @OwnerUserId={ownerId}, @ExpectedVersion={3L};
+                EXEC dbo.usp_UpdateOrganization @OrganizationId={organizationId}, @ExpectedVersion={4L}, @Name={null}, @Archive={true};
+                """);
+        }
+        finally
+        {
+            await context.Database.EnsureDeletedAsync();
+        }
+    }
+
     /// <summary>Verifies migrated columns, fixed role seeds, permission seeds, and absence of model drift.</summary>
     [Fact]
     public async Task MigrationCreatesExpectedColumnsAndSeedsFixedRoles()
     {
         await using var context = fixture.CreateContext();
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
-        Assert.Single(await context.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(11, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.False(context.Database.HasPendingModelChanges());
 
         var expected = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             ["Users"] = ["Id", "Status", "DisplayName", "Email", "NormalizedEmail", "InvariantRevision"],
-            ["Organizations"] = ["Id", "Name", "Status", "OwnerUserId", "Version", "InvariantRevision"],
+            ["Organizations"] = ["Id", "Name", "Status", "ArchivedAt", "OwnerUserId", "Version", "InvariantRevision"],
             ["Memberships"] = ["Id", "OrganizationId", "UserId", "RoleCode", "IsActive", "TenantDisplayName", "Version"],
             ["Roles"] = ["Id", "Code"]
         };

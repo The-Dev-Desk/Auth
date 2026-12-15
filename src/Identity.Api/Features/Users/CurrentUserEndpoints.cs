@@ -1,6 +1,8 @@
 using Identity.Api.Hosting;
 using Identity.Api.Http;
+using Identity.Application.Features.Organizations.Recovery;
 using Identity.Application.Features.Users.Current;
+using Identity.Contracts.V1.Organizations;
 using Identity.Contracts.V1.Users;
 using Identity.Application.Identity;
 using System.Data.Common;
@@ -21,6 +23,9 @@ internal static class CurrentUserEndpoints
         group.MapGet("", GetAsync).Produces<CurrentUserResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404);
         group.MapGet("/organizations", OrganizationsAsync).DescribePagination()
             .Produces<CurrentUserOrganizationsResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404);
+        group.MapGet("/archived-organizations", ArchivedOrganizationsAsync).DescribePagination()
+            .WithSummary("List archived organizations owned by the current user")
+            .Produces<ArchivedOrganizationsResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404);
         group.MapPost("/verification-email", RequestVerificationAsync)
             .WithSummary("Request a verification email for the authenticated identity")
             .WithDescription("Requests a provider job; acceptance does not guarantee delivery.")
@@ -89,6 +94,17 @@ internal static class CurrentUserEndpoints
     }
 
     private static IResult NotFound() => Results.Problem(statusCode: 404, type: "urn:identity:errors:user-inaccessible", title: "User not found");
+
+    private static async Task<IResult> ArchivedOrganizationsAsync(HttpContext context, IOrganizationRecoveryStore store, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!CursorPagination.TryParse(context, out var after, out var pageSize))
+            return InvalidPagination();
+
+        var result = await store.ListAsync(context.User.FindFirst("iss")!.Value, context.User.FindFirst("sub")!.Value, after, pageSize, cancellationToken);
+        return result is null ? NotFound() : Results.Ok(new ArchivedOrganizationsResponse(
+            [.. result.Items.Select(x => new ArchivedOrganizationResponse(x.Id, x.Name, x.Version))], CursorPagination.Encode(result.NextId)));
+    }
 
     private static IResult InvalidPagination() => Results.Problem(statusCode: 400, type: "urn:identity:errors:invalid-pagination", title: "Invalid pagination");
 }

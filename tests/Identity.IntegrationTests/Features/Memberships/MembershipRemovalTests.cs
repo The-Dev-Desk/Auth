@@ -16,28 +16,30 @@ namespace Identity.IntegrationTests.Features.Memberships;
 [Collection(DatabaseCollection.Name)]
 public sealed class MembershipRemovalTests(DatabaseFixture fixture)
 {
-    /// <summary>Verifies removal permissions, version checks, owner protection, and the last-membership invariant.</summary>
+    /// <summary>Verifies removal permissions, version checks, owner protection, and removal of a final membership.</summary>
     [Fact]
-    public async Task RemovalEnforcesPermissionsVersionOwnerAndLastMembership()
+    public async Task RemovalEnforcesPermissionsVersionAndOwnerProtection()
     {
         var ownerProfile = Profile();
         var otherProfile = Profile();
         var owner = await Create(ownerProfile);
         var other = await Create(otherProfile);
         var memberId = await AddMembership(owner.OrganizationId, other.UserId, RoleCodes.ReadOnly);
-        var (_, membershipId) = await CreateUserWithMembership(owner.OrganizationId);
+        var (singleUserId, membershipId) = await CreateUserWithMembership(owner.OrganizationId);
 
         Assert.Equal(MembershipRemovalStatus.Forbidden, await Remove(otherProfile, owner.OrganizationId, memberId, 0));
         Assert.Equal(MembershipRemovalStatus.OwnerRemovalProhibited, await Remove(ownerProfile, owner.OrganizationId, owner.MembershipId, 0));
-        Assert.Equal(MembershipRemovalStatus.LastMembershipProhibited, await Remove(ownerProfile, owner.OrganizationId, membershipId, 0));
+        Assert.Equal(MembershipRemovalStatus.Removed, await Remove(ownerProfile, owner.OrganizationId, membershipId, 0));
         Assert.Equal(MembershipRemovalStatus.PreconditionFailed, await Remove(ownerProfile, owner.OrganizationId, memberId, 1));
         Assert.Equal(MembershipRemovalStatus.Inaccessible, await Remove(ownerProfile, other.OrganizationId, memberId, 0));
         Assert.Equal(MembershipRemovalStatus.Removed, await Remove(ownerProfile, owner.OrganizationId, memberId, 0));
 
         await using var db = CreateContext();
         Assert.False(await db.Memberships.AnyAsync(x => x.Id == memberId));
+        Assert.False(await db.Memberships.AnyAsync(x => x.UserId == singleUserId));
+        Assert.True(await db.Users.AnyAsync(x => x.Id == singleUserId));
         Assert.True(await db.Users.AnyAsync(x => x.Id == other.UserId));
-        Assert.Equal(1, await db.AuditRecords.CountAsync(x => x.OrganizationId == owner.OrganizationId && x.Action == "membership.removed"));
+        Assert.Equal(2, await db.AuditRecords.CountAsync(x => x.OrganizationId == owner.OrganizationId && x.Action == "membership.removed"));
     }
 
     /// <summary>Verifies transactional removal distinguishes manager and administrator user-delete grants.</summary>
@@ -107,9 +109,9 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
         Assert.Equal(MembershipRemovalStatus.Removed, await Remove(adminProfile, owner.OrganizationId, membershipId, 0));
     }
 
-    /// <summary>Verifies concurrent removals preserve at least one membership for the registered user.</summary>
+    /// <summary>Verifies concurrent removals can remove both memberships without deleting the user.</summary>
     [Fact]
-    public async Task ConcurrentRemovalsCannotRemoveTheLastMembership()
+    public async Task ConcurrentRemovalsCanRemoveBothMemberships()
     {
         var firstProfile = Profile();
         var secondProfile = Profile();
@@ -122,10 +124,10 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
             Remove(firstProfile, first.OrganizationId, membershipId, 0),
             Remove(secondProfile, second.OrganizationId, secondMembership, 0));
 
-        Assert.Single(outcomes, x => x == MembershipRemovalStatus.Removed);
-        Assert.Single(outcomes, x => x == MembershipRemovalStatus.LastMembershipProhibited);
+        Assert.All(outcomes, outcome => Assert.Equal(MembershipRemovalStatus.Removed, outcome));
         await using var db = CreateContext();
-        Assert.Equal(1, await db.Memberships.CountAsync(x => x.UserId == userId));
+        Assert.False(await db.Memberships.AnyAsync(x => x.UserId == userId));
+        Assert.True(await db.Users.AnyAsync(x => x.Id == userId));
     }
 
     /// <summary>Verifies a failure after the removal procedure rolls back membership and audit changes.</summary>

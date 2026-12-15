@@ -39,6 +39,7 @@ public sealed class DatabaseReadStoreTests(DatabaseFixture fixture)
         }
         db.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = organizationIds[0], UserId = userId, RoleCode = RoleCodes.User, IsActive = true, TenantDisplayName = "Tenant user" });
         db.Add(new Invitation { Id = Guid.NewGuid(), OrganizationId = organizationIds[0], Email = "invite@example.invalid", NormalizedEmail = "INVITE@EXAMPLE.INVALID", RoleCode = RoleCodes.User, CreatedByUserId = ownerId, TokenHash = new byte[32], Status = "pending", ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1) });
+        await db.SaveChangesAsync();
         db.Add(new AuditRecord { Id = Guid.NewGuid(), OrganizationId = organizationIds[0], ActorType = "user", ActorId = ownerId.ToString(), Action = "test", TargetType = "user", TargetId = userId.ToString(), OccurredAt = DateTimeOffset.UtcNow, CorrelationId = "test" });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();

@@ -24,7 +24,7 @@ internal sealed class AuditRecordConfiguration : IEntityTypeConfiguration<AuditR
         audit.Property(x => x.TargetId).HasMaxLength(128).IsRequired();
         audit.Property(x => x.Reason).HasMaxLength(1000);
         audit.Property(x => x.CorrelationId).HasMaxLength(64).IsRequired();
-        audit.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        audit.HasOne<AuditOrganization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         audit.HasIndex(x => new { x.OrganizationId, x.OccurredAt });
         audit.HasIndex(x => new { x.ActorType, x.ActorId, x.OccurredAt });
     }

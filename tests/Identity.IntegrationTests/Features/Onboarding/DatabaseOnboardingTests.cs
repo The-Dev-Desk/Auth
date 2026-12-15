@@ -36,6 +36,19 @@ public sealed class DatabaseOnboardingTests(DatabaseFixture fixture)
         Assert.Equal(3, await db.Set<AuditRecord>().CountAsync(x => x.OrganizationId == result.OrganizationId));
     }
 
+    /// <summary>A disabled identity cannot replay onboarding after its access was blocked.</summary>
+    [Fact]
+    public async Task DisabledIdentityCannotReplayOnboarding()
+    {
+        var profile = Profile();
+        var result = await Create(profile, "First organization", "request-one");
+        await using var db = fixture.CreateContext();
+        await db.Users.Where(x => x.Id == result.UserId).ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "disabled"));
+
+        await Assert.ThrowsAsync<IdentityAlreadyRegisteredException>(() => Create(profile, "First organization", "request-one"));
+        await Assert.ThrowsAsync<IdentityAlreadyRegisteredException>(() => Create(profile, "Other organization", "request-two"));
+    }
+
     /// <summary>Verifies concurrent retries replay safely and distinct keys cannot duplicate an identity.</summary>
     [Fact]
     public async Task ConcurrentRetriesReplayAndDistinctKeysCannotDuplicateIdentity()

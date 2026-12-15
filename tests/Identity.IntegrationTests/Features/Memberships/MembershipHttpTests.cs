@@ -123,4 +123,49 @@ public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(
         Assert.Single(await db.AuditRecords.AsNoTracking().Where(x => x.OrganizationId == owner.OrganizationId && x.Action == "membership.removed").ToListAsync());
     }
 
+    /// <summary>Verifies removing the last membership revokes tenant access while preserving the user's identity.</summary>
+    [Fact]
+    public async Task RemovingLastMembershipPreservesIdentityAndRevokesTenantAccess()
+    {
+        using var key = RSA.Create(2048);
+        using var factory = CreateFactory(key, new FakeIdentityProvider());
+        using var client = CreateClient(factory);
+        var ownerToken = Token(key, Guid.NewGuid().ToString("N"));
+        var subject = Guid.NewGuid().ToString("N");
+        var memberToken = Token(key, subject);
+        using var ownerResponse = await Send(client, ownerToken, "last-member-owner", "Owner org");
+        var owner = (await ownerResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var userId = Guid.NewGuid();
+        var membershipId = Guid.NewGuid();
+
+        await using var db = CreateContext();
+        db.Users.Add(new User { Id = userId, Status = "active", DisplayName = "Member", Email = "member@example.invalid", NormalizedEmail = "MEMBER@EXAMPLE.INVALID" });
+        db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = userId, Issuer = Issuer, Subject = subject });
+        db.Memberships.Add(new Membership { Id = membershipId, OrganizationId = owner.OrganizationId, UserId = userId, RoleCode = RoleCodes.User, IsActive = true });
+        await db.SaveChangesAsync();
+
+        using var before = await GetTenant(client, "/v1/users", "Bearer", memberToken, owner.OrganizationId);
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+
+        using var removed = await Mutate(client, HttpMethod.Delete, $"/v1/memberships/{membershipId:D}", ownerToken,
+            owner.OrganizationId, "\"0\"", null);
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+
+        using var after = await GetTenant(client, "/v1/users", "Bearer", memberToken, owner.OrganizationId);
+        using var profile = await Get(client, "/v1/me", memberToken);
+        using var organizations = await Get(client, "/v1/me/organizations", memberToken);
+        Assert.Equal(HttpStatusCode.NotFound, after.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, profile.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, organizations.StatusCode);
+        Assert.Empty((await organizations.Content.ReadFromJsonAsync<CurrentUserOrganizationsResponse>())!.Items);
+        Assert.True(await db.Users.AsNoTracking().AnyAsync(x => x.Id == userId));
+        Assert.True(await db.ExternalIdentities.AsNoTracking().AnyAsync(x => x.UserId == userId && x.Subject == subject));
+        Assert.False(await db.Memberships.AsNoTracking().AnyAsync(x => x.UserId == userId));
+        Assert.Single(await db.AuditRecords.AsNoTracking().Where(x => x.OrganizationId == owner.OrganizationId && x.Action == "membership.removed").ToListAsync());
+
+        using var create = await Mutate(client, HttpMethod.Post, "/v1/organizations", memberToken, null, null,
+            new Identity.Contracts.V1.Organizations.CreateOrganizationRequest("New organization"), "last-member-new-organization");
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+    }
+
 }

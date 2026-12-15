@@ -16,8 +16,5 @@ public enum MembershipRemovalStatus
     PreconditionFailed,
 
     /// <summary>The owner membership cannot be removed.</summary>
-    OwnerRemovalProhibited,
-
-    /// <summary>The user's last membership cannot be removed.</summary>
-    LastMembershipProhibited
+    OwnerRemovalProhibited
 }

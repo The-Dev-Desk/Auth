@@ -26,13 +26,22 @@ Plans and limits can change, so check [Auth0 pricing](https://auth0.com/pricing)
 and your tenant's eligibility before making changes.
 
 To use the custom domain, configure `VITE_AUTH0_DOMAIN` with the hostname and
-the API's `Iam:Issuer` with the matching HTTPS issuer ending in `/`. Keep the
+the API's `Iam:Issuer` with the matching HTTPS issuer ending in `/`. Set
+`Iam:Auth0ManagementIssuer` to the canonical Auth0 tenant HTTPS origin ending
+in `/`, such as `https://your-tenant.us.auth0.com/`. The API uses that origin
+for the Management API audience while making token and API requests through
+the configured `Iam:Issuer` domain. Keep the
 API Identifier (`Iam:Audience` and `VITE_AUTH0_AUDIENCE`) unchanged unless
-separately migrating it. Check the worker's `Worker:Auth0Issuer` when provider
-log ingestion is enabled. Rebuild and deploy the hosted SPA when its Vite
+separately migrating it. When provider log ingestion is enabled, set
+`Worker:Auth0Issuer` to the custom issuer and
+`Worker:Auth0ManagementIssuer` to the canonical tenant origin. If a management
+issuer is omitted, the API or worker uses its configured issuer, preserving
+the existing behavior for deployments without a custom domain.
+Rebuild and deploy the hosted SPA when its Vite
 configuration changes, and update and restart or redeploy affected server
 hosts. Verify discovery, token issuer and audience, Management API access,
-sign-in, onboarding and invitations in the target environment.
+sign-in, onboarding and invitations in the target environment. See Auth0's
+[custom domain API guidance](https://auth0.com/docs/customize/custom-domains/configure-features-to-use-custom-domains#apis).
 
 The domain, SPA client ID and API Identifier are public configuration: Vite
 embeds them in the browser bundle. Do not put Management API secrets or other

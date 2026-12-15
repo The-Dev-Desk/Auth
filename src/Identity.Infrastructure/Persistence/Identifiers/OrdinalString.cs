@@ -22,7 +22,7 @@ internal static class OrdinalString
         return bytes;
     }
 
-    private static string Decode(byte[] value)
+    internal static string Decode(byte[] value)
     {
         if (value.Length == 0 || value[^1] != 1)
         {

@@ -132,6 +132,7 @@ variable "worker" {
       auth0_secret_name       = string
       auth0_secret_version    = string
       issuer                  = string
+      management_issuer       = optional(string)
       client_id               = string
       initial_log_id          = string
     }))
@@ -154,6 +155,9 @@ variable "worker" {
         can(regex("^[a-zA-Z0-9-]+$", var.worker.provider_logs.auth0_secret_name)) &&
         can(regex("^[a-fA-F0-9]{32}$", var.worker.provider_logs.auth0_secret_version)) &&
         can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/$", var.worker.provider_logs.issuer)) &&
+        (var.worker.provider_logs.management_issuer == null ? true : (
+          can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/$", var.worker.provider_logs.management_issuer))
+        )) &&
         length(trimspace(var.worker.provider_logs.client_id)) > 0 &&
         length(trimspace(var.worker.provider_logs.initial_log_id)) > 0 &&
         !contains([
@@ -241,6 +245,7 @@ variable "iam" {
   description = "Optional API identity configuration. Null keeps IAM disabled until the ingress proxy trust boundary is verified."
   type = object({
     issuer                  = string
+    auth0_management_issuer = optional(string)
     audience                = string
     auth0_client_id         = string
     mfa_claim_namespace     = string
@@ -259,6 +264,10 @@ variable "iam" {
     condition = var.iam == null ? true : (
       can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/$", var.iam.issuer)) &&
       length(var.iam.issuer) <= 512 &&
+      (var.iam.auth0_management_issuer == null ? true : (
+        can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/$", var.iam.auth0_management_issuer)) &&
+        length(var.iam.auth0_management_issuer) <= 512
+      )) &&
       length(trimspace(var.iam.audience)) > 0 &&
       length(trimspace(var.iam.auth0_client_id)) > 0 &&
       can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?(/[^?#]*)?/$", var.iam.mfa_claim_namespace)) &&

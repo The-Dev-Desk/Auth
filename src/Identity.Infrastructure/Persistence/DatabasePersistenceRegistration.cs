@@ -11,6 +11,7 @@ using Identity.Application.Features.Memberships;
 using Identity.Application.Features.Onboarding;
 using Identity.Application.Features.Organizations;
 using Identity.Application.Features.Organizations.Create;
+using Identity.Application.Features.Organizations.Recovery;
 using Identity.Application.Features.Organizations.TransferOwnership;
 using Identity.Application.Features.Organizations.Update;
 using Identity.Application.Features.Users;
@@ -34,6 +35,7 @@ using Identity.Infrastructure.Persistence.Onboarding;
 using Identity.Infrastructure.Persistence.Operations;
 using Identity.Infrastructure.Persistence.Organizations;
 using Identity.Infrastructure.Persistence.Organizations.Create;
+using Identity.Infrastructure.Persistence.Organizations.Recovery;
 using Identity.Infrastructure.Persistence.Organizations.TransferOwnership;
 using Identity.Infrastructure.Persistence.Organizations.Update;
 using Identity.Infrastructure.Persistence.ProviderLogs;
@@ -56,6 +58,7 @@ public static class DatabasePersistenceRegistration
         AddContext(services, connectionString);
         services.AddScoped<IDatabaseConnectivity, DatabaseConnectivity>();
         services.AddScoped<IVerificationResendLimiter, VerificationResendLimiter>();
+        services.AddScoped<IIdentityAccessStore, IdentityAccessStore>();
         services.AddScoped<IOnboardingStore, OnboardingStore>();
         services.AddScoped<ICurrentUserStore, CurrentUserStore>();
         services.AddScoped<IUserTenantAuthorization, UserTenantAuthorization>();
@@ -68,6 +71,7 @@ public static class DatabasePersistenceRegistration
         services.AddScoped<IOrganizationReader, OrganizationReader>();
         services.AddScoped<IOrganizationCreationStore, OrganizationCreationStore>();
         services.AddScoped<IOrganizationUpdateStore, OrganizationUpdateStore>();
+        services.AddScoped<IOrganizationRecoveryStore, OrganizationRecoveryStore>();
         services.AddScoped<IMembershipMutationStore, MembershipMutationStore>();
         return services;
     }

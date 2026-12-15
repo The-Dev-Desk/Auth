@@ -35,6 +35,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       Iam__Enabled: ${IAM_ENABLED:-false}
       Iam__Issuer: ${IAM_ISSUER:-}
+      Iam__Auth0ManagementIssuer: ${IAM_AUTH0_MANAGEMENT_ISSUER:-${IAM_ISSUER:-}}
       Iam__Audience: ${IAM_AUDIENCE:-}
       Iam__Auth0ClientId: ${IAM_AUTH0_CLIENT_ID:-}
       Iam__Auth0ClientSecret: ${IAM_AUTH0_CLIENT_SECRET:-}
@@ -71,6 +72,7 @@ services:
       ConnectionStrings__Identity: ${IDENTITY_WORKER_CONNECTION:-}
       Worker__ProviderLogsEnabled: ${PROVIDER_LOGS_ENABLED:-false}
       Worker__Auth0Issuer: ${AUTH0_LOG_ISSUER:-}
+      Worker__Auth0ManagementIssuer: ${AUTH0_LOG_MANAGEMENT_ISSUER:-${AUTH0_LOG_ISSUER:-}}
       Worker__Auth0ClientId: ${AUTH0_LOG_CLIENT_ID:-}
       Worker__Auth0ClientSecret: ${AUTH0_LOG_CLIENT_SECRET:-}
       Worker__Auth0InitialLogId: ${AUTH0_LOG_INITIAL_ID:-}

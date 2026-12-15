@@ -48,6 +48,29 @@ public sealed class OnboardingHttpTests(DatabaseFixture fixture) : HttpTestBase(
         Assert.Equal(3, await db.AuditRecords.CountAsync(x => x.OrganizationId == created.OrganizationId));
     }
 
+    /// <summary>Rejects already-issued tokens after the linked account is disabled, including onboarding replay.</summary>
+    [Fact]
+    public async Task DisabledAccountCannotUseAnExistingToken()
+    {
+        using var key = RSA.Create(2048);
+        var identity = new FakeIdentityProvider();
+        using var factory = CreateFactory(key, identity);
+        using var client = CreateClient(factory);
+        var token = Token(key, Guid.NewGuid().ToString("N"));
+        using var first = await Send(client, token, "blocked-replay", "Example");
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var created = await first.Content.ReadFromJsonAsync<CreateOrganizationResponse>();
+        Assert.NotNull(created);
+
+        await using var db = CreateContext();
+        await db.Users.Where(x => x.Id == created.UserId).ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "disabled"));
+        using var currentUser = await Get(client, "/v1/me", token);
+        using var replay = await Send(client, token, "blocked-replay", "Example");
+        Assert.Equal(HttpStatusCode.Unauthorized, currentUser.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+        Assert.Equal(1, identity.Calls);
+    }
+
     /// <summary>Verifies invalid requests and provider failures return non-disclosing problem details.</summary>
     [Fact]
     public async Task ValidationAndProviderFailuresReturnSafeProblemDetails()

@@ -5,6 +5,7 @@ using Identity.Application.ProviderLogs;
 using Identity.Auth0;
 using Identity.Infrastructure.Email;
 using Identity.Infrastructure.Persistence;
+using Identity.Infrastructure.Persistence.Operations;
 using Identity.Infrastructure.Security;
 using Identity.Worker;
 using Microsoft.Extensions.Configuration;
@@ -12,7 +13,71 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
+if (args is ["--initialize-development-deletion"])
+{
+    var initialization = Host.CreateApplicationBuilder();
+    DevelopmentDeletionEnrollment.Initialize(initialization.Environment.IsDevelopment());
+    return;
+}
+
 var builder = Host.CreateApplicationBuilder(args);
+DevelopmentDeletionEnrollment? exclusiveEnrollment = null;
+try
+{
+    exclusiveEnrollment = DevelopmentDeletionEnrollment.OpenExclusiveHost(builder.Environment.IsDevelopment());
+}
+catch (IOException exception) when ((exception.HResult & 0xffff) is 11 or 32 or 33)
+{
+    // Another enrolled host must stop before any pending account is recovered.
+}
+if (exclusiveEnrollment is not null)
+{
+    using (exclusiveEnrollment)
+    {
+        if (exclusiveEnrollment.IsEnrolled)
+        {
+            var recoveryRuntime = new DevelopmentDeletionRuntime(
+                builder.Configuration.GetConnectionString("Identity")!,
+                builder.Configuration.GetConnectionString("IdentityOrganizationRecovery")!,
+                builder.Configuration.GetConnectionString("IdentityAccountRecovery")!, exclusiveEnrollment);
+            await DevelopmentAccountRecoveryStartup.RecoverAsync(builder, exclusiveEnrollment, recoveryRuntime, CancellationToken.None);
+            await recoveryRuntime.EnsureSafeAsync(CancellationToken.None);
+        }
+    }
+}
+using var enrollment = DevelopmentDeletionEnrollment.OpenHost(builder.Environment.IsDevelopment());
+var organizationPurgeEnabled = builder.Configuration.GetValue<bool>("Worker:OrganizationDeletionEnabled");
+if (organizationPurgeEnabled && (!builder.Environment.IsDevelopment() || !enrollment.IsEnrolled))
+    throw new InvalidOperationException("Organization deletion requires an enrolled Development host.");
+
+DevelopmentDeletionRuntime? deletionRuntime = null;
+if (enrollment.IsEnrolled)
+{
+    deletionRuntime = new DevelopmentDeletionRuntime(
+        builder.Configuration.GetConnectionString("Identity")!,
+        builder.Configuration.GetConnectionString("IdentityOrganizationRecovery")!,
+        builder.Configuration.GetConnectionString("IdentityAccountRecovery")!, enrollment);
+    if (deletionRuntime.HasPendingAccounts())
+        throw new InvalidOperationException("Stop every enrolled host before account recovery, then restart the worker and API.");
+    await deletionRuntime.EnsureSafeAsync(CancellationToken.None);
+}
+
+var accountDeletionEnabled = await DevelopmentAccountDeletionWorkerHosting.ConfigureAsync(
+    builder, enrollment, deletionRuntime, CancellationToken.None);
+
+if (organizationPurgeEnabled)
+{
+    var mutation = builder.Configuration.GetConnectionString("IdentityOrganizationDeletion");
+    if (string.IsNullOrWhiteSpace(mutation))
+        throw new InvalidOperationException("ConnectionStrings:IdentityOrganizationDeletion is required for organization deletion.");
+    var batch = builder.Configuration.GetValue("Worker:OrganizationDeletionBatchSize", 25);
+    var interval = builder.Configuration.GetValue("Worker:OrganizationDeletionIntervalSeconds", 60);
+    if (batch is < 1 or > 100 || interval is < 5 or > 3600)
+        throw new InvalidOperationException("Organization deletion batch size or interval is outside its permitted range.");
+    builder.Services.AddHostedService(provider => new DevelopmentOrganizationPurgeWorker(
+        deletionRuntime!, mutation, batch, TimeSpan.FromSeconds(interval),
+        provider.GetRequiredService<ILogger<DevelopmentOrganizationPurgeWorker>>()));
+}
 var deliveryEnabled = builder.Configuration.GetValue<bool>("Worker:InvitationDeliveryEnabled");
 var maintenanceEnabled = builder.Configuration.GetValue<bool>("Worker:MaintenanceEnabled");
 var monitoringEnabled = builder.Configuration.GetValue<bool>("Worker:MonitoringEnabled");
@@ -37,7 +102,7 @@ if (providerLogsEnabled)
     string RequiredProvider(string key) => !string.IsNullOrWhiteSpace(builder.Configuration[key]) ? builder.Configuration[key]! :
         throw new InvalidOperationException($"{key} must be configured when provider log ingestion is enabled.");
     var settings = new Auth0Settings(RequiredProvider("Worker:Auth0Issuer"), RequiredProvider("Worker:Auth0ClientId"),
-        RequiredProvider("Worker:Auth0ClientSecret"));
+        RequiredProvider("Worker:Auth0ClientSecret"), builder.Configuration["Worker:Auth0ManagementIssuer"]);
     var initialLogId = RequiredProvider("Worker:Auth0InitialLogId");
     var interval = builder.Configuration.GetValue("Worker:ProviderLogPollSeconds", 15);
     var ageWarning = builder.Configuration.GetValue("Worker:ProviderLogAgeWarningSeconds", 300);
@@ -122,7 +187,7 @@ using var host = builder.Build();
 if (!deliveryEnabled)
     host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Identity.Worker").LogWarning("Invitation delivery is disabled.");
 
-if (!deliveryEnabled && !maintenanceEnabled && !monitoringEnabled && !providerLogsEnabled)
+if (!deliveryEnabled && !maintenanceEnabled && !monitoringEnabled && !providerLogsEnabled && !organizationPurgeEnabled && !accountDeletionEnabled)
     host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Identity.Worker").LogWarning("No worker processing is enabled.");
 
 await host.RunAsync();

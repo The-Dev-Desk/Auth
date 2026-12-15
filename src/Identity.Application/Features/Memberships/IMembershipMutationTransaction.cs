@@ -1,5 +1,4 @@
 using Identity.Application.Authorization;
-using Identity.Application.Features.Memberships.Remove;
 using Identity.Domain.Memberships;
 
 namespace Identity.Application.Features.Memberships;
@@ -22,12 +21,11 @@ public interface IMembershipMutationTransaction : IAsyncDisposable
     /// <returns>The locked membership and version or null.</returns>
     Task<MembershipState?> ReadMembershipAsync(Guid organizationId, Guid membershipId, CancellationToken cancellationToken);
 
-    /// <summary>Locks and reads the owner's identity and target user's membership count.</summary>
+    /// <summary>Reads the owner of the locked organization.</summary>
     /// <param name="organizationId">The organization identifier.</param>
-    /// <param name="userId">The member's user identifier.</param>
     /// <param name="cancellationToken">A token for cancelling the operation.</param>
-    /// <returns>The state needed to evaluate removal.</returns>
-    Task<MembershipRemovalContext> ReadRemovalContextAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
+    /// <returns>The designated owner's user identifier.</returns>
+    Task<Guid> ReadOrganizationOwnerAsync(Guid organizationId, CancellationToken cancellationToken);
 
     /// <summary>Locks and reads the currently persisted permissions for the requested role.</summary>
     /// <param name="roleCode">The requested role code.</param>
