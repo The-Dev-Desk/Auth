@@ -68,8 +68,11 @@ public sealed class CreateInvitationService(IInvitationCreationStore store, Time
         {
             var (_, result) = await CheckAsync(transaction, input, cancellationToken);
 
-            if (result?.Status == InvitationCreationStatus.Replayed)
+            if (result is not null)
                 return result;
+
+            if (await transaction.IsActiveMemberAsync(cancellationToken))
+                return new(InvitationCreationStatus.AlreadyMember);
         }
 
         var material = await store.PrepareAsync(input.OrganizationId, cancellationToken);
@@ -81,6 +84,9 @@ public sealed class CreateInvitationService(IInvitationCreationStore store, Time
 
         if (actor is null)
             throw new InvalidOperationException("The authorized invitation actor is missing.");
+
+        if (await finalTransaction.IsActiveMemberAsync(cancellationToken))
+            return new(InvitationCreationStatus.AlreadyMember);
 
         if (await finalTransaction.ExpireAndCheckPendingAsync(cancellationToken))
             return new(InvitationCreationStatus.AlreadyPending);

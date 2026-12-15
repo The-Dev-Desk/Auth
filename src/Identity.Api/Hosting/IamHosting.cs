@@ -7,6 +7,7 @@ using Identity.Application.Authorization;
 using Identity.Application.Features.Invitations.Accept;
 using Identity.Application.Features.Invitations.Create;
 using Identity.Application.Features.Invitations.Revoke;
+using Identity.Application.Features.Invitations.Resend;
 using Identity.Application.Features.Invitations.Secrets;
 using Identity.Application.Features.Memberships;
 using Identity.Application.Features.Memberships.ChangeRole;
@@ -16,7 +17,6 @@ using Identity.Application.Features.Organizations;
 using Identity.Application.Features.Organizations.Create;
 using Identity.Application.Features.Organizations.TransferOwnership;
 using Identity.Application.Features.Organizations.Update;
-using Identity.Application.Features.Users.Update;
 using Identity.Application.Identity;
 using Identity.Auth0;
 using Identity.Infrastructure.Persistence;
@@ -72,7 +72,6 @@ internal static class IamHosting
         builder.Services.AddApiDatabase(connectionString);
         builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("database", timeout: TimeSpan.FromSeconds(4));
         builder.Services.AddScoped<OnboardingService>();
-        builder.Services.AddScoped<UpdateTenantUserService>();
         builder.Services.AddScoped<OwnershipTransferService>();
         builder.Services.AddScoped<CreateOrganizationService>();
         builder.Services.AddScoped<UpdateOrganizationService>();
@@ -101,6 +100,7 @@ internal static class IamHosting
             builder.Services.AddScoped<CreateInvitationService>();
             builder.Services.AddScoped<AcceptInvitationService>();
             builder.Services.AddScoped<RevokeInvitationService>();
+            builder.Services.AddScoped<ResendInvitationService>();
             builder.Services.AddExceptionHandler<InvitationKeyExceptionHandler>();
         }
     }

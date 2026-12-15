@@ -59,7 +59,7 @@ public sealed class OperationalCleanupTests(DatabaseFixture fixture) : IClassFix
     [Fact]
     public async Task ExpirationIsBoundedDeletesSecretsAndWritesOneAuditPerInvitation()
     {
-        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "owner@example.invalid", true, "Owner");
+        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Owner");
         await using var db = Context();
         var owner = await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, "Owner", "expiry-owner", "test", CancellationToken.None);
         var first = Invitation(owner.OrganizationId, owner.UserId, DateTimeOffset.UtcNow.AddMinutes(-2));
@@ -95,7 +95,7 @@ public sealed class OperationalCleanupTests(DatabaseFixture fixture) : IClassFix
     [Fact]
     public async Task ExpirationRollsBackWhenAuditFails()
     {
-        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "owner@example.invalid", true, "Owner");
+        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Owner");
         await using var db = Context();
         var owner = await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, "Owner", "expiry-rollback", "test", CancellationToken.None);
         var invitation = Invitation(owner.OrganizationId, owner.UserId, DateTimeOffset.UtcNow.AddMinutes(-1));
@@ -123,7 +123,7 @@ public sealed class OperationalCleanupTests(DatabaseFixture fixture) : IClassFix
     [Fact]
     public async Task ExpirationSkipsLockedTenantUntilItsTransactionCompletes()
     {
-        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "owner@example.invalid", true, "Owner");
+        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Owner");
         await using var db = Context();
         var owner = await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, "Owner", "expiry-lock", "test", CancellationToken.None);
         var invitation = Invitation(owner.OrganizationId, owner.UserId, DateTimeOffset.UtcNow.AddMinutes(-1));

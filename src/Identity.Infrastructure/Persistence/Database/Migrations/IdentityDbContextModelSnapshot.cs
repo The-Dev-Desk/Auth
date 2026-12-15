@@ -275,10 +275,6 @@ namespace Identity.Infrastructure.Persistence.Database.Migrations
                         .HasColumnType("nvarchar(64)")
                         .UseCollation("Latin1_General_100_BIN2");
 
-                    b.Property<string>("TenantDisplayName")
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");
 
@@ -302,8 +298,6 @@ namespace Identity.Infrastructure.Persistence.Database.Migrations
                     b.ToTable("Memberships", null, t =>
                         {
                             t.HasCheckConstraint("CK_Memberships_RoleCode", "DATALENGTH([RoleCode]) = DATALENGTH(RTRIM([RoleCode]))");
-
-                            t.HasCheckConstraint("CK_Memberships_TenantDisplayName", "[TenantDisplayName] IS NULL OR LTRIM(RTRIM([TenantDisplayName])) <> N''");
                         });
                 });
 
@@ -807,11 +801,6 @@ namespace Identity.Infrastructure.Persistence.Database.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<string>("DisplayName")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(320)
@@ -825,7 +814,8 @@ namespace Identity.Infrastructure.Persistence.Database.Migrations
                     b.Property<string>("NormalizedEmail")
                         .IsRequired()
                         .HasMaxLength(320)
-                        .HasColumnType("nvarchar(320)");
+                        .HasColumnType("nvarchar(320)")
+                        .UseCollation("Latin1_General_100_BIN2");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -835,7 +825,9 @@ namespace Identity.Infrastructure.Persistence.Database.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("NormalizedEmail");
+                    b.HasIndex("NormalizedEmail")
+                        .IsUnique()
+                        .HasFilter("[NormalizedEmail] <> N''");
 
                     b.ToTable("Users", null, t =>
                         {

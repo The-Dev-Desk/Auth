@@ -28,9 +28,29 @@ internal sealed class TenantUserReader(IdentityDbContext db) : ITenantUserReader
             query = query.Where(x => x.user.Id.CompareTo(after.Value) > 0);
 
         var rows = await query.OrderBy(x => x.user.Id).Take(pageSize + 1)
-            .Select(x => new TenantUserDetails(x.user.Id, x.membership.TenantDisplayName ?? x.user.DisplayName,
-                x.user.Email, x.user.Status, x.membership.Version)).ToListAsync(cancellationToken);
+            .Select(x => new TenantUserDetails(x.user.Id, x.user.Email, x.user.Status, x.membership.Version)).ToListAsync(cancellationToken);
         return TenantReadPage.Create(rows, pageSize, x => x.Id);
+    }
+
+    /// <inheritdoc />
+    public async Task<AlphabeticalPage<TenantUserDetails>> SearchUsersAsync(Guid organizationId, string search,
+        AlphabeticalCursor? after, int pageSize, CancellationToken cancellationToken)
+    {
+        TenantReadPage.Validate(organizationId, pageSize);
+
+        var query = from membership in db.Set<Membership>().AsNoTracking()
+                    join user in db.Set<User>().AsNoTracking() on membership.UserId equals user.Id
+                    where membership.OrganizationId == organizationId && membership.IsActive && user.Email.Contains(search)
+                    select new { user, membership };
+
+        if (after is not null)
+            query = query.Where(x => string.Compare(x.user.Email, after.Value) > 0 ||
+                (x.user.Email == after.Value && x.user.Id.CompareTo(after.Id) > 0));
+
+        var rows = await query.OrderBy(x => x.user.Email).ThenBy(x => x.user.Id).Take(pageSize + 1)
+            .Select(x => new TenantUserDetails(x.user.Id, x.user.Email, x.user.Status, x.membership.Version)).ToListAsync(cancellationToken);
+        var next = rows.Count > pageSize ? new AlphabeticalCursor(rows[pageSize - 1].Email, rows[pageSize - 1].Id) : null;
+        return new AlphabeticalPage<TenantUserDetails>([.. rows.Take(pageSize)], next);
     }
 
     /// <inheritdoc />
@@ -44,6 +64,6 @@ internal sealed class TenantUserReader(IdentityDbContext db) : ITenantUserReader
         return (from membership in db.Set<Membership>().AsNoTracking()
                 join user in db.Set<User>().AsNoTracking() on membership.UserId equals user.Id
                 where membership.OrganizationId == organizationId && membership.UserId == userId && membership.IsActive
-                select new TenantUserDetails(user.Id, membership.TenantDisplayName ?? user.DisplayName, user.Email, user.Status, membership.Version)).SingleOrDefaultAsync(cancellationToken);
+                select new TenantUserDetails(user.Id, user.Email, user.Status, membership.Version)).SingleOrDefaultAsync(cancellationToken);
     }
 }

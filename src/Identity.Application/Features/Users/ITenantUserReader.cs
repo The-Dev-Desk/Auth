@@ -13,6 +13,16 @@ public interface ITenantUserReader
     /// <returns>A page of tenant users.</returns>
     Task<TenantPage<TenantUserDetails>> UsersAsync(Guid organizationId, Guid? after, int pageSize, CancellationToken cancellationToken);
 
+    /// <summary>Reads tenant users ordered by email and identifier.</summary>
+    /// <param name="organizationId">The organization to query.</param>
+    /// <param name="search">An optional email search.</param>
+    /// <param name="after">The continuation position, if any.</param>
+    /// <param name="pageSize">The maximum number of items.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>An alphabetically ordered page of tenant users.</returns>
+    Task<AlphabeticalPage<TenantUserDetails>> SearchUsersAsync(Guid organizationId, string search,
+        AlphabeticalCursor? after, int pageSize, CancellationToken cancellationToken);
+
     /// <summary>Reads one user in an organization.</summary>
     /// <param name="organizationId">The organization to query.</param>
     /// <param name="userId">The user to find.</param>

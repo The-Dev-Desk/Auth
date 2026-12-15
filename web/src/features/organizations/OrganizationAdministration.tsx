@@ -1,9 +1,11 @@
-import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material'
+import ForwardToInboxOutlined from '@mui/icons-material/ForwardToInboxOutlined'
+import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, MenuItem, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { allPages, type ApiRequest, type Organization, type Page, type Role, type TenantUser } from '../../shared/api'
+import { ApiError, type ApiRequest, type Organization, type Page, type Role, type TenantUser } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
+import { pendingRequest } from '../../shared/idempotency'
 import { delegableRoles } from './delegableRoles'
 
 type Membership = { id: string; userId: string; role: string; isActive: boolean; version: number }
@@ -12,6 +14,19 @@ type Invitation = { id: string; email: string; role: string; expiresAt: string; 
 type AuditRecord = { id: string; action: string; actorType: string; actorId: string; targetType: string; targetId: string; occurredAt: string; reason: string | null }
 type AdminProps = { api: ApiRequest; subject: string; organization: Organization; roles: Role[]; permissions: string[]; users: TenantUser[]; invitationsEnabled: boolean }
 type Action = { path: string; method: 'POST' | 'PATCH' | 'DELETE'; version: number; body?: object }
+
+function useMemberships(api: ApiRequest, subject: string, organizationId: string, users: TenantUser[], enabled: boolean) {
+  const ids = users.map((user) => user.id).sort()
+  return useQuery({
+    queryKey: ['memberships', subject, organizationId, ids],
+    queryFn: () => {
+      const params = new URLSearchParams()
+      ids.forEach((id) => params.append('userId', id))
+      return api<Page<Membership>>(`/memberships?${params}`, { tenantId: organizationId })
+    },
+    enabled: enabled && ids.length > 0,
+  })
+}
 
 function useAdminAction(api: ApiRequest, subject: string, organizationId: string, afterSuccess?: (action: Action) => void) {
   const queryClient = useQueryClient()
@@ -62,15 +77,11 @@ export function OrganizationAdministration(props: AdminProps) {
   const can = (permission: string) => permissions.includes(permission)
   const canManageMembers = can('membership.read') && (can('membership.write') || can('user.delete') || (organization.role === 'Owner' && can('organization.write')))
   const assignableRoles = delegableRoles(roles, permissions)
-  const memberships = useQuery({
-    queryKey: ['memberships', subject, organization.id],
-    queryFn: () => allPages<Membership>(api, '/memberships', organization.id),
-    enabled: canManageMembers,
-  })
+  const memberships = useMemberships(api, subject, organization.id, users, canManageMembers)
   return (
     <>
-      {can('organization.write') && <OrganizationSettings {...props} memberships={memberships.data ?? []} />}
-      {(canManageMembers || can('user.write')) && (
+      {can('organization.write') && <OrganizationSettings {...props} />}
+      {canManageMembers && (
         <Box component="section" aria-labelledby="manage-members-heading">
           <Typography id="manage-members-heading" component="h2" variant="h5" sx={{ mb: 2 }}>Manage members</Typography>
           {memberships.isLoading && canManageMembers && <CircularProgress aria-label="Loading memberships" />}
@@ -78,9 +89,9 @@ export function OrganizationAdministration(props: AdminProps) {
           <Stack spacing={2}>
             {users.map((user) => (
               <MemberControls key={user.id} api={api} subject={subject} organizationId={organization.id} user={user}
-                membership={memberships.data?.find((item) => item.userId === user.id)}
+                membership={memberships.data?.items.find((item) => item.userId === user.id)}
                 roles={assignableRoles}
-                canChangeRole={can('membership.write')} canRemove={can('user.delete')} canEdit={can('user.write')} />
+                canChangeRole={can('membership.write')} canRemove={can('user.delete')} />
             ))}
           </Stack>
         </Box>
@@ -91,16 +102,31 @@ export function OrganizationAdministration(props: AdminProps) {
   )
 }
 
-function OrganizationSettings({ api, subject, organization, users, memberships }: AdminProps & { memberships: Membership[] }) {
+function OrganizationSettings({ api, subject, organization, permissions }: AdminProps) {
   const navigate = useNavigate()
   const [name, setName] = useState(organization.name)
   const [nameVersion, setNameVersion] = useState<number | null>(null)
-  const [newOwnerUserId, setNewOwnerUserId] = useState('')
+  const [newOwner, setNewOwner] = useState<TenantUser | null>(null)
+  const [ownerSearchInput, setOwnerSearchInput] = useState('')
+  const [ownerSearch, setOwnerSearch] = useState('')
+  const [ownerCursors, setOwnerCursors] = useState<(string | null)[]>([null])
+  const ownerCursor = ownerCursors[ownerCursors.length - 1]
   const [reason, setReason] = useState('')
   const detail = useQuery({
     queryKey: ['organization-detail', subject, organization.id],
     queryFn: () => api<VersionedOrganization>(`/organizations/${organization.id}`, { tenantId: organization.id }),
   })
+  const ownerCandidates = useQuery({
+    queryKey: ['users', subject, organization.id, 'owner-candidates', ownerSearch, ownerCursor],
+    queryFn: () => {
+      const params = new URLSearchParams({ pageSize: '25', sort: 'email', search: ownerSearch })
+      if (ownerCursor) params.set('cursor', ownerCursor)
+      return api<Page<TenantUser>>(`/users?${params}`, { tenantId: organization.id })
+    },
+    enabled: organization.role === 'Owner',
+  })
+  const candidateMemberships = useMemberships(api, subject, organization.id, ownerCandidates.data?.items ?? [],
+    organization.role === 'Owner' && permissions.includes('membership.read'))
   const action = useAdminAction(api, subject, organization.id, (completed) => {
     if (completed.path === `/organizations/${organization.id}/archive`) navigate('/')
   })
@@ -111,7 +137,8 @@ function OrganizationSettings({ api, subject, organization, users, memberships }
       { onSuccess: () => setNameVersion(null) },
     )
   }
-  const candidates = users.filter((user) => user.status === 'active' && memberships.some((member) => member.userId === user.id && member.isActive && member.role !== 'Owner'))
+  const candidates = (ownerCandidates.data?.items ?? []).filter((user) => user.status === 'active' && candidateMemberships.data?.items.some((member) => member.userId === user.id && member.isActive && member.role !== 'Owner'))
+  if (newOwner && !candidates.some((user) => user.id === newOwner.id)) candidates.push(newOwner)
   return (
     <Paper component="section" aria-labelledby="settings-heading" variant="outlined" sx={{ p: 2 }}>
       <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
@@ -130,13 +157,30 @@ function OrganizationSettings({ api, subject, organization, users, memberships }
             {organization.role === 'Owner' && (
               <>
                 <Typography component="h3" variant="h6">Transfer ownership</Typography>
-                <TextField select label="New owner" value={newOwnerUserId} onChange={(event) => setNewOwnerUserId(event.target.value)} sx={{ width: '100%', maxWidth: 400 }}>
+                <Stack component="form" direction="row" spacing={1} onSubmit={(event) => {
+                  event.preventDefault()
+                  setOwnerCursors([null])
+                  setOwnerSearch(ownerSearchInput.trim())
+                }}>
+                  <TextField size="small" label="Find a new owner by email" value={ownerSearchInput}
+                    onChange={(event) => setOwnerSearchInput(event.target.value)} slotProps={{ htmlInput: { maxLength: 320 } }} />
+                  <Button type="submit">Search</Button>
+                </Stack>
+                {ownerCandidates.error && <ErrorAlert error={ownerCandidates.error} />}
+                {candidateMemberships.error && <ErrorAlert error={candidateMemberships.error} />}
+                {ownerCandidates.isLoading && <CircularProgress aria-label="Loading owner candidates" size={20} />}
+                {candidateMemberships.isLoading && <CircularProgress aria-label="Loading candidate memberships" size={20} />}
+                <TextField select label="New owner" value={newOwner?.id ?? ''} onChange={(event) => setNewOwner(candidates.find((user) => user.id === event.target.value) ?? null)} sx={{ width: '100%', maxWidth: 400 }}>
                   {candidates.map((user) => <MenuItem key={user.id} value={user.id}>{user.email}</MenuItem>)}
                 </TextField>
+                <Stack direction="row" spacing={1}>
+                  {ownerCursors.length > 1 && <Button onClick={() => setOwnerCursors((previous) => previous.slice(0, -1))}>Previous owner candidates</Button>}
+                  {ownerCandidates.data?.nextCursor && <Button onClick={() => setOwnerCursors((previous) => [...previous, ownerCandidates.data!.nextCursor])}>Next owner candidates</Button>}
+                </Stack>
                 <TextField label="Transfer reason" value={reason} onChange={(event) => setReason(event.target.value)} slotProps={{ htmlInput: { maxLength: 1000 } }} sx={{ width: '100%', maxWidth: 400 }} />
-                <ConfirmAction title="Transfer ownership?" description={`${candidates.find((user) => user.id === newOwnerUserId)?.email ?? 'The selected member'} becomes the owner and your role becomes Admin.`}
-                  label="Transfer ownership" disabled={action.isPending || !newOwnerUserId || !reason.trim()}
-                  onConfirm={() => action.mutate({ path: `/organizations/${organization.id}/ownership-transfers`, method: 'POST', version: detail.data.version, body: { newOwnerUserId, reason: reason.trim() } })} />
+                <ConfirmAction title="Transfer ownership?" description={`${newOwner?.email ?? 'The selected member'} becomes the owner and your role becomes Admin.`}
+                  label="Transfer ownership" disabled={action.isPending || !newOwner || !reason.trim()}
+                  onConfirm={() => action.mutate({ path: `/organizations/${organization.id}/ownership-transfers`, method: 'POST', version: detail.data.version, body: { newOwnerUserId: newOwner!.id, reason: reason.trim() } })} />
               </>
             )}
             {organization.role === 'Owner' && <ConfirmAction title="Archive organization?" description="Archiving disables access for all members. You can restore the organization while it remains archived. If automatic deletion is enabled, it becomes eligible for permanent deletion after 30 days."
@@ -150,34 +194,17 @@ function OrganizationSettings({ api, subject, organization, users, memberships }
   )
 }
 
-function MemberControls({ api, subject, organizationId, user, membership, roles, canChangeRole, canRemove, canEdit }: {
+function MemberControls({ api, subject, organizationId, user, membership, roles, canChangeRole, canRemove }: {
   api: ApiRequest; subject: string; organizationId: string; user: TenantUser; membership?: Membership; roles: Role[]
-  canChangeRole: boolean; canRemove: boolean; canEdit: boolean
+  canChangeRole: boolean; canRemove: boolean
 }) {
   const [roleChange, setRoleChange] = useState<{ code: string; version: number } | null>(null)
-  const [editing, setEditing] = useState<{ name: string; version: number } | null>(null)
   const action = useAdminAction(api, subject, organizationId)
-  const saveName = (event: FormEvent) => {
-    event.preventDefault()
-    if (editing) action.mutate(
-      { path: `/users/${user.id}`, method: 'PATCH', version: editing.version, body: { displayName: editing.name.trim() } },
-      { onSuccess: () => setEditing(null) },
-    )
-  }
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
         <Typography component="h3" variant="subtitle1">{user.email}</Typography>
         {membership && <Typography variant="body2">Role: {membership.role}</Typography>}
-        {canEdit && !editing && <Button onClick={() => setEditing({ name: user.displayName, version: user.version })}>Edit name</Button>}
-        {canEdit && editing && (
-          <Stack component="form" onSubmit={saveName} direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-            <TextField size="small" label={`Display name for ${user.email}`} required value={editing.name}
-              onChange={(event) => setEditing({ ...editing, name: event.target.value })} slotProps={{ htmlInput: { maxLength: 200 } }} />
-            <Button type="submit" disabled={action.isPending || !editing.name.trim()}>Save name</Button>
-            <Button onClick={() => setEditing(null)}>Cancel</Button>
-          </Stack>
-        )}
         {membership && membership.role !== 'Owner' && canChangeRole && (
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
             <TextField select size="small" label={`Role for ${user.email}`} value={roleChange?.code ?? ''}
@@ -203,31 +230,82 @@ function MemberControls({ api, subject, organizationId, user, membership, roles,
 }
 
 function InvitationManagement({ api, subject, organizationId, canRevoke }: { api: ApiRequest; subject: string; organizationId: string; canRevoke: boolean }) {
+  const [view, setView] = useState<'pending' | 'history'>('pending')
+  const [cursors, setCursors] = useState<(string | null)[]>([null])
+  const [resendTarget, setResendTarget] = useState<Invitation | null>(null)
+  const cursor = cursors[cursors.length - 1]
   const invitations = useQuery({
-    queryKey: ['invitations', subject, organizationId],
-    queryFn: () => allPages<Invitation>(api, '/invitations', organizationId),
+    queryKey: ['invitations', subject, organizationId, view, cursor],
+    queryFn: () => {
+      const params = new URLSearchParams({ pageSize: '25', view })
+      if (cursor) params.set('cursor', cursor)
+      return api<Page<Invitation>>(`/invitations?${params}`, { tenantId: organizationId })
+    },
   })
   const action = useAdminAction(api, subject, organizationId)
+  const queryClient = useQueryClient()
+  const resend = useMutation({
+    mutationFn: async (invitation: Invitation) => {
+      const pending = pendingRequest(`invitation-resend.${subject}.${organizationId}`, JSON.stringify([invitation.id, invitation.version]), () => ({}))
+      await api(`/invitations/${invitation.id}/resend`, {
+        method: 'POST', tenantId: organizationId, expectedVersion: invitation.version, idempotencyKey: pending.key,
+      })
+      sessionStorage.removeItem(pending.storageKey)
+    },
+    onSuccess: async () => {
+      setResendTarget(null)
+      await Promise.all(['invitations', 'audit'].map((key) => queryClient.invalidateQueries({ queryKey: [key, subject, organizationId] })))
+    },
+  })
   return (
     <Box component="section" aria-labelledby="invitations-heading">
       <Typography id="invitations-heading" component="h2" variant="h5">Invitations</Typography>
+      <Tabs value={view} onChange={(_, value: 'pending' | 'history') => { setView(value); setCursors([null]) }} aria-label="Invitation view">
+        <Tab id="invitations-pending-tab" aria-controls="invitations-panel" value="pending" label="Pending" />
+        <Tab id="invitations-history-tab" aria-controls="invitations-panel" value="history" label="History" />
+      </Tabs>
+      <Box role="tabpanel" id="invitations-panel" aria-labelledby={`invitations-${view}-tab`}>
       {invitations.isLoading && <CircularProgress aria-label="Loading invitations" />}
       {invitations.error && <ErrorAlert error={invitations.error} />}
-      {invitations.data?.length === 0 && <Typography>No invitations.</Typography>}
+      {invitations.data?.items.length === 0 && <Typography>{view === 'pending' ? 'No pending invitations.' : 'No invitation history.'}</Typography>}
       <Stack spacing={1}>
-        {invitations.data?.map((invitation) => (
+        {invitations.data?.items.map((invitation) => (
           <Paper key={invitation.id} variant="outlined" sx={{ p: 2 }}>
             <Typography>{invitation.email} — {invitation.role} — {invitation.status}</Typography>
             <Typography variant="body2">Expires: {new Date(invitation.expiresAt).toLocaleString()}</Typography>
             {canRevoke && invitation.status === 'pending' && (
+              <>
+              <Button startIcon={<ForwardToInboxOutlined />} disabled={resend.isPending} onClick={() => { resend.reset(); setResendTarget(invitation) }}>Resend {invitation.email}</Button>
               <ConfirmAction title="Revoke invitation?" description={`The invitation for ${invitation.email} will no longer be usable.`}
                 label={`Revoke ${invitation.email}`} disabled={action.isPending}
                 onConfirm={() => action.mutate({ path: `/invitations/${invitation.id}/revoke`, method: 'POST', version: invitation.version })} />
+              </>
             )}
           </Paper>
         ))}
       </Stack>
+      {cursors.length > 1 && <Button onClick={() => setCursors((previous) => previous.slice(0, -1))}>Previous invitations</Button>}
+      {invitations.data?.nextCursor && <Button onClick={() => setCursors((previous) => [...previous, invitations.data!.nextCursor])}>Next invitations</Button>}
+      </Box>
       <ActionResult error={action.error} success={action.isSuccess} />
+      {resend.isSuccess && <Alert severity="success">Replacement invitation queued. Email delivery is not guaranteed.</Alert>}
+      <Dialog open={resendTarget !== null} onClose={() => { if (!resend.isPending) setResendTarget(null) }} aria-labelledby="resend-title" aria-describedby="resend-description">
+        <DialogTitle id="resend-title">Resend invitation?</DialogTitle>
+        <DialogContent>
+          <DialogContentText id="resend-description">
+            A new link will be sent to {resendTarget?.email}. The previous link will stop working and the new link expires in six days.
+          </DialogContentText>
+          {resend.error && (resend.error instanceof ApiError && resend.error.problemType?.endsWith(':invitation-resend-rate-limited')
+            ? <Alert severity="error">This invitation was resent recently. Wait a minute before trying again.</Alert>
+            : <ErrorAlert error={resend.error} />)}
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={resend.isPending} onClick={() => setResendTarget(null)}>Cancel</Button>
+          <Button variant="contained" disabled={resend.isPending} onClick={() => resendTarget && resend.mutate(resendTarget)}>
+            {resend.isPending ? 'Queuing…' : 'Resend invitation'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   )
 }

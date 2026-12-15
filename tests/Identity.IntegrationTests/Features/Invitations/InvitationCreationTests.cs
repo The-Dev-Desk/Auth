@@ -58,7 +58,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         finally { CryptographicOperations.ZeroMemory(decrypted); }
     }
 
-    /// <summary>Checks authorized replay succeeds without a key while new or changed requests fail.</summary>
+    /// <summary>Checks replay and conflicting requests do not need a key, while new requests do.</summary>
     [Fact]
     public async Task AuthorizedReplayDoesNotRequireTheEncryptionKey()
     {
@@ -74,8 +74,8 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         Assert.Equal(created.Invitation, replay.Invitation);
         await Assert.ThrowsAsync<InvitationEncryptionKeyUnavailableException>(() => Create(profile, owner.OrganizationId,
             "new@example.invalid", RoleCodes.User, expires, "new-key", keys));
-        await Assert.ThrowsAsync<InvitationEncryptionKeyUnavailableException>(() => Create(profile, owner.OrganizationId,
-            "changed@example.invalid", RoleCodes.User, expires, "key-replay", keys));
+        var conflict = await Create(profile, owner.OrganizationId, "changed@example.invalid", RoleCodes.User, expires, "key-replay", keys);
+        Assert.Equal(InvitationCreationStatus.IdempotencyConflict, conflict.Status);
 
         await using var db = CreateContext();
         Assert.Equal(1, await db.Invitations.CountAsync(x => x.OrganizationId == owner.OrganizationId));
@@ -405,11 +405,39 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
             DateTimeOffset.UtcNow.AddDays(1), "shared-email", keys);
         var token = await ReadToken(owner.OrganizationId, created.Invitation!.Id, keys);
         var accepted = await Accept(invited, token);
-        Assert.Equal(InvitationAcceptanceStatus.Accepted, accepted.Status);
-        Assert.NotEqual(existing.UserId, accepted.UserId);
+        Assert.Equal(InvitationAcceptanceStatus.EmailAlreadyRegistered, accepted.Status);
         await using var db = CreateContext();
         Assert.Equal(existing.UserId, await db.ExternalIdentities.Where(x => x.Issuer == existingProfile.Issuer && x.Subject == existingProfile.Subject).Select(x => x.UserId).SingleAsync());
-        Assert.Equal(accepted.UserId, await db.ExternalIdentities.Where(x => x.Issuer == invited.Issuer && x.Subject == invited.Subject).Select(x => x.UserId).SingleAsync());
+        Assert.False(await db.ExternalIdentities.AnyAsync(x => x.Issuer == invited.Issuer && x.Subject == invited.Subject));
+        Assert.Equal("pending", (await db.Invitations.SingleAsync(x => x.Id == created.Invitation!.Id)).Status);
+    }
+
+    /// <summary>Serializes concurrent registration of different identities with the same verified email.</summary>
+    [Fact]
+    public async Task ConcurrentOnboardingWithSameEmailCreatesOnlyOneIdentity()
+    {
+        var first = Profile();
+        var second = Profile() with { Email = first.Email.ToUpperInvariant() };
+
+        async Task<OnboardingResult?> TryCreate(IdentityProfile profile)
+        {
+            try
+            {
+                return await CreateUser(profile);
+            }
+            catch (EmailAlreadyRegisteredException)
+            {
+                return null;
+            }
+        }
+
+        var results = await Task.WhenAll(TryCreate(first), TryCreate(second));
+        Assert.Single(results, x => x is not null);
+        Assert.Single(results, x => x is null);
+        await using var db = CreateContext();
+        Assert.Equal(1, await db.Users.CountAsync(x => x.NormalizedEmail == first.Email.ToUpperInvariant()));
+        Assert.Equal(1, await db.ExternalIdentities.CountAsync(x => x.Issuer == first.Issuer &&
+            (x.Subject == first.Subject || x.Subject == second.Subject)));
     }
 
     /// <summary>Checks concurrent invitation acceptance can be retried without duplicating an identity.</summary>
@@ -606,7 +634,11 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     private IdentityDbContext CreateContext() => fixture.CreateContext();
-    private static IdentityProfile Profile() => new("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "user@example.invalid", true, "Test User");
+    private static IdentityProfile Profile()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        return new("https://issuer.example.invalid/", id, $"{id}@example.invalid", true, "Test User");
+    }
 
     private sealed class TestKeyProvider : IInvitationEncryptionKeyProvider
     {

@@ -111,5 +111,5 @@ public sealed class DatabaseOnboardingTests(DatabaseFixture fixture)
         return await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, name, key, correlationId, CancellationToken.None);
     }
 
-    private static IdentityProfile Profile() => new("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "user@example.invalid", true, "Test User");
+    private static IdentityProfile Profile() => new("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Test User");
 }

@@ -1,5 +1,4 @@
 using Identity.Application.Features.Organizations.TransferOwnership;
-using Identity.Application.Features.Users.Update;
 using Identity.Application.Validation;
 using Xunit;
 
@@ -8,7 +7,7 @@ namespace Identity.UnitTests.Validation;
 /// <summary>Verifies shared text and request identifier validation rules.</summary>
 public sealed class SharedInputRulesTests
 {
-    /// <summary>Checks display name and transfer reason rules reject blank or control-character values.</summary>
+    /// <summary>Checks transfer reasons reject blank or control-character values.</summary>
     /// <param name="value">The text value to validate.</param>
     /// <param name="expected">The expected validity result.</param>
     [Theory]
@@ -21,7 +20,6 @@ public sealed class SharedInputRulesTests
     [InlineData("\tExample", false)]
     public void TextRulesRetainWhitespaceAndControlCharacterBehavior(string? value, bool expected)
     {
-        Assert.Equal(expected, TenantUserDisplayNameRules.IsValid(value));
         Assert.Equal(expected, OwnershipTransferReasonRules.IsValid(value));
     }
 
@@ -29,8 +27,6 @@ public sealed class SharedInputRulesTests
     [Fact]
     public void TextRulesMeasureTheTrimmedValue()
     {
-        Assert.True(TenantUserDisplayNameRules.IsValid($" {new string('a', 200)} "));
-        Assert.False(TenantUserDisplayNameRules.IsValid(new string('a', 201)));
         Assert.True(OwnershipTransferReasonRules.IsValid($" {new string('a', 1000)} "));
         Assert.False(OwnershipTransferReasonRules.IsValid(new string('a', 1001)));
     }

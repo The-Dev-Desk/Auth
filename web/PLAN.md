@@ -28,6 +28,13 @@ This plan is the agreed scope. Changes to the scope require approval before impl
    and a local test journal. Do not enable either deletion workflow until its
    recovery and retry safeguards are in place. Provider-wide Auth0 session
    revocation and production-grade deletion safeguards remain release concerns.
+8. Improve organization and member discovery with server-side alphabetical search
+   and paging, prominent create/invite actions, and a copyable organization ID.
+   Archived organizations are also loaded one page at a time. If abbreviated IDs
+   collide on the visible page, show the full IDs.
+   Show pending invitations by default, retain history, and let authorized
+   administrators resend an unexpired invitation with a replacement link.
+   Add automated accessibility checks alongside manual accessibility testing.
 
 The API is the authority for identity verification, tenant access, permissions, and
 the configured MFA policy. MFA is optional for test-only MVP development; the

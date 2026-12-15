@@ -20,6 +20,11 @@ public interface IInvitationCreationTransaction : IAsyncDisposable
     /// <returns>The existing result, or null if none exists.</returns>
     Task<InvitationCreationResult?> FindExistingAsync(CancellationToken cancellationToken);
 
+    /// <summary>Checks whether the recipient already has an active membership in this organization.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>Whether an active member has the recipient's normalized email.</returns>
+    Task<bool> IsActiveMemberAsync(CancellationToken cancellationToken);
+
     /// <summary>Expires stale invitations and reports whether a pending invitation remains.</summary>
     /// <param name="cancellationToken">A token for cancelling the operation.</param>
     /// <returns>Whether a pending invitation remains.</returns>

@@ -89,8 +89,11 @@ internal sealed class InvitationAcceptanceTransaction(IdentityDbContext db, IDbC
             if (createdUser)
             {
                 var normalizedEmail = profile.Email.ToUpperInvariant();
+                if (await db.Set<User>().AnyAsync(x => x.NormalizedEmail == normalizedEmail, cancellationToken))
+                    return new(InvitationAcceptanceStatus.EmailAlreadyRegistered);
+
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    EXEC dbo.usp_CreateUserAndMembership @UserId={userId}, @DisplayName={profile.DisplayName},
+                    EXEC dbo.usp_CreateUserAndMembership @UserId={userId},
                         @Email={profile.Email}, @NormalizedEmail={normalizedEmail}, @OrganizationId={state.OrganizationId},
                         @MembershipId={membershipId}, @RoleCode={invitation.RoleCode};
                     """, cancellationToken);

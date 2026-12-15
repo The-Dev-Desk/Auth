@@ -2,21 +2,19 @@ using Identity.Api.Hosting;
 using Identity.Api.Http;
 using Identity.Api.Security;
 using Identity.Application.Features.Users;
-using Identity.Application.Features.Users.Update;
 using Identity.Contracts.V1.Pagination;
 using Identity.Contracts.V1.Users;
 using Identity.Domain;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
 using static Identity.Api.Http.TenantHttp;
 
 namespace Identity.Api.Features.Users;
 
-/// <summary>Defines tenant user read and update endpoint mappings.</summary>
+/// <summary>Defines tenant user read endpoint mappings.</summary>
 internal static class TenantUserEndpoints
 {
-    /// <summary>Maps tenant user read and mutation endpoints.</summary>
+    /// <summary>Maps tenant user read endpoints.</summary>
     /// <param name="app">The application on which to map the endpoints.</param>
     public static void MapTenantUsers(this WebApplication app)
     {
@@ -24,23 +22,28 @@ internal static class TenantUserEndpoints
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
             .RequireRateLimiting(IamHosting.OnboardingRateLimit);
         group.MapGet("/users", UsersAsync).AddEndpointFilter(new TenantAuthorizationFilter(PermissionCodes.Tenant.UserRead))
-            .DescribeTenantHeader().DescribePagination().Produces<PageResponse<TenantUserResponse>>()
+            .DescribeTenantHeader().DescribePagination("email").Produces<PageResponse<TenantUserResponse>>()
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
         group.MapGet("/users/{userId:guid}", UserAsync).AddEndpointFilter(new TenantAuthorizationFilter(PermissionCodes.Tenant.UserRead))
             .DescribeTenantHeader().Produces<TenantUserResponse>().DescribeVersionResponse("200")
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
-        app.MapPatch("/v1/users/{userId:guid}", UpdateUserAsync)
-            .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
-            .RequireRateLimiting(IamHosting.TenantMutationRateLimit)
-            .AddEndpointFilter(new TenantAuthorizationFilter(PermissionCodes.Tenant.UserWrite))
-            .WithMetadata(new RequestSizeLimitAttribute(4096))
-            .DescribeTenantHeader().DescribeExpectedVersion().Produces<TenantUserResponse>().DescribeVersionResponse("200")
-            .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404)
-            .ProducesProblem(412).Produces(413).Produces(415).ProducesProblem(428).ProducesProblem(429);
     }
 
-    private static Task<IResult> UsersAsync(HttpContext context, ITenantUserReader reader, CancellationToken token) =>
-        Page<TenantUserDetails, TenantUserResponse>(context, (id, after, size) => reader.UsersAsync(id, after, size, token), user => user.ToResponse());
+    private static async Task<IResult> UsersAsync(HttpContext context, ITenantUserReader reader, CancellationToken token)
+    {
+        var sort = context.Request.Query["sort"];
+        if (sort.Count == 0 && !context.Request.Query.ContainsKey("search"))
+            return await Page<TenantUserDetails, TenantUserResponse>(context, (id, after, size) => reader.UsersAsync(id, after, size, token), user => user.ToResponse());
+
+        context.Response.Headers.CacheControl = "no-store";
+        if (sort.Count != 1 || sort[0] != "email" ||
+            !AlphabeticalPagination.TryParse(context, "users", out var search, out var position, out var size))
+            return ApiProblems.Create(400, "invalid-pagination", "Invalid pagination");
+
+        var result = await reader.SearchUsersAsync(Tenant(context), search, position, size, token);
+        return Results.Ok(new PageResponse<TenantUserResponse>([.. result.Items.Select(user => user.ToResponse())],
+            AlphabeticalPagination.Encode("users", search, result.Next)));
+    }
 
     private static async Task<IResult> UserAsync(HttpContext context, Guid userId, ITenantUserReader reader, CancellationToken token)
     {
@@ -50,29 +53,14 @@ internal static class TenantUserEndpoints
             return ApiProblems.Inaccessible();
 
         var user = await reader.UserAsync(Tenant(context), userId, token);
-        return user is null ? ApiProblems.Inaccessible() : Versioned(context, user.Version, user.ToResponse());
+        return user is null ? ApiProblems.Inaccessible() : TenantUserVersioned(context, user);
     }
 
-    private static async Task<IResult> UpdateUserAsync(HttpContext context, Guid userId, UpdateTenantUserRequest request,
-        UpdateTenantUserService service, CancellationToken cancellationToken)
+    private static IResult TenantUserVersioned(HttpContext context, TenantUserDetails user)
     {
+        context.Response.Headers.ETag = $"\"{TenantUserRepresentationTag.Create(user)}\"";
         context.Response.Headers.CacheControl = "no-store";
-
-        if (!TryVersion(context, out var version, out var error))
-            return error!;
-
-        if (userId == Guid.Empty || !TenantUserDisplayNameRules.IsValid(request.DisplayName))
-            return ApiProblems.Create(400, "invalid-user-profile", "Invalid user profile");
-
-        var result = await service.UpdateAsync(Issuer(context), Subject(context), Tenant(context), userId,
-            request.DisplayName, version, Correlation(context), cancellationToken);
-        return result.Status switch
-        {
-            TenantUserUpdateStatus.Updated or TenantUserUpdateStatus.Unchanged => Versioned(context, result.User!.Version, result.User.ToResponse()),
-            TenantUserUpdateStatus.Inaccessible => ApiProblems.Inaccessible(),
-            TenantUserUpdateStatus.Forbidden => ApiProblems.Create(403, "forbidden", "Insufficient permission"),
-            TenantUserUpdateStatus.PreconditionFailed => PreconditionFailed(),
-            _ => throw new InvalidOperationException("Unknown user update result.")
-        };
+        return Results.Ok(user.ToResponse());
     }
+
 }

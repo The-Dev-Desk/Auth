@@ -19,7 +19,7 @@ public sealed class OperationalReplayTests(DatabaseFixture fixture) : IClassFixt
     [Fact]
     public async Task ReplaysOnlyUnexpiredFailedInvitationDeliveryAndPreservesSecret()
     {
-        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "owner@example.invalid", true, "Owner");
+        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Owner");
         await using var db = Context();
         var owner = await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, "Owner", "invitation-replay", "test", CancellationToken.None);
         var invitationId = Guid.NewGuid();

@@ -33,7 +33,7 @@ internal static class OpenApiRequestMetadata
                 response.Headers ??= new Dictionary<string, IOpenApiHeader>();
                 response.Headers["ETag"] = new OpenApiHeader
                 {
-                    Description = "The quoted numeric resource version.",
+                    Description = "The quoted resource ETag to use in If-Match.",
                     Schema = new OpenApiSchema { Type = JsonSchemaType.String }
                 };
             }
@@ -70,14 +70,58 @@ internal static class OpenApiRequestMetadata
     /// <summary>Documents cursor and page-size query parameters for an endpoint.</summary>
     /// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>
     /// <param name="builder">The endpoint convention builder to configure.</param>
+    /// <param name="sort">The optional alphabetical sort value supported by the endpoint.</param>
     /// <returns>The configured builder.</returns>
-    internal static TBuilder DescribePagination<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
+    internal static TBuilder DescribePagination<TBuilder>(this TBuilder builder, string? sort = null) where TBuilder : IEndpointConventionBuilder =>
         builder.AddOpenApiOperationTransformer((operation, _, _) =>
         {
             AddParameter(operation, "cursor", ParameterLocation.Query, false, JsonSchemaType.String,
-                "The cursor returned by a previous page.", minLength: 43, maxLength: 43);
+                "The cursor returned by a previous page. Keep sort and search unchanged.", minLength: sort is null ? 43 : 1, maxLength: sort is null ? 43 : 8192);
             AddParameter(operation, "pageSize", ParameterLocation.Query, false, JsonSchemaType.Integer,
                 "Page size from 1 through 100; defaults to 25.", "int32", minimum: "1", maximum: "100");
+            if (sort is not null)
+            {
+                AddParameter(operation, "sort", ParameterLocation.Query, false, JsonSchemaType.String,
+                    $"Use '{sort}' for alphabetical ordering; omit for ID ordering.");
+                AddParameter(operation, "search", ParameterLocation.Query, false, JsonSchemaType.String,
+                    "Optional search text, used with alphabetical ordering.", maxLength: 320);
+            }
+            return Task.CompletedTask;
+        });
+
+    /// <summary>Documents the optional invitation status view.</summary>
+    /// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>
+    /// <param name="builder">The endpoint convention builder to configure.</param>
+    /// <returns>The configured builder.</returns>
+    internal static TBuilder DescribeInvitationView<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
+        builder.AddOpenApiOperationTransformer((operation, _, _) =>
+        {
+            AddParameter(operation, "view", ParameterLocation.Query, false, JsonSchemaType.String,
+                "Use 'pending' for unexpired pending invitations or 'history' for other statuses; omit for all.");
+            return Task.CompletedTask;
+        });
+
+    /// <summary>Documents the optional bounded membership user-ID filter.</summary>
+    /// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>
+    /// <param name="builder">The endpoint convention builder to configure.</param>
+    /// <returns>The configured builder.</returns>
+    internal static TBuilder DescribeMembershipUserIds<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
+        builder.AddOpenApiOperationTransformer((operation, _, _) =>
+        {
+            operation.Parameters ??= [];
+            operation.Parameters.Add(new OpenApiParameter
+            {
+                Name = "userId",
+                In = ParameterLocation.Query,
+                Description = "Repeat for up to 25 user IDs; do not combine with cursor or pageSize.",
+                Schema = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.Array,
+                    Items = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" },
+                    MinItems = 1,
+                    MaxItems = 25
+                }
+            });
             return Task.CompletedTask;
         });
 

@@ -21,7 +21,6 @@ using Identity.Infrastructure.Persistence.Organizations.Update;
 using Identity.Infrastructure.Persistence.Pagination;
 using Identity.Infrastructure.Persistence.ProviderLogs;
 using Identity.Infrastructure.Persistence.Users;
-using Identity.Infrastructure.Persistence.Users.Update;
 using Xunit;
 
 namespace Identity.IntegrationTests.Architecture;
@@ -42,7 +41,6 @@ public sealed class PersistenceOrganizationTests
         AssertNamespace("Authorization", typeof(UserTenantAuthorization),
             typeof(LockedTenantActor), typeof(RolePermissions));
         AssertNamespace("Users", typeof(CurrentUserStore), typeof(TenantUserReader));
-        AssertNamespace("Users.Update", typeof(TenantUserUpdateStore), typeof(TenantUserUpdateTransaction));
         AssertNamespace("Catalog", typeof(CatalogReader));
         AssertNamespace("Organizations", typeof(OrganizationReader));
         AssertNamespace("Organizations.Create", typeof(OrganizationCreationStore));

@@ -18,7 +18,7 @@ public sealed class OperationalMonitorTests(DatabaseFixture fixture) : IClassFix
     public async Task InvitationCountsOnlyDueOrAbandonedWorkAndSeparatelyCountsDeadLetters()
     {
         await using var db = fixture.CreateContext();
-        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "owner@example.invalid", true, "Owner");
+        var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Owner");
         var owner = await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, "Owner", "queue-monitor", "test", CancellationToken.None);
         var now = DateTimeOffset.UtcNow;
         void AddDelivery(string status, DateTimeOffset availableAt, DateTimeOffset? leaseUntil = null, bool expired = false)

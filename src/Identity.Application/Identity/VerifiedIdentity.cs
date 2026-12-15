@@ -23,8 +23,7 @@ internal static class VerifiedIdentity
         }
 
         if (string.IsNullOrWhiteSpace(profile.Email) || profile.Email.Length > 320 ||
-            !MailAddress.TryCreate(profile.Email, out var email) || !string.Equals(email.Address, profile.Email, StringComparison.Ordinal) ||
-            string.IsNullOrWhiteSpace(profile.DisplayName) || profile.DisplayName.Length > 200 || profile.DisplayName.Any(char.IsControl))
+            !MailAddress.TryCreate(profile.Email, out var email) || !string.Equals(email.Address, profile.Email, StringComparison.Ordinal))
         {
             throw new InvalidOperationException("The identity provider returned an invalid verified profile.");
         }

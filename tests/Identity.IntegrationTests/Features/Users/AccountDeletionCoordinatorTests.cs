@@ -533,8 +533,8 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
         var issuer = $"issuer-{Guid.NewGuid():N}";
         var subject = $"subject-{Guid.NewGuid():N}";
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            EXEC dbo.usp_CreateUserAndOrganization @UserId={user}, @DisplayName={"Owner"}, @Email={"owner@example.invalid"},
-                @NormalizedEmail={"OWNER@EXAMPLE.INVALID"}, @OrganizationId={organization}, @OrganizationName={"Organization"},
+            EXEC dbo.usp_CreateUserAndOrganization @UserId={user}, @Email={$"{user:N}@example.invalid"},
+                @NormalizedEmail={$"{user:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @OrganizationName={"Organization"},
                 @MembershipId={Guid.NewGuid()};
             """);
         db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = subject });
@@ -548,8 +548,8 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
         var issuer = $"issuer-{Guid.NewGuid():N}";
         var subject = $"subject-{Guid.NewGuid():N}";
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            EXEC dbo.usp_CreateUserAndMembership @UserId={user}, @DisplayName={"Member"}, @Email={"member@example.invalid"},
-                @NormalizedEmail={"MEMBER@EXAMPLE.INVALID"}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()}, @RoleCode={"User"};
+            EXEC dbo.usp_CreateUserAndMembership @UserId={user}, @Email={$"{user:N}@example.invalid"},
+                @NormalizedEmail={$"{user:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()}, @RoleCode={"User"};
             """);
         db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = subject });
         await db.SaveChangesAsync();

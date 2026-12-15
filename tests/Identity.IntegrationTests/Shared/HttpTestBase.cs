@@ -223,6 +223,14 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
         public bool Verified { get; set; } = true;
         /// <summary>Gets or sets whether profile requests fail.</summary>
         public bool Fail { get; set; }
+        /// <summary>Gets or sets the provider-reported email address.</summary>
+        public string? Email { get; set; }
+
+        /// <summary>Returns a stable email address for a provider subject.</summary>
+        /// <param name="subject">The provider subject.</param>
+        /// <returns>The subject-specific test email address.</returns>
+        public static string EmailFor(string subject) =>
+            $"{Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(subject)))}@example.invalid";
 
         /// <inheritdoc />
         public Task<IdentityProfile> GetProfileAsync(string issuer, string subject, CancellationToken cancellationToken)
@@ -231,7 +239,7 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
 
             if (Fail) throw new IdentityProviderUnavailableException("sensitive provider detail");
 
-            return Task.FromResult(new IdentityProfile(issuer, subject, "verified@example.invalid", Verified, "Provider Name"));
+            return Task.FromResult(new IdentityProfile(issuer, subject, Email ?? EmailFor(subject), Verified, "Provider Name"));
         }
     }
 

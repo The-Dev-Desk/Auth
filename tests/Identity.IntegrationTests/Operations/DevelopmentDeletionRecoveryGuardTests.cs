@@ -82,7 +82,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
             var db = database.Context;
             var connection = db.Database.GetConnectionString()!;
             var user = Guid.NewGuid();
-            db.Users.Add(new User { Id = user, Status = "active", DisplayName = "Person", Email = "person@example.invalid", NormalizedEmail = "PERSON@EXAMPLE.INVALID" });
+            db.Users.Add(new User { Id = user, Status = "active", Email = "person@example.invalid", NormalizedEmail = "PERSON@EXAMPLE.INVALID" });
             db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = "https://identity.example.invalid/", Subject = "test-user" });
             await db.SaveChangesAsync();
             var apiRuntime = new DevelopmentDeletionRuntime(connection, connection, connection, apiEnrollment);
@@ -432,7 +432,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
             var user = Guid.NewGuid();
             var issuer = $"issuer-{Guid.NewGuid():N}";
             var subject = $"subject-{Guid.NewGuid():N}";
-            db.Users.Add(new User { Id = user, Status = "active", DisplayName = "Person", Email = "person@example.invalid", NormalizedEmail = "PERSON@EXAMPLE.INVALID" });
+            db.Users.Add(new User { Id = user, Status = "active", Email = "person@example.invalid", NormalizedEmail = "PERSON@EXAMPLE.INVALID" });
             db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = subject });
             await db.SaveChangesAsync();
             db.ChangeTracker.Clear();
@@ -919,8 +919,8 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
         var organization = Guid.NewGuid();
         var owner = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @DisplayName={"Owner"}, @Email={"owner@example.invalid"},
-                @NormalizedEmail={"OWNER@EXAMPLE.INVALID"}, @OrganizationId={organization}, @OrganizationName={"Organization"},
+            EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @Email={$"{owner:N}@example.invalid"},
+                @NormalizedEmail={$"{owner:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @OrganizationName={"Organization"},
                 @MembershipId={Guid.NewGuid()};
             """);
         var archived = DateTimeOffset.UtcNow.AddDays(-31);
@@ -933,9 +933,10 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     private static async Task<Guid> CreateArchivedAsync(IdentityDbContext db, DateTimeOffset? archived)
     {
         var organization = Guid.NewGuid();
+        var owner = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            EXEC dbo.usp_CreateUserAndOrganization @UserId={Guid.NewGuid()}, @DisplayName={"Owner"}, @Email={"owner@example.invalid"},
-                @NormalizedEmail={"OWNER@EXAMPLE.INVALID"}, @OrganizationId={organization}, @OrganizationName={"Organization"},
+            EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @Email={$"{owner:N}@example.invalid"},
+                @NormalizedEmail={$"{owner:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @OrganizationName={"Organization"},
                 @MembershipId={Guid.NewGuid()};
             """);
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.Organizations SET Status = N'archived', ArchivedAt = {archived}, Version = 1 WHERE Id = {organization}");
@@ -1105,7 +1106,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
         var user = Guid.NewGuid();
         var issuer = issuerOverride ?? $"issuer-{Guid.NewGuid():N}";
         var subject = $"subject-{Guid.NewGuid():N}";
-        db.Users.Add(new User { Id = user, Status = "active", DisplayName = "Person", Email = "person@example.invalid", NormalizedEmail = "PERSON@EXAMPLE.INVALID" });
+        db.Users.Add(new User { Id = user, Status = "active", Email = "person@example.invalid", NormalizedEmail = "PERSON@EXAMPLE.INVALID" });
         db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = subject });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();

@@ -68,9 +68,9 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
         {
             var migrator = db.GetService<IMigrator>();
             await migrator.MigrateAsync("20261215030813_RecordOrganizationDeletionMarker");
-            var (_, organization, _, _) = await SeedOwnerAsync(db);
-            var (user, issuer, subject) = await SeedMemberAsync(db, organization);
-            await migrator.MigrateAsync();
+            var (_, organization, _, _) = await SeedOwnerAsync(db, legacy: true);
+            var (user, issuer, subject) = await SeedMemberAsync(db, organization, legacy: true);
+            await migrator.MigrateAsync("20261215040000_OrganizationDeletionCandidates");
             var operation = Guid.NewGuid();
             var result = await new AccountDeletionStore(db).PrepareAsync(issuer, subject, operation, "test", CancellationToken.None);
             Assert.Equal(user, result.UserId);
@@ -78,6 +78,47 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
             Assert.Equal(51104, error.Number);
             Assert.True(await HasRequestAsync(db, operation));
             Assert.True(await IdentityAccessStore.IsBlockedAsync(db, issuer, subject, CancellationToken.None));
+        }
+        finally { await db.Database.EnsureDeletedAsync(); }
+    }
+
+    /// <summary>Preserves completed deletion recovery and email reuse across the name-removal upgrade.</summary>
+    [Fact]
+    public async Task NameRemovalPreservesCompletedDeletionRecovery()
+    {
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            InitialCatalog = $"IdentityDeletionNameRemoval_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var db = new IdentityDbContext(options);
+        try
+        {
+            var migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync("20261215040000_OrganizationDeletionCandidates");
+            var (_, organization, _, _) = await SeedOwnerAsync(db, legacy: true);
+            var (user, issuer, subject) = await SeedMemberAsync(db, organization, legacy: true);
+            var operation = Guid.NewGuid();
+            var store = new AccountDeletionStore(db);
+            Assert.Equal(user, (await store.PrepareAsync(issuer, subject, operation, "test", CancellationToken.None)).UserId);
+            await store.CompleteAsync(user, operation, "test", CancellationToken.None);
+            Assert.Equal(AccountDeletionVerification.Completed, await store.VerifyAsync(operation, user, CancellationToken.None));
+
+            await migrator.MigrateAsync();
+            Assert.Equal(AccountDeletionVerification.Completed, await store.VerifyAsync(operation, user, CancellationToken.None));
+            Assert.True(Assert.Single(await store.ListRequestsAsync(CancellationToken.None), x => x.OperationId == operation).Completed);
+            await store.CompleteAsync(user, operation, "test", CancellationToken.None);
+
+            var email = $"{user:N}@example.invalid";
+            var replacement = Guid.NewGuid();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateUserAndMembership @UserId={replacement}, @Email={email},
+                    @NormalizedEmail={email.ToUpperInvariant()}, @OrganizationId={organization},
+                    @MembershipId={Guid.NewGuid()}, @RoleCode={"User"};
+                """);
+            Assert.True(await db.Users.AnyAsync(x => x.Id == replacement && x.Email == email));
         }
         finally { await db.Database.EnsureDeletedAsync(); }
     }
@@ -118,7 +159,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
         await store.CompleteAsync(user, operation, "test", CancellationToken.None);
         Assert.Equal(result, await store.PrepareAsync(issuer, subject, operation, "test", CancellationToken.None));
         var retained = await db.Users.AsNoTracking().SingleAsync(x => x.Id == user);
-        Assert.Equal(("disabled", "Deleted user", "", ""), (retained.Status, retained.DisplayName, retained.Email, retained.NormalizedEmail));
+        Assert.Equal(("disabled", "", ""), (retained.Status, retained.Email, retained.NormalizedEmail));
         Assert.False(await db.Memberships.AnyAsync(x => x.UserId == user));
         Assert.Equal(2, await db.ExternalIdentities.CountAsync(x => x.UserId == user));
         Assert.True(await db.Invitations.AnyAsync(x => x.Id == invitation.Id && x.CreatedByUserId == user && x.AcceptedByUserId == user));
@@ -177,12 +218,12 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
         {
             var migrator = db.GetService<IMigrator>();
             await migrator.MigrateAsync("20261215032000_AccountDeletionStorage");
-            var (_, organization, _, _) = await SeedOwnerAsync(db);
-            var (user, issuer, subject) = await SeedMemberAsync(db, organization);
+            var (_, organization, _, _) = await SeedOwnerAsync(db, legacy: true);
+            var (user, issuer, subject) = await SeedMemberAsync(db, organization, legacy: true);
             var operation = Guid.NewGuid();
             var store = new AccountDeletionStore(db);
             await store.PrepareAsync(issuer, subject, operation, "test", CancellationToken.None);
-            await migrator.MigrateAsync();
+            await migrator.MigrateAsync("20261215040000_OrganizationDeletionCandidates");
             Assert.Equal(0, await db.Database.SqlQueryRaw<int>("""
                 SELECT COUNT(*) AS Value FROM sys.database_role_members
                 WHERE role_principal_id = DATABASE_PRINCIPAL_ID(N'AccountDeletionRecoveryRuntime')
@@ -259,9 +300,9 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
             await Assert.ThrowsAsync<SqlException>(() => store.VerifyAsync(operation, user, CancellationToken.None));
             await Assert.ThrowsAsync<SqlException>(() => store.ListRequestsAsync(CancellationToken.None));
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.Users SET Email = N'' WHERE Id = {user}");
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.Users SET DisplayName = N'Deleted user ' WHERE Id = {user}");
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.Users SET NormalizedEmail = N'PERSONAL@EXAMPLE.INVALID' WHERE Id = {user}");
             await Assert.ThrowsAsync<SqlException>(() => store.VerifyAsync(operation, user, CancellationToken.None));
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.Users SET DisplayName = N'Deleted user', Status = N'active' WHERE Id = {user}");
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.Users SET NormalizedEmail = N'', Status = N'active' WHERE Id = {user}");
             await Assert.ThrowsAsync<SqlException>(() => store.VerifyAsync(operation, user, CancellationToken.None));
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.Users SET Status = N'disabled' WHERE Id = {user}");
             await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -274,7 +315,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
         finally
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"DELETE dbo.Memberships WHERE UserId = {user}");
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.Users SET Email = N'', DisplayName = N'Deleted user', Status = N'disabled' WHERE Id = {user}");
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.Users SET Email = N'', NormalizedEmail = N'', Status = N'disabled' WHERE Id = {user}");
         }
         Assert.Equal(AccountDeletionVerification.Completed, await store.VerifyAsync(operation, user, CancellationToken.None));
     }
@@ -335,7 +376,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
             Assert.Equal(51198, error.Number);
             Assert.True(await IdentityAccessStore.IsBlockedAsync(db, issuer, subject, CancellationToken.None));
             Assert.True(await db.Memberships.AnyAsync(x => x.UserId == user));
-            Assert.Equal("Personal name", await db.Users.Where(x => x.Id == user).Select(x => x.DisplayName).SingleAsync());
+            Assert.Equal($"{user:N}@example.invalid", await db.Users.Where(x => x.Id == user).Select(x => x.Email).SingleAsync());
             Assert.Equal(0, await db.AuditRecords.CountAsync(x => x.SubjectUserId == user && x.Action == "account.deletion_completed"));
         }
         finally { await db.Database.ExecuteSqlRawAsync("DROP TRIGGER dbo.TR_TestAccountCompletionFailure"); }
@@ -425,15 +466,22 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
         }
     }
 
-    private static async Task<(Guid User, Guid Organization, string Issuer, string Subject)> SeedOwnerAsync(IdentityDbContext db)
+    private static async Task<(Guid User, Guid Organization, string Issuer, string Subject)> SeedOwnerAsync(IdentityDbContext db, bool legacy = false)
     {
         var user = Guid.NewGuid();
         var organization = Guid.NewGuid();
         var issuer = $"issuer-{Guid.NewGuid():N}";
         var subject = $"subject-{Guid.NewGuid():N}";
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            EXEC dbo.usp_CreateUserAndOrganization @UserId={user}, @DisplayName={"Owner"}, @Email={"owner@example.invalid"},
-                @NormalizedEmail={"OWNER@EXAMPLE.INVALID"}, @OrganizationId={organization}, @OrganizationName={"Organization"},
+        var email = $"{user:N}@example.invalid";
+        if (legacy)
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateUserAndOrganization @UserId={user}, @DisplayName={"Owner"}, @Email={email},
+                    @NormalizedEmail={email.ToUpperInvariant()}, @OrganizationId={organization}, @OrganizationName={"Organization"},
+                    @MembershipId={Guid.NewGuid()};
+                """);
+        else await db.Database.ExecuteSqlInterpolatedAsync($"""
+            EXEC dbo.usp_CreateUserAndOrganization @UserId={user}, @Email={email},
+                @NormalizedEmail={email.ToUpperInvariant()}, @OrganizationId={organization}, @OrganizationName={"Organization"},
                 @MembershipId={Guid.NewGuid()};
             """);
         db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = subject });
@@ -441,14 +489,20 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
         return (user, organization, issuer, subject);
     }
 
-    private static async Task<(Guid User, string Issuer, string Subject)> SeedMemberAsync(IdentityDbContext db, Guid organization)
+    private static async Task<(Guid User, string Issuer, string Subject)> SeedMemberAsync(IdentityDbContext db, Guid organization, bool legacy = false)
     {
         var user = Guid.NewGuid();
         var issuer = $"issuer-{Guid.NewGuid():N}";
         var subject = $"subject-{Guid.NewGuid():N}";
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            EXEC dbo.usp_CreateUserAndMembership @UserId={user}, @DisplayName={"Personal name"}, @Email={"member@example.invalid"},
-                @NormalizedEmail={"MEMBER@EXAMPLE.INVALID"}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()}, @RoleCode={"User"};
+        var email = $"{user:N}@example.invalid";
+        if (legacy)
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateUserAndMembership @UserId={user}, @DisplayName={"Personal name"}, @Email={email},
+                    @NormalizedEmail={email.ToUpperInvariant()}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()}, @RoleCode={"User"};
+                """);
+        else await db.Database.ExecuteSqlInterpolatedAsync($"""
+            EXEC dbo.usp_CreateUserAndMembership @UserId={user}, @Email={email},
+                @NormalizedEmail={email.ToUpperInvariant()}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()}, @RoleCode={"User"};
             """);
         db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = subject });
         await db.SaveChangesAsync();

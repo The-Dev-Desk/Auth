@@ -1,9 +1,42 @@
 @baseUrl = https://localhost:7225
 @accessToken = replace-with-access-token
+@organizationId = 00000000-0000-0000-0000-000000000001
+@invitationId = 00000000-0000-0000-0000-000000000002
+@userId = 00000000-0000-0000-0000-000000000003
 
 ### Read enabled capabilities for the current deployment
 GET {{baseUrl}}/v1/capabilities
 Authorization: Bearer {{accessToken}}
+
+### Read an accessible organization and its current membership
+GET {{baseUrl}}/v1/me/organizations/{{organizationId}}
+Authorization: Bearer {{accessToken}}
+
+### Search organizations alphabetically
+GET {{baseUrl}}/v1/me/organizations?sort=name&search=desk&pageSize=25
+Authorization: Bearer {{accessToken}}
+
+### Search tenant members alphabetically
+GET {{baseUrl}}/v1/users?sort=email&search=example&pageSize=25
+Authorization: Bearer {{accessToken}}
+X-Tenant-Id: {{organizationId}}
+
+### Read memberships for visible users (repeat userId for up to 25 users)
+GET {{baseUrl}}/v1/memberships?userId={{userId}}
+Authorization: Bearer {{accessToken}}
+X-Tenant-Id: {{organizationId}}
+
+### List pending invitations
+GET {{baseUrl}}/v1/invitations?view=pending&pageSize=25
+Authorization: Bearer {{accessToken}}
+X-Tenant-Id: {{organizationId}}
+
+### Queue a replacement link for a pending invitation (use its current version and a new unique key)
+POST {{baseUrl}}/v1/invitations/{{invitationId}}/resend
+Authorization: Bearer {{accessToken}}
+X-Tenant-Id: {{organizationId}}
+If-Match: "0"
+Idempotency-Key: replace-with-unique-request-key
 
 ### Request account deletion only when accountDeletion capability is true (requires recent MFA)
 DELETE {{baseUrl}}/v1/me

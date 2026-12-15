@@ -50,6 +50,7 @@ internal static class CreateInvitationEndpoint
             InvitationCreationStatus.Inaccessible => ApiProblems.Inaccessible(),
             InvitationCreationStatus.Forbidden => ApiProblems.Create(403, "forbidden", "Insufficient permission"),
             InvitationCreationStatus.AlreadyPending => ApiProblems.Create(409, "invitation-already-pending", "Invitation already pending"),
+            InvitationCreationStatus.AlreadyMember => ApiProblems.Create(409, "invitation-already-member", "Recipient is already a member"),
             InvitationCreationStatus.IdempotencyConflict => ApiProblems.Create(409, "idempotency-conflict", "Idempotency key conflict"),
             InvitationCreationStatus.InvalidExpiration => ApiProblems.Create(400, "invalid-invitation", "Invalid invitation request"),
             _ => throw new InvalidOperationException("Unknown invitation creation result.")

@@ -171,7 +171,7 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
         await using var transaction = await db.Database.BeginTransactionAsync();
         var userId = Guid.NewGuid();
         var membershipId = Guid.NewGuid();
-        db.Users.Add(new User { Id = userId, Status = "active", DisplayName = "Test", Email = "user@example.invalid", NormalizedEmail = "USER@EXAMPLE.INVALID" });
+        db.Users.Add(new User { Id = userId, Status = "active", Email = $"{userId:N}@example.invalid", NormalizedEmail = $"{userId:N}@example.invalid".ToUpperInvariant() });
         db.Memberships.Add(new Membership { Id = membershipId, OrganizationId = organizationId, UserId = userId, RoleCode = RoleCodes.User, IsActive = true });
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
@@ -188,5 +188,5 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
     }
 
     private IdentityDbContext CreateContext() => fixture.CreateContext();
-    private static IdentityProfile Profile() => new("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "user@example.invalid", true, "Test User");
+    private static IdentityProfile Profile() => new("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Test User");
 }

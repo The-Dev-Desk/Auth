@@ -98,10 +98,10 @@ public sealed class OnboardingTests(DatabaseFixture fixture) : IClassFixture<Dat
     {
         var profile = Profile();
         var other = profile with { Issuer = "https://other.example.invalid/" };
-        var first = await Create(profile, "First", "key-one");
-        var second = await Create(other, "Second", "key-two");
-
-        Assert.NotEqual(first.UserId, second.UserId);
+        await Create(profile, "First", "key-one");
+        await Assert.ThrowsAsync<EmailAlreadyRegisteredException>(() => Create(other, "Second", "key-two"));
+        await using var db = CreateContext();
+        Assert.False(await db.ExternalIdentities.AnyAsync(x => x.Issuer == other.Issuer && x.Subject == other.Subject));
     }
 
     /// <summary>Verifies audit records reject updates, deletion, and runtime truncation.</summary>
@@ -135,7 +135,11 @@ public sealed class OnboardingTests(DatabaseFixture fixture) : IClassFixture<Dat
 
     private IdentityDbContext CreateContext() => fixture.CreateContext();
 
-    private static IdentityProfile Profile() => new("https://issuer.example.invalid/", Guid.NewGuid().ToString(), "user@example.invalid", true, "Test User");
+    private static IdentityProfile Profile()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        return new("https://issuer.example.invalid/", id, $"{id}@example.invalid", true, "Test User");
+    }
 
     private sealed class StaticIdentityProvider(IdentityProfile profile) : IIdentityProvider
     {

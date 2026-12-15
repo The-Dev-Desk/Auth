@@ -57,6 +57,17 @@ public sealed class InvitationCreationWorkflowTests
         Assert.True(store.Final.Disposed);
     }
 
+    /// <summary>Checks membership is rechecked after preparation under the final transaction.</summary>
+    [Fact]
+    public async Task ActiveMemberCannotBeInvitedEvenWhenMembershipAppearsAfterPreflight()
+    {
+        var store = new Store();
+        store.Final.Member = true;
+        var result = await Service(store).CreateAsync(Input(DateTimeOffset.UtcNow.AddDays(1)));
+        Assert.Equal(InvitationCreationStatus.AlreadyMember, result.Status);
+        Assert.False(store.Final.Completed);
+    }
+
     /// <summary>Checks creation commits using the rechecked actor and prepared secret material.</summary>
     [Fact]
     public async Task NewInvitationCommitsWithRecheckedActorAndPreparedMaterial()
@@ -106,6 +117,8 @@ public sealed class InvitationCreationWorkflowTests
         public InvitationCreationResult? Existing { get; set; }
         /// <summary>Gets or sets whether an invitation is pending.</summary>
         public bool Pending { get; set; }
+        /// <summary>Gets or sets whether the recipient is an active member.</summary>
+        public bool Member { get; set; }
         /// <summary>Gets whether pending invitations were checked.</summary>
         public bool PendingChecked { get; private set; }
         /// <summary>Gets whether completion was called.</summary>
@@ -123,6 +136,8 @@ public sealed class InvitationCreationWorkflowTests
             Task.FromResult<IReadOnlyList<string>>([.. DefaultRolePermissions.Catalog[RoleCodes.User]]);
         /// <inheritdoc />
         public Task<InvitationCreationResult?> FindExistingAsync(CancellationToken cancellationToken) => Task.FromResult(Existing);
+        /// <inheritdoc />
+        public Task<bool> IsActiveMemberAsync(CancellationToken cancellationToken) => Task.FromResult(Member);
         /// <inheritdoc />
         public Task<bool> ExpireAndCheckPendingAsync(CancellationToken cancellationToken)
         {

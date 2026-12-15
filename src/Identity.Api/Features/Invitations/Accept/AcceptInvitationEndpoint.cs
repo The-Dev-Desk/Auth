@@ -31,6 +31,7 @@ internal static class AcceptInvitationEndpoint
                 InvitationAcceptanceStatus.InvalidOrExpired => ApiProblems.Inaccessible(),
                 InvitationAcceptanceStatus.AlreadyMember => ApiProblems.Create(409, "already-member", "Identity is already a member"),
                 InvitationAcceptanceStatus.IdentityConflict => ApiProblems.Create(409, "identity-conflict", "Retry invitation acceptance"),
+                InvitationAcceptanceStatus.EmailAlreadyRegistered => ApiProblems.Create(409, "email-already-registered", "Email already registered"),
                 InvitationAcceptanceStatus.MfaRequired => TenantMfa.Required(),
                 _ => throw new InvalidOperationException("Unknown invitation acceptance result.")
             };

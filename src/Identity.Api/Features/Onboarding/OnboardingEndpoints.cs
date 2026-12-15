@@ -69,6 +69,10 @@ internal static class OnboardingEndpoints
         {
             return ApiProblems.Create(409, "identity-already-registered", "Identity already registered");
         }
+        catch (EmailAlreadyRegisteredException)
+        {
+            return ApiProblems.Create(409, "email-already-registered", "Email already registered");
+        }
         catch (IdempotencyConflictException)
         {
             return ApiProblems.Create(409, "idempotency-conflict", "Idempotency key conflict");

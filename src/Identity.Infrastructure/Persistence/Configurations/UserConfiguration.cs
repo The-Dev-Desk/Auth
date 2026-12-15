@@ -15,10 +15,9 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         users.HasKey(x => x.Id);
         users.Property(x => x.Id).ValueGeneratedNever();
         users.Property(x => x.Status).HasMaxLength(16).UseCollation("Latin1_General_100_BIN2").IsRequired();
-        users.Property(x => x.DisplayName).HasMaxLength(200).IsRequired();
         users.Property(x => x.Email).HasMaxLength(320).IsRequired();
-        users.Property(x => x.NormalizedEmail).HasMaxLength(320).IsRequired();
-        users.HasIndex(x => x.NormalizedEmail);
+        users.Property(x => x.NormalizedEmail).HasMaxLength(320).UseCollation("Latin1_General_100_BIN2").IsRequired();
+        users.HasIndex(x => x.NormalizedEmail).IsUnique().HasFilter("[NormalizedEmail] <> N''");
         users.Property(x => x.InvariantRevision).HasDefaultValue(0L);
     }
 }
