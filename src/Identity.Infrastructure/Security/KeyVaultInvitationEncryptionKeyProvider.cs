@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
-using Identity.Application.Features.Invitations.Secrets;
 using Azure;
 using Azure.Core;
 using Azure.Identity;
 using Azure.Security.KeyVault.Secrets;
+using Identity.Application.Features.Invitations.Secrets;
 
 namespace Identity.Infrastructure.Security;
 
@@ -39,6 +39,20 @@ public sealed class KeyVaultInvitationEncryptionKeyProvider : IInvitationEncrypt
     /// <returns>The configured key provider.</returns>
     public static KeyVaultInvitationEncryptionKeyProvider CreateForManagedIdentity(Uri vaultUri, string secretName,
         TimeProvider timeProvider, string? managedIdentityClientId = null)
+        => Create(vaultUri, secretName, timeProvider, false, false, managedIdentityClientId);
+
+    /// <summary>Creates a provider using managed identity, or explicitly selected Azure CLI credentials in Development.</summary>
+    /// <param name="vaultUri">The HTTPS origin of the vault.</param>
+    /// <param name="secretName">The name of the secret containing the key.</param>
+    /// <param name="timeProvider">The clock used to check secret validity.</param>
+    /// <param name="useAzureCliCredential">Whether to use Azure CLI credentials instead of managed identity.</param>
+    /// <param name="isDevelopment">Whether the host is running in Development.</param>
+    /// <param name="managedIdentityClientId">The optional user-assigned managed identity client ID.</param>
+    /// <returns>The configured key provider.</returns>
+    /// <exception cref="InvalidOperationException">Azure CLI credentials are requested outside Development or with a managed identity client ID.</exception>
+    /// <exception cref="ArgumentException">The vault URI, secret name, or managed identity client ID is invalid.</exception>
+    public static KeyVaultInvitationEncryptionKeyProvider Create(Uri vaultUri, string secretName, TimeProvider timeProvider,
+        bool useAzureCliCredential, bool isDevelopment, string? managedIdentityClientId = null)
     {
         ArgumentNullException.ThrowIfNull(vaultUri);
 
@@ -46,13 +60,31 @@ public sealed class KeyVaultInvitationEncryptionKeyProvider : IInvitationEncrypt
             !string.IsNullOrEmpty(vaultUri.Query) || !string.IsNullOrEmpty(vaultUri.Fragment) || !string.IsNullOrEmpty(vaultUri.UserInfo))
             throw new ArgumentException("The Key Vault URI must be an HTTPS origin.", nameof(vaultUri));
 
-        var identity = ResolveManagedIdentity(managedIdentityClientId);
+        var credential = CreateCredential(useAzureCliCredential, isDevelopment, managedIdentityClientId);
         var options = new SecretClientOptions();
         options.Retry.Mode = RetryMode.Exponential;
         options.Retry.MaxRetries = 3;
         options.Retry.NetworkTimeout = TimeSpan.FromSeconds(10);
         return new KeyVaultInvitationEncryptionKeyProvider(
-            new SecretClient(vaultUri, new ManagedIdentityCredential(new ManagedIdentityCredentialOptions(identity)), options), secretName, timeProvider);
+            new SecretClient(vaultUri, credential, options), secretName, timeProvider);
+    }
+
+    /// <summary>Selects the explicitly configured credential without a fallback chain.</summary>
+    /// <param name="useAzureCliCredential">Whether to use Azure CLI credentials.</param>
+    /// <param name="isDevelopment">Whether the host is running in Development.</param>
+    /// <param name="managedIdentityClientId">The optional user-assigned managed identity client ID.</param>
+    /// <returns>The selected Azure credential.</returns>
+    internal static TokenCredential CreateCredential(bool useAzureCliCredential, bool isDevelopment, string? managedIdentityClientId)
+    {
+        if (useAzureCliCredential && !isDevelopment)
+            throw new InvalidOperationException("Azure CLI credentials for invitation keys are permitted only in Development.");
+
+        if (useAzureCliCredential && managedIdentityClientId is not null)
+            throw new InvalidOperationException("An Azure CLI credential cannot be combined with a managed identity client ID.");
+
+        return useAzureCliCredential
+            ? new AzureCliCredential()
+            : new ManagedIdentityCredential(new ManagedIdentityCredentialOptions(ResolveManagedIdentity(managedIdentityClientId)));
     }
 
     /// <summary>Resolves the system-assigned identity or validates a user-assigned identity client identifier.</summary>

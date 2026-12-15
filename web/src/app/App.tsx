@@ -6,18 +6,17 @@ import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { brand } from '../brand'
 import { AcceptInvitation } from '../features/invitations/AcceptInvitation'
 import { clearInvitation } from '../features/invitations/invitationToken'
-import { VerifyEmail } from '../features/onboarding/VerifyEmail'
 import { OrganizationPage } from '../features/organizations/OrganizationPage'
 import { Organizations } from '../features/organizations/Organizations'
-import { createApi } from '../shared/api'
+import { ApiError, createApi } from '../shared/api'
 
 export function App() {
   const { isLoading, isAuthenticated, error, getAccessTokenSilently, loginWithRedirect, logout, user } = useAuth0()
   const location = useLocation()
   const queryClient = useQueryClient()
   const api = useMemo(() => createApi(async () => {
-    const token = await getAccessTokenSilently()
-    if (!token) throw new Error('Unable to obtain an API access token. Please sign in again.')
+    const token = await getAccessTokenSilently({ timeoutInSeconds: 10 })
+    if (!token) throw new ApiError(401, undefined, 'Unable to obtain an API access token')
     return token
   }), [getAccessTokenSilently])
 
@@ -46,8 +45,14 @@ export function App() {
         <Box sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 3, sm: 5 } }}>
           {!isAuthenticated ? (
             <Stack spacing={3} sx={{ alignItems: 'flex-start', maxWidth: 620 }}>
-              <Typography component="h1" variant="h4" sx={{ fontSize: { xs: '2rem', sm: '2.75rem' }, lineHeight: 1.15, letterSpacing: '-0.04em' }}>Welcome to {brand.name}</Typography>
-              <Typography sx={{ color: 'text.secondary', fontSize: '1.125rem', maxWidth: 480 }}>Sign in or create an account to manage your organizations.</Typography>
+              <Typography component="h1" variant="h4" sx={{ fontSize: { xs: '2rem', sm: '2.75rem' }, lineHeight: 1.15, letterSpacing: '-0.04em' }}>
+                {returnTo === '/invitations/accept' ? "You've been invited" : `Welcome to ${brand.name}`}
+              </Typography>
+              <Typography sx={{ color: 'text.secondary', fontSize: '1.125rem', maxWidth: 480 }}>
+                {returnTo === '/invitations/accept'
+                  ? 'Use the email address that received this invitation. Sign in if you already have an account, or create one.'
+                  : 'Sign in or create an account to manage your organizations.'}
+              </Typography>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ width: { xs: '100%', sm: 'auto' }, pt: 1 }}>
                 <Button variant="contained" size="large" onClick={() => void loginWithRedirect({ appState: { returnTo } })}>Sign in</Button>
                 <Button variant="outlined" size="large" onClick={() => void loginWithRedirect({ appState: { returnTo }, authorizationParams: { screen_hint: 'signup' } })}>Create account</Button>
@@ -57,9 +62,7 @@ export function App() {
             <Routes>
               <Route path="/" element={<Organizations api={api} subject={user.sub} emailVerified={user.email_verified} />} />
               <Route path="/organizations/:organizationId" element={<OrganizationPage api={api} subject={user.sub} />} />
-              <Route path="/invitations/accept" element={user.email_verified === true
-                ? <AcceptInvitation api={api} subject={user.sub} />
-                : <VerifyEmail returnTo="/invitations/accept" />} />
+              <Route path="/invitations/accept" element={<AcceptInvitation api={api} subject={user.sub} email={user.email} emailVerified={user.email_verified} />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           )}

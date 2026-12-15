@@ -1,11 +1,11 @@
-import { Alert, Button, Chip, CircularProgress, List, ListItemButton, ListItemText, Paper, Stack, TextField, Typography } from '@mui/material'
+import { Button, Chip, CircularProgress, List, ListItemButton, ListItemText, Paper, Stack, TextField, Typography } from '@mui/material'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { allPages, ApiError, type ApiRequest, type Organization } from '../../shared/api'
+import { allPages, ApiError, isEmailNotVerified, type ApiRequest, type Organization } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { pendingRequest } from '../../shared/idempotency'
-import { VerifyEmail } from '../onboarding/VerifyEmail'
+import { VerificationHelp } from '../onboarding/VerificationHelp'
 
 export function Organizations({ api, subject, emailVerified }: { api: ApiRequest; subject: string; emailVerified: boolean | undefined }) {
   const queryClient = useQueryClient()
@@ -41,8 +41,6 @@ export function Organizations({ api, subject, emailVerified }: { api: ApiRequest
 
   if (profile.isLoading) return <CircularProgress aria-label="Loading organizations" />
   if (profile.error && !unregistered) return <ErrorAlert error={profile.error} />
-  if (unregistered && emailVerified !== true) return <VerifyEmail returnTo="/" />
-
   const submit = (event: FormEvent) => {
     event.preventDefault()
     create.mutate()
@@ -50,10 +48,9 @@ export function Organizations({ api, subject, emailVerified }: { api: ApiRequest
   return (
     <Stack spacing={4}>
       <Stack spacing={1}>
-        <Typography component="h1" variant="h4">Organizations</Typography>
-        <Typography color="text.secondary">Choose an organization to view its members and invite people.</Typography>
+        <Typography component="h1" variant="h4">{unregistered ? 'Set up your organization' : 'Organizations'}</Typography>
+        <Typography color="text.secondary">{unregistered ? 'Choose a name to get started. You can invite people after setup.' : 'Choose an organization to view its members and invite people.'}</Typography>
       </Stack>
-      {unregistered && <Alert severity="info">Create your first organization to finish setting up your account. Your Auth0 email must be verified.</Alert>}
       {organizations.isLoading && profile.isSuccess && <CircularProgress aria-label="Loading organizations" />}
       {organizations.error && <ErrorAlert error={organizations.error} />}
       {organizations.data && (organizations.data.length ? (
@@ -69,6 +66,7 @@ export function Organizations({ api, subject, emailVerified }: { api: ApiRequest
       <Paper component="section" aria-labelledby="create-organization-heading" variant="outlined" sx={{ p: { xs: 2, sm: 3 }, bgcolor: 'background.default' }}>
         <Stack component="form" onSubmit={submit} spacing={2} sx={{ alignItems: 'flex-start' }}>
           <Typography id="create-organization-heading" component="h2" variant="h6">{unregistered ? 'Create your organization' : 'Create another organization'}</Typography>
+          {unregistered && (emailVerified !== true || isEmailNotVerified(create.error)) && <VerificationHelp action="creating your organization" />}
           <TextField label="Organization name" required slotProps={{ htmlInput: { maxLength: 200 } }} value={name} onChange={(event) => setName(event.target.value)} sx={{ width: '100%', maxWidth: 400 }} />
           {create.error && <ErrorAlert error={create.error} />}
           <Button type="submit" variant="contained" disabled={create.isPending || !name.trim()}>{create.isPending ? 'Creating…' : 'Create organization'}</Button>

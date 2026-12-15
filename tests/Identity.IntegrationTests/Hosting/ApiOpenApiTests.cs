@@ -1,7 +1,20 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Identity.Api;
+using Identity.Contracts.V1.Catalog;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
 using Xunit;
 
 namespace Identity.IntegrationTests.Hosting;
@@ -25,6 +38,7 @@ public sealed class ApiOpenApiTests
         Operation[] operations =
         [
             new("/v1/audit-records", "get", ["200"], true, Pagination: true),
+            new("/v1/capabilities", "get", ["200"], false),
             new("/v1/roles", "get", ["200"], true),
             new("/v1/permissions", "get", ["200"], true),
             new("/v1/invitations", "get", ["200"], true, Pagination: true),
@@ -44,6 +58,7 @@ public sealed class ApiOpenApiTests
             new("/v1/users/{userId}", "get", ["200"], true, ETags: ["200"]),
             new("/v1/users/{userId}", "patch", ["200"], true, Version: true, ETags: ["200"]),
             new("/v1/me", "get", ["200"], false),
+            new("/v1/me/verification-email", "post", ["202"], false),
             new("/v1/me/organizations", "get", ["200"], false, Pagination: true)
         ];
 
@@ -90,7 +105,7 @@ public sealed class ApiOpenApiTests
             {
                 var response = responses.GetProperty(status);
                 Assert.True(response.GetProperty("headers").TryGetProperty("X-Correlation-Id", out _));
-                if (status != "204")
+                if (status != "204" && status != "202")
                     Assert.True(response.GetProperty("content").GetProperty("application/json").TryGetProperty("schema", out _),
                         $"{expected.Method} {expected.Path} {status} must describe its JSON body.");
             }
@@ -125,6 +140,45 @@ public sealed class ApiOpenApiTests
         var paths = document.RootElement.GetProperty("paths");
         Assert.DoesNotContain(paths.EnumerateObject(), path => path.Name.StartsWith("/v1/invitations", StringComparison.Ordinal));
         Assert.True(paths.TryGetProperty("/v1/organizations", out _));
+    }
+
+    /// <summary>Capabilities report the mapped invitation feature only to authenticated users.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CapabilitiesReflectInvitationRouteConfiguration(bool invitationsEnabled)
+    {
+        using var key = RSA.Create(2048);
+        var signingKey = new RsaSecurityKey(key) { KeyId = "test-key" };
+        var metadata = new OpenIdConnectConfiguration { Issuer = "https://identity.example.invalid/" };
+        metadata.SigningKeys.Add(signingKey);
+        using var factory = CreateFactory(invitationsEnabled).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme,
+                options => options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(metadata))));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/v1/capabilities")).StatusCode);
+        var jwt = new JwtSecurityToken("https://identity.example.invalid/", "https://api.example.invalid/",
+            [new Claim("sub", "test-user")], expires: DateTime.UtcNow.AddMinutes(5),
+            signingCredentials: new SigningCredentials(signingKey, SecurityAlgorithms.RsaSha256));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", new JwtSecurityTokenHandler().WriteToken(jwt));
+        using var response = await client.GetAsync("/v1/capabilities");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        Assert.Equal(invitationsEnabled, (await response.Content.ReadFromJsonAsync<CapabilitiesResponse>())?.InvitationsEnabled);
+    }
+
+    /// <summary>Verifies the API accepts explicitly configured Azure CLI credentials in Development.</summary>
+    [Fact]
+    public async Task DevelopmentSupportsAzureCliCredentialsForInvitationKeys()
+    {
+        using var baseFactory = CreateFactory(true);
+        using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.UseSetting("Iam:KeyVaultUseAzureCliCredential", "true"));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using var response = await client.GetAsync("/openapi/v1.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     /// <summary>Verifies disabling IAM removes feature routes from OpenAPI.</summary>

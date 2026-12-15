@@ -76,6 +76,22 @@ public sealed class ProductionHealthTests
         Assert.Contains("require IAM", exception.Message);
     }
 
+    /// <summary>Verifies production cannot opt into Azure CLI credentials for invitation keys.</summary>
+    [Fact]
+    public void ProductionRejectsAzureCliCredentialForInvitationKeys()
+    {
+        using var factory = CreateFactory("8081").WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Iam:InvitationsEnabled", "true");
+            builder.UseSetting("Iam:KeyVaultUri", "https://example.vault.azure.net/");
+            builder.UseSetting("Iam:KeyVaultInvitationKeySecretName", "invitation-key");
+            builder.UseSetting("Iam:KeyVaultUseAzureCliCredential", "true");
+        });
+
+        var exception = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Assert.Contains("only in Development", exception.Message);
+    }
+
     /// <summary>Verifies production without IAM and a management port does not expose probe endpoints.</summary>
     [Fact]
     public async Task ProductionWithoutIamOrManagementPortDoesNotExposeHealthEndpoints()

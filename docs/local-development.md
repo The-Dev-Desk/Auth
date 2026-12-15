@@ -6,7 +6,7 @@
 - PowerShell 7 for the commands and validation scripts below.
 - Windows SQL Server LocalDB or another SQL Server instance for local development; Docker with Linux containers is required for integration tests and the container-based hosts.
 - An Auth0 tenant and a separate browser/native application to obtain end-user tokens.
-- For invitations: a SendGrid account, an HTTPS acceptance frontend, and a managed-identity-enabled host with access to Azure Key Vault.
+- For invitations: a SendGrid account, an HTTPS acceptance frontend, and access to Azure Key Vault using managed identity or the explicitly enabled Development-only Azure CLI option.
 - For infrastructure checks: the Terraform CLI version pinned in [CI](../.github/workflows/ci.yml).
 
 ## Local setup
@@ -26,7 +26,7 @@ The HTTPS development API listens at `https://localhost:7225`. The generated Ope
 
 Two optional development hosts are provided. Both use a SQL Server container, not Windows LocalDB:
 
-- **Aspire:** select `src\Identity.AppHost` as the startup project. It models SQL Server, migration, API, and worker resources. A full AppHost launch has not been verified.
+- **Aspire:** select `src\Identity.AppHost` as the startup project. It models SQL Server, migration, API, and worker resources. Local AppHost startup, API health, and database access have been verified; worker delivery requires separate configuration.
 - **Compose:** [compose.yml](../compose.yml) models the same baseline. `docker compose up --build` requires `MSSQL_SA_PASSWORD` and `IDENTITY_MIGRATION_CONNECTION` from an untracked secret source. The migration connection uses server `database`, database `Identity`, and local migration credentials. API and database ports are bound to localhost; IAM and worker processing are off by default. The HTTP-only API container requires a separately configured TLS edge before using `/v1` routes.
 
 For an existing development setup, the old `Auth` configuration keys and `AUTH_MIGRATION_*` variables have no automatic fallback: use the `Identity` keys and `IDENTITY_MIGRATION_*` variables documented below. Changing the database or Compose project name does not migrate existing data. Verify the target database and volume and preserve migration history and catalog seed IDs before changing them.
@@ -70,6 +70,42 @@ Server=database,1433;Database=Identity;User ID=sa;Password=<local-password>;Encr
 ```
 
 Use the local SQL administrator only for development database setup and migration, not as the API or worker runtime identity. If using another SQL Server instance, skip the container and substitute its server and port.
+
+#### Option C: Aspire SQL Server
+
+Start AppHost as described above. It creates a SQL Server container with an
+`Identity` database and a persistent Docker data volume. The data is separate
+from LocalDB and hosted databases. AppHost runs its migration resource before
+starting the API and worker; the manual migration steps below are for setups
+managed independently.
+
+To inspect this database from a local SQL client:
+
+1. Find the SQL Server container and its current host port with
+   `docker ps`. Look for the SQL Server image and a mapping such as
+   `127.0.0.1:<host-port>->1433/tcp`. The container name and host port can
+   change when AppHost recreates the container.
+2. Connect to `tcp:127.0.0.1,<host-port>`, replacing `<host-port>` with the
+   displayed port. Choose SQL Server Authentication, enter `sa` as the user,
+   and select the `Identity` database.
+3. Use the local SQL administrator password from the Aspire dashboard. If
+   needed, run the following in a private PowerShell window, replacing
+   `YOUR_SQL_CONTAINER` with the container name from step 1:
+
+   ```powershell
+   docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' YOUR_SQL_CONTAINER | Select-String '^(MSSQL_SA_PASSWORD|SA_PASSWORD)='
+   ```
+
+   The password is the value after `=`. This command displays a secret; do not
+   share its output, screenshots, or connection strings. Use the administrator
+   account only for local setup, migration, or database inspection.
+4. Enable encryption and trust the server certificate for this local
+   self-signed SQL container. Do not use certificate trust bypasses for hosted
+   or production databases.
+
+Restarting or removing the container does not itself remove its data volume;
+deleting the volume deletes the stored database. Avoid modifying or deleting
+data unless intended.
 
 ### 2. Apply migrations
 
@@ -192,10 +228,12 @@ The API and worker are separate hosts: configure each independently. Feature fla
 | `Iam:InvitationsEnabled` | Enables invitation routes and services |
 | `Iam:KeyVaultUri`, `Iam:KeyVaultInvitationKeySecretName` | Invitation key location |
 | `Iam:KeyVaultManagedIdentityClientId` | Optional user-assigned Key Vault identity; omitted means system-assigned |
+| `Iam:KeyVaultUseAzureCliCredential` | Explicitly use Azure CLI for the invitation key in Development only; defaults to `false` |
 | `Health:ManagementPort` | Required outside Development when IAM is enabled; configure its listener and network isolation separately |
 | `Worker:InvitationDeliveryEnabled` | Enables the invitation delivery processor |
 | `Worker:KeyVaultUri`, `Worker:InvitationKeySecretName` | Same invitation key location as the API |
 | `Worker:KeyVaultManagedIdentityClientId` | Optional worker-specific user-assigned Key Vault identity |
+| `Worker:KeyVaultUseAzureCliCredential` | Explicitly use Azure CLI for the invitation key in Development only; defaults to `false` |
 | `Worker:AcceptanceUri` | Trusted HTTPS frontend acceptance URL |
 | `Worker:SendGridApiKey`, `Worker:SendGridSenderEmail` | Restricted sending credentials and verified sender |
 | `Worker:SendGridTemplateId` | Active SendGrid dynamic invitation template ID |
@@ -279,7 +317,7 @@ The image contains an EF Core migration bundle rather than the SDK; it uses the 
 | 412 / 428 | Read the current strong ETag and supply `If-Match`; do not blindly retry a stale mutation. |
 | 429 | Respect `Retry-After` and review per-instance and edge quotas. |
 | 503 during onboarding/acceptance | Check Auth0 Management client permission/connectivity and verified email without logging provider response bodies. |
-| 503 or retrying invitation delivery | Check vault identity, secret version/format, networking, verified SendGrid sender, restricted API key, and worker logs. Desktop `az login` does not satisfy managed identity. |
+| 503 or retrying invitation delivery | Check vault identity, secret version/format, networking, verified SendGrid sender, restricted API key, and worker logs. Desktop `az login` works only when the Development-only Azure CLI option is explicitly enabled on the relevant host. |
 | No invitation email | Ensure worker processing is enabled and its SQL connection is configured; investigate due work, retries, and failed deliveries. A SendGrid 202 is not delivery confirmation. |
 | SQL integration tests cannot start | Ensure Docker's Linux-container daemon is running and the pinned SQL Server image can be pulled. |
 

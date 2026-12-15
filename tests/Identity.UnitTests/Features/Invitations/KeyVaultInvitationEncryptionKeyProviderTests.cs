@@ -1,10 +1,10 @@
 using System.Security.Cryptography;
-using Identity.Application.Features.Invitations.Secrets;
-using Identity.Infrastructure.Security;
 using Azure;
 using Azure.Core;
 using Azure.Identity;
 using Azure.Security.KeyVault.Secrets;
+using Identity.Application.Features.Invitations.Secrets;
+using Identity.Infrastructure.Security;
 using Xunit;
 
 namespace Identity.UnitTests.Features.Invitations;
@@ -96,6 +96,22 @@ public sealed class KeyVaultInvitationEncryptionKeyProviderTests
         Assert.NotEqual(KeyVaultInvitationEncryptionKeyProvider.ResolveManagedIdentity(null).ToString(), KeyVaultInvitationEncryptionKeyProvider.ResolveManagedIdentity(clientId).ToString());
         foreach (var id in new[] { "", "not-a-guid", Guid.Empty.ToString("D"), Guid.NewGuid().ToString("N") })
             Assert.Throws<ArgumentException>(() => KeyVaultInvitationEncryptionKeyProvider.CreateForManagedIdentity(uri, "invitation-key", TimeProvider.System, id));
+    }
+
+    /// <summary>Checks that Azure CLI credentials require explicit Development configuration.</summary>
+    [Fact]
+    public void AzureCliCredentialsAreRestrictedToDevelopment()
+    {
+        Assert.NotNull(KeyVaultInvitationEncryptionKeyProvider.Create(VaultUri, "invitation-key", TimeProvider.System, true, true));
+        Assert.IsType<AzureCliCredential>(KeyVaultInvitationEncryptionKeyProvider.CreateCredential(true, true, null));
+        Assert.IsType<ManagedIdentityCredential>(KeyVaultInvitationEncryptionKeyProvider.CreateCredential(false, true, null));
+        Assert.IsType<ManagedIdentityCredential>(KeyVaultInvitationEncryptionKeyProvider.CreateCredential(false, false, null));
+        Assert.Throws<InvalidOperationException>(() =>
+            KeyVaultInvitationEncryptionKeyProvider.Create(VaultUri, "invitation-key", TimeProvider.System, true, false));
+        Assert.Throws<InvalidOperationException>(() =>
+            KeyVaultInvitationEncryptionKeyProvider.Create(VaultUri, "invitation-key", TimeProvider.System, true, true, Guid.NewGuid().ToString("D")));
+        Assert.Throws<ArgumentException>(() =>
+            KeyVaultInvitationEncryptionKeyProvider.Create(new Uri("http://example.invalid/"), "invitation-key", TimeProvider.System, true, true));
     }
 
     /// <summary>Checks AES-256 key length enforcement and sanitized vault failures.</summary>

@@ -12,6 +12,38 @@ public sealed class Auth0IdentityProviderTests
 {
     private const string Issuer = "https://identity.example.invalid/";
 
+    /// <summary>Checks that verification jobs contain only the trusted subject and sanitize errors.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Created)]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task VerificationJobUsesSubjectAndHandlesProviderErrors(HttpStatusCode status)
+    {
+        var handler = new Handler(async request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/oauth/token")
+                return Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""");
+            Assert.Equal("/api/v2/jobs/verification-email", request.RequestUri.AbsolutePath);
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.True(request.Options.TryGetValue(Auth0IdentityProvider.SensitiveRequestKey, out var sensitive) && sensitive);
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            Assert.Equal("auth0|subject", body.RootElement.GetProperty("user_id").GetString());
+            Assert.Single(body.RootElement.EnumerateObject());
+            return Json(status, "private provider detail");
+        });
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
+        if (status == HttpStatusCode.Created)
+            await provider.RequestVerificationAsync(Issuer, "auth0|subject", CancellationToken.None);
+        else
+        {
+            var error = await Assert.ThrowsAsync<IdentityProviderUnavailableException>(
+                () => provider.RequestVerificationAsync(Issuer, "auth0|subject", CancellationToken.None));
+            Assert.DoesNotContain("private", error.Message);
+        }
+    }
+
     /// <summary>Checks token reuse and invalidation after an unauthorized profile response.</summary>
     [Fact]
     public async Task ReusesManagementTokenAndInvalidatesItAfterUnauthorizedResponse()

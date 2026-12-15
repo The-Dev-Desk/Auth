@@ -18,6 +18,7 @@ using Identity.Application.Features.Users.Current;
 using Identity.Application.Features.Users.Update;
 using Identity.Application.Operations;
 using Identity.Application.ProviderLogs;
+using Identity.Application.Identity;
 using Identity.Infrastructure.Persistence.Auditing;
 using Identity.Infrastructure.Persistence.Authorization;
 using Identity.Infrastructure.Persistence.Catalog;
@@ -27,6 +28,7 @@ using Identity.Infrastructure.Persistence.Invitations.Accept;
 using Identity.Infrastructure.Persistence.Invitations.Create;
 using Identity.Infrastructure.Persistence.Invitations.Delivery;
 using Identity.Infrastructure.Persistence.Invitations.Revoke;
+using Identity.Infrastructure.Persistence.Idempotency;
 using Identity.Infrastructure.Persistence.Memberships;
 using Identity.Infrastructure.Persistence.Onboarding;
 using Identity.Infrastructure.Persistence.Operations;
@@ -53,6 +55,7 @@ public static class DatabasePersistenceRegistration
     {
         AddContext(services, connectionString);
         services.AddScoped<IDatabaseConnectivity, DatabaseConnectivity>();
+        services.AddScoped<IVerificationResendLimiter, VerificationResendLimiter>();
         services.AddScoped<IOnboardingStore, OnboardingStore>();
         services.AddScoped<ICurrentUserStore, CurrentUserStore>();
         services.AddScoped<IUserTenantAuthorization, UserTenantAuthorization>();

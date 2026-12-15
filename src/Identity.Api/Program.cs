@@ -69,6 +69,7 @@ public class Program
 
         if (iamEnabled)
         {
+            var invitationsEnabled = builder.Configuration.GetValue<bool>("Iam:InvitationsEnabled");
             if (!builder.Configuration.GetValue("Iam:TenantMfaRequired", true))
                 app.Logger.LogWarning("MFA enforcement is disabled for tenant administration and organization creation.");
 
@@ -94,12 +95,12 @@ public class Program
             app.MapCurrentUser();
             app.MapOrganizations();
             app.MapOrganizationMutations();
-            app.MapCatalog();
+            app.MapCatalog(invitationsEnabled);
             app.MapTenantUsers();
             app.MapMemberships();
             app.MapAudit();
 
-            if (builder.Configuration.GetValue<bool>("Iam:InvitationsEnabled"))
+            if (invitationsEnabled)
                 app.MapInvitations();
         }
 

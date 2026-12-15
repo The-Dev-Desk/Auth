@@ -13,6 +13,17 @@ export class ApiError extends Error {
   }
 }
 
+export function isEmailNotVerified(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 403 &&
+    error.problemType === 'urn:identity:errors:identity-not-verified'
+}
+
+export function isSessionError(error: unknown): boolean {
+  if (error instanceof ApiError && error.status === 401) return true
+  return error instanceof Error && 'error' in error && typeof error.error === 'string' &&
+    ['login_required', 'consent_required', 'interaction_required', 'timeout', 'missing_refresh_token', 'invalid_grant'].includes(error.error)
+}
+
 export type Page<T> = { items: T[]; nextCursor: string | null }
 export type Organization = { id: string; name: string; membershipId: string; role: string }
 export type TenantUser = { id: string; displayName: string; email: string; status: string }

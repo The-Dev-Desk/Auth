@@ -61,12 +61,18 @@ development only. Deployments need HTTPS, an SPA fallback for deep links, and
 a same-origin `/v1` reverse proxy; the Vite development proxy is not a
 production server.
 
-New users must verify their Auth0 email before the SPA shows the first
-organization form or invitation acceptance. After following the verification
-email, use **I've verified my email** to refresh the Auth0 session; if the
-browser blocks silent authentication, use **Sign in again**. The API independently
-checks the provider's verified email before onboarding or accepting invitations.
-The SPA does not currently offer a verification-email resend.
+New users must verify their Auth0 email before creating their first
+organization or accepting an invitation. After following the verification
+email, return to the original app tab and continue. The API checks the
+provider's current verified email when the action is submitted; the SPA does
+not need to refresh the ID token just to check verification. If the session
+cannot be refreshed, use **Sign in again**. The invitation remains in the same
+tab across that redirect. On the invitation page, **Sign in with another
+account** also preserves the invitation while switching accounts.
+The **Request another email** action requests a provider job, not confirmed
+delivery. It is unavailable unless the API operator explicitly enables it as
+described in the [Auth0 guide](../docs/auth0.md). Requests are limited per
+authenticated identity and by a shared provider budget across API replicas.
 For hosted verification emails, configure Auth0's verification-link redirect to
 the public HTTPS SPA's `/email-verification` page. It displays the reported
 result without requiring a session and asks users to return to the original
@@ -77,13 +83,47 @@ check the provider's verification status.
 ## Invitations
 
 Invitation creation requires `Iam:InvitationsEnabled` and the configured
-worker, SendGrid and Key Vault described in the [invitations guide](../docs/invitations.md). The current
-worker needs managed identity for Key Vault, so real delivery is not available
-on an ordinary local desktop. Point `Worker:AcceptanceUri` to the deployed
-HTTPS SPA's `/invitations/accept` route. The SPA removes the secret from the
+worker, SendGrid and Key Vault described in the [invitations guide](../docs/invitations.md).
+Point `Worker:AcceptanceUri` to the HTTPS SPA's `/invitations/accept` route;
+the SPA must use the same API and database where the invitation was created.
+The SPA removes the secret from the
 URL immediately, retains it in tab-scoped session storage across Auth0
 redirects, and clears it after acceptance or sign-out. No analytics or
 third-party scripts should be added to the acceptance page.
+The invited user must sign in or register with the address that received the
+invitation; the API checks the verified provider email before granting membership.
+
+The invitation form uses the authenticated `/v1/capabilities` response to
+check whether invitation routes are enabled. Deploy or restart the updated API
+before the updated SPA; an older API cannot answer that check, so the SPA
+shows an availability error instead of offering a form that may not work.
+This capability reports route configuration, not guaranteed email delivery.
+
+### Local HTTPS for invitation testing
+
+The worker requires an HTTPS acceptance URL. To test on the same computer,
+register `https://localhost:5174` as an allowed callback URL, logout URL, and
+web origin in the Auth0 SPA, preserving existing entries. Export the trusted
+.NET development certificate to a private, user-only directory outside the
+repository. The exported key is unencrypted, so restrict directory permissions
+and remove the files when no longer needed:
+
+```powershell
+dotnet dev-certs https --trust
+$certDir = Join-Path $env:LOCALAPPDATA 'Identity\https'
+New-Item -ItemType Directory -Force $certDir | Out-Null
+dotnet dev-certs https --export-path "$certDir\localhost.pem" --format PEM --no-password
+$env:LOCAL_HTTPS_CERT_PATH = "$certDir\localhost.pem"
+$env:LOCAL_HTTPS_KEY_PATH = "$certDir\localhost.key"
+$env:NODE_USE_SYSTEM_CA = '1'
+npm run dev -- --port 5174
+```
+
+Run the last four commands in the same terminal from `web`. Stop an existing
+Vite server first, or, when intentionally running both, pass `--bypass-lock`
+after `--port 5174`. Use `https://localhost:5174/invitations/accept` as the
+local worker's acceptance URI. This loopback URL only works in a browser on the
+same computer and must not be used for invitations to other devices.
 
 For hosted development, [Dockerfile](Dockerfile) builds the SPA with the three
 public `VITE_AUTH0_*` build arguments and serves it on port 8080. Rebuild the

@@ -104,7 +104,8 @@ if (deliveryEnabled)
     if (maxAttempts is < 1 or > 100)
         throw new InvalidOperationException("Worker:InvitationMaxAttempts must be between 1 and 100.");
 
-    var keys = KeyVaultInvitationEncryptionKeyProvider.CreateForManagedIdentity(vaultUri, Required("Worker:InvitationKeySecretName"), TimeProvider.System,
+    var keys = KeyVaultInvitationEncryptionKeyProvider.Create(vaultUri, Required("Worker:InvitationKeySecretName"), TimeProvider.System,
+        builder.Configuration.GetValue<bool>("Worker:KeyVaultUseAzureCliCredential"), builder.Environment.IsDevelopment(),
         builder.Configuration["Worker:KeyVaultManagedIdentityClientId"]);
     var emailSettings = new SendGridSettings(Required("Worker:SendGridApiKey"), Required("Worker:SendGridSenderEmail"),
         Required("Worker:SendGridTemplateId"));

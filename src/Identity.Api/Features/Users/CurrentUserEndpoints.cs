@@ -2,6 +2,8 @@ using Identity.Api.Hosting;
 using Identity.Api.Http;
 using Identity.Application.Features.Users.Current;
 using Identity.Contracts.V1.Users;
+using Identity.Application.Identity;
+using System.Data.Common;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 
@@ -19,6 +21,47 @@ internal static class CurrentUserEndpoints
         group.MapGet("", GetAsync).Produces<CurrentUserResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404);
         group.MapGet("/organizations", OrganizationsAsync).DescribePagination()
             .Produces<CurrentUserOrganizationsResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404);
+        group.MapPost("/verification-email", RequestVerificationAsync)
+            .WithSummary("Request a verification email for the authenticated identity")
+            .WithDescription("Requests a provider job; acceptance does not guarantee delivery.")
+            .Produces(StatusCodes.Status202Accepted).ProducesProblem(400).Produces(401).ProducesProblem(429).ProducesProblem(503);
+    }
+
+    private static async Task<IResult> RequestVerificationAsync(HttpContext context, IConfiguration configuration,
+        CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!configuration.GetValue<bool>("Iam:VerificationEmailResendEnabled"))
+        {
+            context.Response.Headers.RetryAfter = "600";
+            return Results.Problem(statusCode: 503, type: "urn:identity:errors:verification-resend-unavailable", title: "Verification email requests are unavailable");
+        }
+
+        var issuer = context.User.FindFirst("iss")!.Value;
+        var subject = context.User.FindFirst("sub")!.Value;
+        try
+        {
+            var limiter = context.RequestServices.GetRequiredService<IVerificationResendLimiter>();
+            if (!await limiter.TryAcquireAsync(issuer, subject, cancellationToken))
+            {
+                context.Response.Headers.RetryAfter = "600";
+                return Results.Problem(statusCode: 429, type: "urn:identity:errors:rate-limited", title: "Too many requests");
+            }
+
+            var provider = context.RequestServices.GetRequiredService<IVerificationEmailProvider>();
+            await provider.RequestVerificationAsync(issuer, subject, cancellationToken);
+            return Results.Accepted();
+        }
+        catch (IdentityProviderUnavailableException)
+        {
+            context.Response.Headers.RetryAfter = "600";
+            return Results.Problem(statusCode: 503, type: "urn:identity:errors:identity-provider-unavailable", title: "Identity provider unavailable");
+        }
+        catch (DbException)
+        {
+            context.Response.Headers.RetryAfter = "600";
+            return Results.Problem(statusCode: 503, type: "urn:identity:errors:verification-resend-unavailable", title: "Verification email requests are unavailable");
+        }
     }
 
     private static async Task<IResult> GetAsync(HttpContext context, ICurrentUserStore store, CancellationToken cancellationToken)
