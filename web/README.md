@@ -65,14 +65,17 @@ production server.
 
 New users must verify their Auth0 email before creating their first
 organization or accepting an invitation. An explicitly unverified new user
-sees **Verify your email**, with options to continue after opening the link or
-request another email. A successful verification link returns to the app
+sees **Verify your email**, with options to resend the email or sign up with a
+different address. Signing up with a different address signs out first; it does
+not delete the original account. The logout redirect uses the configured SPA
+origin with a `signup=restart` query parameter to resume signup. A successful
+verification link returns to the app
 without requiring the original tab. If no session is available, the user
 signs in before continuing. The API checks the provider's current verified
 email when onboarding or invitation acceptance is submitted; neither the
 redirect nor the SPA's email claim grants access.
 
-The **Request another email** action requests a provider job, not confirmed
+The resend action requests a provider job, not confirmed
 delivery. It is unavailable unless the API operator explicitly enables it as
 described in the [Auth0 guide](../docs/auth0.md). Requests are limited per
 authenticated identity and by a shared provider budget across API replicas.

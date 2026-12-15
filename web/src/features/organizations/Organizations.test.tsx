@@ -205,7 +205,7 @@ it('shows check-email guidance and resend instead of onboarding for an explicitl
 
   expect(await screen.findByRole('heading', { name: 'Verify your email' })).toBeTruthy()
   expect(screen.queryByRole('textbox', { name: /Organization name/ })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Request another email' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Resend verification email' })).toBeTruthy()
   expect(mockApi).toHaveBeenCalledTimes(1)
   expect(mockApi).toHaveBeenCalledWith('/me')
 })
