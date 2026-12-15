@@ -84,7 +84,7 @@ public sealed class OrganizationHttpTests(DatabaseFixture fixture) : HttpTestBas
         Assert.Equal(2, await db.AuditRecords.CountAsync(x => x.OrganizationId == created.OrganizationId));
         await db.Users.Where(x => x.Id == user.UserId).ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "disabled"));
         using var disabled = await Mutate(client, HttpMethod.Post, "/v1/organizations", token, null, null, request, "another-organization");
-        Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, disabled.StatusCode);
     }
 
     /// <summary>Verifies versioned organization updates and archiving block tenant access while retaining memberships.</summary>

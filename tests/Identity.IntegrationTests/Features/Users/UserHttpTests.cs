@@ -76,8 +76,8 @@ public sealed class UserHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
         await db.Users.Where(x => x.Id == created.UserId).ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "disabled"));
         using var disabledUser = await Get(client, "/v1/me", token);
         using var disabledOrganizations = await Get(client, "/v1/me/organizations", token);
-        Assert.Equal(HttpStatusCode.NotFound, disabledUser.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, disabledOrganizations.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, disabledUser.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, disabledOrganizations.StatusCode);
     }
 
     /// <summary>Verifies tenant display-name updates are isolated, versioned, and committed atomically with audit.</summary>

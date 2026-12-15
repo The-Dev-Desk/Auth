@@ -219,6 +219,14 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
                 FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 Assert.False(apiGate.IsRetryWorkerActive);
             Assert.False((await client.GetFromJsonAsync<CapabilitiesResponse>("/v1/capabilities", timeout.Token))!.AccountDeletion);
+            using var replacementGate = new DevelopmentAccountDeletionGate(workerRuntime, workerEnrollment, "https://identity.example.invalid/");
+            using var replacementLease = replacementGate.AcquireWorkerLease();
+            Assert.True(apiGate.IsRetryWorkerActive);
+            worker.Dispose();
+            Assert.True(apiGate.IsRetryWorkerActive);
+            Assert.Throws<IOException>(() => workerGate.AcquireWorkerLease());
+            replacementLease.Dispose();
+            Assert.False(apiGate.IsRetryWorkerActive);
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }

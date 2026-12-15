@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using Identity.Application.Features.Users.Deletion;
@@ -9,6 +10,9 @@ namespace Identity.Infrastructure.Persistence.Users.Deletion;
 public sealed class DevelopmentAccountDeletionGate : IDevelopmentAccountDeletionGate, IDisposable
 {
     private static readonly TimeSpan LeaseLifetime = TimeSpan.FromMinutes(2);
+    // Unix byte-range locks are process-wide; avoid probing our own lock through another descriptor.
+    private static readonly ConcurrentDictionary<string, WorkerLease> LocalLeases =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly DevelopmentDeletionRuntime runtime;
     private readonly string path;
     private readonly string issuer;
@@ -46,6 +50,8 @@ public sealed class DevelopmentAccountDeletionGate : IDevelopmentAccountDeletion
         if (!IsGuardActive || owned is not null || !runtime.TryGetVerifiedIdentity(out var server, out var database))
             throw new InvalidOperationException("The account worker cannot acquire its lease.");
         using var probe = OpenProbe();
+        if (LocalLeases.ContainsKey(path))
+            throw new IOException("An account worker already holds the lease in this process.");
         var marker = new FileStream(path + ".held", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
         try
         {
@@ -53,8 +59,10 @@ public sealed class DevelopmentAccountDeletionGate : IDevelopmentAccountDeletion
             var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
             try
             {
-                var lease = new WorkerLease(stream, marker, server, database, issuer, clock);
+                var lease = new WorkerLease(stream, marker, path, server, database, issuer, clock);
                 lease.Renew();
+                if (!LocalLeases.TryAdd(path, lease))
+                    throw new IOException("An account worker already holds the lease in this process.");
                 owned = lease;
                 return lease;
             }
@@ -94,6 +102,8 @@ public sealed class DevelopmentAccountDeletionGate : IDevelopmentAccountDeletion
         try
         {
             using var probe = OpenProbe();
+            if (LocalLeases.TryGetValue(path, out var localLease))
+                return localLease.IsLive && localLease.Matches(server, database, issuer);
             LeaseRecord? record;
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 record = JsonSerializer.Deserialize<LeaseRecord>(stream);
@@ -127,15 +137,17 @@ public sealed class DevelopmentAccountDeletionGate : IDevelopmentAccountDeletion
     private static bool IsSharingViolation(IOException exception) => (exception.HResult & 0xffff) is 11 or 32 or 33;
     private static bool IsLockViolation(IOException exception) => (exception.HResult & 0xffff) is 11 or 33;
 
-    internal sealed class WorkerLease(FileStream stream, FileStream marker, string server, string database, string issuer, TimeProvider clock) : IDisposable
+    internal sealed class WorkerLease(FileStream stream, FileStream marker, string path, string server, string database, string issuer, TimeProvider clock) : IDisposable
     {
         private DateTimeOffset expiry;
-        private bool disposed;
-        internal bool IsLive => !disposed && expiry > clock.GetUtcNow() && expiry <= clock.GetUtcNow() + LeaseLifetime;
+        private int disposed;
+        internal bool IsLive => Volatile.Read(ref disposed) == 0 && expiry > clock.GetUtcNow() && expiry <= clock.GetUtcNow() + LeaseLifetime;
+        internal bool Matches(string expectedServer, string expectedDatabase, string expectedIssuer) =>
+            server == expectedServer && database == expectedDatabase && issuer == expectedIssuer;
 
         internal void Renew()
         {
-            if (disposed) throw new ObjectDisposedException(nameof(WorkerLease));
+            if (Volatile.Read(ref disposed) != 0) throw new ObjectDisposedException(nameof(WorkerLease));
             expiry = clock.GetUtcNow() + LeaseLifetime;
             var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new LeaseRecord(server, database, issuer, expiry)));
             stream.Position = 0;
@@ -146,9 +158,14 @@ public sealed class DevelopmentAccountDeletionGate : IDevelopmentAccountDeletion
 
         public void Dispose()
         {
-            disposed = true;
+            if (Interlocked.Exchange(ref disposed, 1) != 0)
+                return;
             try { stream.Dispose(); }
-            finally { marker.Dispose(); }
+            finally
+            {
+                try { marker.Dispose(); }
+                finally { LocalLeases.TryRemove(path, out _); }
+            }
         }
     }
 

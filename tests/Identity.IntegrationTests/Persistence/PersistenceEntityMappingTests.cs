@@ -28,6 +28,8 @@ public sealed class PersistenceEntityMappingTests
             [typeof(ProviderCheckpoint)] = "ProviderIngestionCheckpoints",
             [typeof(ProviderEventReceipt)] = "ProviderEventReceipts",
             [typeof(AuditRecord)] = "AuditRecords",
+            [typeof(AuditOrganization)] = "AuditOrganizations",
+            [typeof(OrganizationDeletionMarker)] = "OrganizationDeletionMarkers",
             [typeof(IdempotencyRecord)] = "IdempotencyRecords",
             [typeof(Invitation)] = "Invitations",
             [typeof(OutboxSecret)] = "OutboxSecrets"
