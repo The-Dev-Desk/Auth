@@ -8,6 +8,7 @@ import { Link, useParams } from 'react-router-dom'
 import { ApiError, type ApiRequest, type Organization, type Page, type Role, type TenantUser } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { pendingRequest } from '../../shared/idempotency'
+import { LoadingState } from '../../shared/LoadingState'
 import { delegableRoles } from './delegableRoles'
 import { MemberTable, OrganizationAdministration, type AdminSection } from './OrganizationAdministration'
 import { OrganizationId } from './OrganizationId'
@@ -88,7 +89,7 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
     },
   })
 
-  if (organization.isLoading) return <CircularProgress aria-label="Loading organization" />
+  if (organization.isLoading) return <LoadingState label="Loading organization" />
   if (organization.error instanceof ApiError && organization.error.status === 404) return <Alert severity="error">This organization is not available. <Link to="/">Return to organizations</Link></Alert>
   if (organization.error) return <ErrorAlert error={organization.error} />
   if (!selected) return <Alert severity="error">This organization is not available. <Link to="/">Return to organizations</Link></Alert>
@@ -113,7 +114,7 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
         {canInvite && capabilities.data?.invitationsEnabled === true &&
           <Button variant="contained" startIcon={<PersonAddOutlined />} onClick={() => { setSent(false); setInviteOpen(true) }}>Invite user</Button>}
       </Stack>
-      {sent && <Alert severity="success">Invitation created for delivery. Email delivery is not guaranteed.</Alert>}
+      {sent && <Alert severity="success">Invitation queued. If it doesn’t arrive, ask them to check spam.</Alert>}
       {roles.error && <ErrorAlert error={roles.error} />}
       <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
       <Tabs value={activeTab} onChange={(_, value: 'members' | AdminSection) => setTab(value)}
@@ -164,7 +165,7 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
           <DialogTitle id="invite-heading">Invite a user</DialogTitle>
           <DialogContent>
           <Stack component="form" id="invite-form" onSubmit={submit} spacing={2} sx={{ alignItems: 'flex-start', pt: 1 }}>
-            <Typography color="text.secondary">Invitations expire after six days. The recipient must sign in with a verified matching email.</Typography>
+            <Typography color="text.secondary">The invitation expires in six days. They must use the email address that received it.</Typography>
             <TextField label="Email" type="email" required value={email} onChange={(event) => { setEmail(event.target.value); setSent(false) }} sx={{ width: '100%', maxWidth: 400 }} />
             <TextField select label="Role" required value={selectedRole ? roleId : ''} onChange={(event) => { setRoleId(event.target.value); setSent(false) }} sx={{ width: '100%', maxWidth: 400 }}>
               {assignableRoles.map((role) => <MenuItem key={role.id} value={role.id}>{roleLabel(role.code)}</MenuItem>)}

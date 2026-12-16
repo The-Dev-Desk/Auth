@@ -6,7 +6,9 @@ import { ApiError, isSessionError } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { clearInvitation } from '../invitations/invitationToken'
 
-export function VerificationHelp({ action, signup = false, email }: { action: string; signup?: boolean; email?: string }) {
+export function VerificationHelp({ action, signup = false, invitation = false, email }: {
+  action: string; signup?: boolean; invitation?: boolean; email?: string
+}) {
   const { getAccessTokenSilently, logout } = useAuth0()
   const queryClient = useQueryClient()
   const [resending, setResending] = useState(false)
@@ -67,8 +69,9 @@ export function VerificationHelp({ action, signup = false, email }: { action: st
     }
   }
 
-  const resendButton = <Button type="button" disabled={resending} onClick={() => void resend()} sx={signup ? { p: 0, minWidth: 0, verticalAlign: 'baseline' } : undefined}>
-    {resending ? 'Requesting…' : signup ? 'Resend verification email' : 'Request another email'}
+  const inlineResend = signup || invitation
+  const resendButton = <Button type="button" disabled={resending} onClick={() => void resend()} sx={inlineResend ? { p: 0, minWidth: 0, verticalAlign: 'baseline' } : undefined}>
+    {resending ? 'Requesting…' : inlineResend ? 'Resend verification email' : 'Request another email'}
   </Button>
 
   return (
@@ -85,6 +88,12 @@ export function VerificationHelp({ action, signup = false, email }: { action: st
             {restarting ? 'Signing out…' : 'Sign up with a different email'}
           </Button>.
         </Typography>
+      </> : invitation ? <>
+        <Typography>
+          {email ? <>Check <strong>{email}</strong> for a verification link.</> : 'Check your inbox for a verification link.'}
+          {' '}After verifying, return to this tab to accept your invitation.
+        </Typography>
+        <Typography>Didn’t get the email? Check your spam folder or {resendButton}.</Typography>
       </> : <>
         <Typography>Before {action}, verify the email address you used to sign in. Open the verification email, then return to this tab and continue.</Typography>
         <Typography variant="body2" color="text.secondary">Check your spam folder if you do not see the email.</Typography>

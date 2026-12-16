@@ -68,10 +68,10 @@ organization or accepting an invitation. An explicitly unverified new user
 sees **Verify your email**, with options to resend the email or sign up with a
 different address. Signing up with a different address signs out first; it does
 not delete the original account. The logout redirect uses the configured SPA
-origin with a `signup=restart` query parameter to resume signup. A successful
-verification link returns to the app
-without requiring the original tab. If no session is available, the user
-signs in before continuing. The API checks the provider's current verified
+origin with a `signup=restart` query parameter to resume signup. For owner
+onboarding, a successful verification link returns to the app without requiring
+the original tab. If no session is available, the user signs in before
+continuing. The API checks the provider's current verified
 email when onboarding or invitation acceptance is submitted; neither the
 redirect nor the SPA's email claim grants access.
 
@@ -89,11 +89,15 @@ ID so resend uses the local redirect. A localhost link works only on the compute
 running the local SPA.
 
 Invitations are kept in the original tab's session storage. If the email opens
-in the same tab, successful verification returns to the invitation. If it opens
-in another tab or device without the invitation, return to the original invitation
-tab or reopen the invitation link; the verification redirect does not transfer
-the invitation. **Sign in with another account** on the invitation
-page preserves it while switching accounts.
+in the same tab, successful verification returns to the invitation. When a
+verification link opens in another tab on the same origin, the tabs can exchange
+a verification notification (not the invitation secret), and the recipient is
+directed back to the invitation tab. The API still checks the provider's current
+verified email when the recipient explicitly accepts. If the invitation tab was
+closed, the browser cannot communicate between tabs, or the link opens on another
+device, reopen the invitation email to continue. The waiting page also offers
+**I’ve verified my email** as a fallback. **Sign in with another account** on the
+invitation page preserves it while switching accounts.
 
 ## Invitations
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -51,6 +51,29 @@ it('offers signup recovery on the verification waiting page without a continue o
       logoutParams: { returnTo: `${window.location.origin}?signup=restart` },
     }))
     expect(auth.loginWithRedirect).not.toHaveBeenCalled()
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
+
+it('hides sign-out and shows a meaningful loading state while the account loads', async () => {
+  auth.isAuthenticated = true
+  auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: false }
+  auth.getAccessTokenSilently.mockResolvedValue('access-token')
+  let finish: ((response: Response) => void) | undefined
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+  try {
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/']}><App /></MemoryRouter>
+    </QueryClientProvider>)
+    expect(await screen.findByText('Loading your account…')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
+    await waitFor(() => expect(finish).toBeDefined())
+    await act(async () => finish?.(new Response(JSON.stringify({ type: 'urn:identity:errors:user-inaccessible' }), {
+      status: 404, headers: { 'Content-Type': 'application/problem+json' },
+    })))
+    expect(await screen.findByRole('heading', { name: 'Verify your email' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
   } finally {
     fetchMock.mockRestore()
   }
@@ -115,7 +138,6 @@ it('keeps the normal welcome screen outside the invitation route', () => {
 })
 
 it('offers sign-in after verification when there is no session', async () => {
-  sessionStorage.setItem('identity.invitation', 'secret')
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={['/?verification=complete']}><App /></MemoryRouter>
@@ -123,10 +145,53 @@ it('offers sign-in after verification when there is no session', async () => {
   )
 
   expect(screen.getByRole('heading', { name: 'Continue to sign in' })).toBeTruthy()
-  expect(screen.queryByText(/invitation/i)).toBeNull()
+  expect(screen.getByText(/open the invitation email again/i)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
   await waitFor(() => expect(auth.loginWithRedirect).toHaveBeenCalledWith({ appState: { returnTo: '/?verification=complete' } }))
+})
+
+it('returns to an existing invitation instead of organization setup after verification', async () => {
+  auth.isAuthenticated = true
+  auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: false }
+  sessionStorage.setItem('identity.invitation', 'secret')
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/?verification=complete']}><App /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  expect(await screen.findByRole('heading', { name: 'Accept invitation' })).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: 'Set up your organization' })).toBeNull()
   expect(sessionStorage.getItem('identity.invitation')).toBe('secret')
+})
+
+it('opens the invited organization after explicit acceptance', async () => {
+  auth.isAuthenticated = true
+  auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: false }
+  auth.getAccessTokenSilently.mockResolvedValue('access-token')
+  sessionStorage.setItem('identity.invitation', 'secret')
+  const json = (body: object) => new Response(JSON.stringify(body), {
+    status: 200, headers: { 'Content-Type': 'application/json' },
+  })
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const path = String(input)
+    if (path === '/v1/invitations/accept') return json({ organizationId: 'invited-org' })
+    if (path === '/v1/me/organizations/invited-org') return json({ id: 'invited-org', name: 'Invited organization', role: 'User' })
+    if (path.startsWith('/v1/users?')) return json({ items: [], nextCursor: null })
+    if (path === '/v1/roles') return json([])
+    throw new Error(`Unexpected request: ${path}`)
+  })
+  try {
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/invitations/accept?verification=complete']}><App /></MemoryRouter>
+    </QueryClientProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }))
+    expect(await screen.findByRole('heading', { name: 'Invited organization' })).toBeTruthy()
+    expect(sessionStorage.getItem('identity.invitation')).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Set up your organization' })).toBeNull()
+  } finally {
+    fetchMock.mockRestore()
+  }
 })
 
 it('resumes organization setup after the verification link with a stale email claim', async () => {
@@ -145,6 +210,7 @@ it('resumes organization setup after the verification link with a stale email cl
     )
     expect(await screen.findByRole('heading', { name: 'Set up your organization' })).toBeTruthy()
     expect(screen.getByText('Signed in as member@example.test.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
     expect(screen.queryByText(/before creating your organization, verify/i)).toBeNull()
     expect(auth.loginWithRedirect).not.toHaveBeenCalled()
   } finally {
@@ -163,7 +229,7 @@ it('reports when sign-in after verification cannot start', async () => {
   expect(await screen.findByText(/unable to start sign-in/i)).toBeTruthy()
 })
 
-it.each([false, undefined])('shows invitation acceptance without refreshing an unverified claim (%s)', (emailVerified) => {
+it.each([false, undefined])('shows an invitation verification waiting page for an unverified claim (%s)', (emailVerified) => {
   auth.isAuthenticated = true
   auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: emailVerified }
   sessionStorage.setItem('identity.invitation', 'secret')
@@ -173,8 +239,10 @@ it.each([false, undefined])('shows invitation acceptance without refreshing an u
     </QueryClientProvider>,
   )
 
-  expect(screen.getByRole('button', { name: 'Accept invitation' })).toBeTruthy()
-  expect(screen.getByText(/before accepting this invitation, verify/i)).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Verify your email' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Resend verification email' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Accept invitation' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
   expect(auth.getAccessTokenSilently).not.toHaveBeenCalled()
   expect(sessionStorage.getItem('identity.invitation')).toBe('secret')
 })
@@ -190,6 +258,7 @@ it('offers interactive recovery from a token timeout while retaining the invitat
     </QueryClientProvider>,
   )
 
+  fireEvent.click(screen.getByRole('button', { name: 'I’ve verified my email' }))
   fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }))
   await waitFor(() => expect(auth.loginWithRedirect).toHaveBeenCalledWith({

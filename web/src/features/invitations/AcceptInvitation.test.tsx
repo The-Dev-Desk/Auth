@@ -5,9 +5,34 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api'
 import { AcceptInvitation } from './AcceptInvitation'
-import { captureInvitation, getInvitation } from './invitationToken'
+import { captureInvitation, getInvitation, invitationVerificationChannel } from './invitationToken'
 
 afterEach(cleanup)
+
+it('responds to verification in another tab without sending the invitation secret', async () => {
+  sessionStorage.clear()
+  history.replaceState({}, '', '/invitations/accept#secret')
+  captureInvitation()
+  const api = vi.fn().mockResolvedValue({ organizationId: 'org' })
+  const verificationTab = new BroadcastChannel(invitationVerificationChannel)
+  const messages: unknown[] = []
+  verificationTab.onmessage = (event: MessageEvent<unknown>) => { messages.push(event.data) }
+  try {
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>
+      <AcceptInvitation api={api} subject="test-subject" email="member@example.test" emailVerified={false} />
+    </MemoryRouter></QueryClientProvider>)
+    expect(screen.queryByRole('button', { name: 'Accept invitation' })).toBeNull()
+    verificationTab.postMessage('verification-complete')
+    expect(await screen.findByRole('button', { name: 'Accept invitation' })).toBeTruthy()
+    await waitFor(() => expect(messages).toEqual(['invitation-pending']))
+    expect(api).not.toHaveBeenCalled()
+    expect(getInvitation()).toBe('secret')
+    fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }))
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/invitations/accept', { method: 'POST', body: { token: 'secret' } }))
+  } finally {
+    verificationTab.close()
+  }
+})
 
 it('sends the invitation secret only in the acceptance body and clears it on success', async () => {
   sessionStorage.clear()
@@ -17,7 +42,7 @@ it('sends the invitation secret only in the acceptance body and clears it on suc
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><AcceptInvitation api={api} subject="test-subject" email="member@example.test" /></MemoryRouter>
+      <MemoryRouter><AcceptInvitation api={api} subject="test-subject" email="member@example.test" emailVerified /></MemoryRouter>
     </QueryClientProvider>,
   )
   expect(screen.getByText('member@example.test')).toBeTruthy()
@@ -34,7 +59,7 @@ it('explains an unavailable invitation without revealing its status', async () =
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><AcceptInvitation api={api} subject="test-subject" /></MemoryRouter>
+      <MemoryRouter><AcceptInvitation api={api} subject="test-subject" emailVerified /></MemoryRouter>
     </QueryClientProvider>,
   )
 
@@ -72,11 +97,12 @@ it.each([false, true, undefined])('retains the invitation after verification is 
     </QueryClientProvider>,
   )
 
-  if (emailVerified === true) expect(screen.queryByText(/before accepting this invitation, verify/i)).toBeNull()
+  if (emailVerified !== true) fireEvent.click(screen.getByRole('button', { name: 'I’ve verified my email' }))
   fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }))
   expect(await screen.findByText(/please verify your email, then try again/i)).toBeTruthy()
-  expect(screen.getByText(/before accepting this invitation, verify/i)).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Verify your email' })).toBeTruthy()
   expect(getInvitation()).toBe('secret')
+  fireEvent.click(screen.getByRole('button', { name: 'I’ve verified my email' }))
   fireEvent.click(screen.getByRole('button', { name: 'Accept invitation' }))
   await waitFor(() => expect(getInvitation()).toBeNull())
   expect(api).toHaveBeenCalledTimes(2)
