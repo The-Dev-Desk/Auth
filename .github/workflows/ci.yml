@@ -325,7 +325,7 @@ jobs:
   deploy-dev-worker:
     needs: [publish-dev-worker, publish-dev-apps]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     environment: development-worker
     concurrency:
       group: development-deployment
