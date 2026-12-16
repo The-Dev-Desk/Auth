@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
@@ -78,7 +78,7 @@ jobs:
           dotnet-version: 10.0.x
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 26
       - name: Auth0 Action tests
         run: node --test infra/auth0/step-up-evidence.test.js
       - name: Verify Compose scope
@@ -93,6 +93,15 @@ jobs:
       - name: Verify development worker publishing
         shell: pwsh
         run: ./infra/publish-dev-worker.test.ps1
+      - name: Verify development application publishing
+        shell: pwsh
+        run: ./infra/publish-dev-apps.test.ps1
+      - name: Verify development application deployment
+        shell: pwsh
+        run: ./infra/deploy-dev-app.test.ps1
+      - name: Verify development migration safeguards
+        shell: pwsh
+        run: ./infra/run-dev-migration.test.ps1
       - name: Restore
         run: dotnet restore Identity.sln
       - name: Restore migration tooling
@@ -184,7 +193,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build worker image
-        run: docker build --file src/Identity.Worker/Dockerfile --tag identity-worker:release .
+        run: docker build --pull --no-cache --file src/Identity.Worker/Dockerfile --tag identity-worker:release .
       - name: Scan release image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -214,13 +223,112 @@ jobs:
           fi
           echo "image=${image}@${digest}" >> "$GITHUB_OUTPUT"
 
-  deploy-dev-worker:
-    needs: publish-dev-worker
+  publish-dev-apps:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [validate-terraform, web, build-and-test, scan-images]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
+    environment: development-worker
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api: ${{ steps.publish.outputs.api }}
+      web: ${{ steps.publish.outputs.web }}
+      migration: ${{ steps.publish.outputs.migration }}
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Validate SPA build configuration
+        env:
+          VITE_AUTH0_DOMAIN: ${{ vars.VITE_AUTH0_DOMAIN }}
+          VITE_AUTH0_CLIENT_ID: ${{ vars.VITE_AUTH0_CLIENT_ID }}
+          VITE_AUTH0_AUDIENCE: ${{ vars.VITE_AUTH0_AUDIENCE }}
+          VITE_MANAGED_VERIFICATION_ENABLED: ${{ vars.VITE_MANAGED_VERIFICATION_ENABLED }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in VITE_AUTH0_DOMAIN VITE_AUTH0_CLIENT_ID VITE_AUTH0_AUDIENCE; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing public development environment variable: $name"
+              exit 1
+            fi
+          done
+          if [[ "$VITE_MANAGED_VERIFICATION_ENABLED" != "true" && "$VITE_MANAGED_VERIFICATION_ENABLED" != "false" ]]; then
+            echo "::error::VITE_MANAGED_VERIFICATION_ENABLED must be true or false."
+            exit 1
+          fi
+      - name: Build release images
+        env:
+          VITE_AUTH0_DOMAIN: ${{ vars.VITE_AUTH0_DOMAIN }}
+          VITE_AUTH0_CLIENT_ID: ${{ vars.VITE_AUTH0_CLIENT_ID }}
+          VITE_AUTH0_AUDIENCE: ${{ vars.VITE_AUTH0_AUDIENCE }}
+          VITE_MANAGED_VERIFICATION_ENABLED: ${{ vars.VITE_MANAGED_VERIFICATION_ENABLED }}
+        run: |
+          docker build --pull --no-cache --file src/Identity.Api/Dockerfile --tag identity-api:release .
+          docker build --pull --no-cache --file web/Dockerfile --tag identity-web:release --build-arg VITE_AUTH0_DOMAIN --build-arg VITE_AUTH0_CLIENT_ID --build-arg VITE_AUTH0_AUDIENCE --build-arg VITE_MANAGED_VERIFICATION_ENABLED .
+          docker build --pull --no-cache --file infra/Dockerfile.migrate --tag identity-migrate:release --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+      - name: Verify release migration image
+        shell: pwsh
+        run: ./infra/migration-image.test.ps1 -Image identity-migrate:release
+      - name: Scan release API image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: identity-api:release
+          version: v0.76.1
+          severity: HIGH,CRITICAL
+          ignore-unfixed: 'true'
+          exit-code: '1'
+      - name: Scan release SPA image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: identity-web:release
+          version: v0.76.1
+          severity: HIGH,CRITICAL
+          ignore-unfixed: 'true'
+          exit-code: '1'
+      - name: Scan release migration image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: identity-migrate:release
+          version: v0.76.1
+          severity: HIGH,CRITICAL
+          ignore-unfixed: 'true'
+          exit-code: '1'
+      - name: Publish release images
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for name in api web migrate; do
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/identity-${name}"
+            docker tag "identity-${name}:release" "${image}:${GITHUB_SHA}"
+            push_output="$(docker push "${image}:${GITHUB_SHA}")"
+            printf '%s\n' "$push_output"
+            digest="$(printf '%s\n' "$push_output" | awk -v tag="${GITHUB_SHA}:" '$1 == tag && $2 == "digest:" && $4 == "size:" && NF == 5 && $5 ~ /^[0-9]+$/ { print $3 }')"
+            if [[ ! "${image}@${digest}" =~ ^ghcr\.io/[a-z0-9._-]+/identity-(api|web|migrate)@sha256:[a-f0-9]{64}$ ]]; then
+              echo "::error::Registry did not return a valid image digest for $name."
+              exit 1
+            fi
+            output="$name"
+            if [[ "$name" == migrate ]]; then output=migration; fi
+            echo "${output}=${image}@${digest}" >> "$GITHUB_OUTPUT"
+          done
+
+  deploy-dev-worker:
+    needs: [publish-dev-worker, publish-dev-apps]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     environment: development-worker
     concurrency:
-      group: development-worker-deployment
+      group: development-deployment
       cancel-in-progress: false
     permissions:
       contents: read
@@ -236,12 +344,19 @@ jobs:
           SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           RESOURCE_GROUP: ${{ secrets.WORKER_RESOURCE_GROUP }}
           WORKER_NAME: ${{ secrets.WORKER_NAME }}
+          API_NAME: ${{ secrets.API_NAME }}
+          WEB_NAME: ${{ secrets.WEB_NAME }}
+          MIGRATION_BASELINE_TREE: ${{ vars.MIGRATION_BASELINE_TREE }}
         shell: pwsh
         run: |
-          foreach ($name in @('CLIENT_ID', 'TENANT_ID', 'SUBSCRIPTION_ID', 'RESOURCE_GROUP', 'WORKER_NAME')) {
+          foreach ($name in @('CLIENT_ID', 'TENANT_ID', 'SUBSCRIPTION_ID', 'RESOURCE_GROUP', 'WORKER_NAME', 'API_NAME', 'WEB_NAME', 'MIGRATION_BASELINE_TREE')) {
             if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
-              throw "Missing development-worker environment secret: $name"
+              throw "Missing development-worker environment setting: $name"
             }
+          }
+          $tree = git rev-parse 'HEAD:src/Identity.Infrastructure/Persistence/Database/Migrations'
+          if ($LASTEXITCODE -ne 0 -or $env:MIGRATION_BASELINE_TREE -cnotmatch '^[0-9a-f]{40,64}$' -or $tree -cne $env:MIGRATION_BASELINE_TREE) {
+            throw 'Migration sources differ from the verified database baseline; apply and verify migrations before deploying.'
           }
       - name: Authenticate to Azure
         id: azure-login
@@ -282,3 +397,14 @@ jobs:
           WORKER_NAME: ${{ secrets.WORKER_NAME }}
           WORKER_IMAGE: ${{ needs.publish-dev-worker.outputs.image }}
         run: ./infra/deploy-dev-worker.ps1 -ResourceGroup $env:RESOURCE_GROUP -WorkerName $env:WORKER_NAME -Image $env:WORKER_IMAGE
+      - name: Deploy development API and SPA
+        shell: pwsh
+        env:
+          RESOURCE_GROUP: ${{ secrets.WORKER_RESOURCE_GROUP }}
+          API_NAME: ${{ secrets.API_NAME }}
+          WEB_NAME: ${{ secrets.WEB_NAME }}
+          API_IMAGE: ${{ needs.publish-dev-apps.outputs.api }}
+          WEB_IMAGE: ${{ needs.publish-dev-apps.outputs.web }}
+        run: |
+          ./infra/deploy-dev-app.ps1 -ResourceGroup $env:RESOURCE_GROUP -AppName $env:API_NAME -ContainerName api -Image $env:API_IMAGE
+          ./infra/deploy-dev-app.ps1 -ResourceGroup $env:RESOURCE_GROUP -AppName $env:WEB_NAME -ContainerName web -Image $env:WEB_IMAGE

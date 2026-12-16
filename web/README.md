@@ -30,7 +30,7 @@ To replace the branding:
 
 ## Local setup
 
-Prerequisites: Node.js and npm, the Identity API running at
+Prerequisites: Node.js 26 and npm, the Identity API running at
 `https://localhost:7225`, and the API's SQL and Auth0 configuration described
 in the [local development guide](../docs/local-development.md) and
 [Auth0 guide](../docs/auth0.md). IAM routes are disabled until the
@@ -240,9 +240,9 @@ connection's source address, not the browser address, for rate limiting.
 Each deployment must supply its own Auth0 values. GitHub Actions can provide
 these public values as environment variables at build time; they are embedded
 in the browser bundle and are not secrets. Keep server credentials in a secret
-manager, not in frontend build arguments or source control. CI builds the SPA
-with example values; its development deployment workflow targets the worker,
-not the SPA.
+manager, not in frontend build arguments or source control. CI tests with
+example values; the development release uses separately configured public
+environment variables. See [deployment automation](../docs/operations.md#deployment-automation).
 
 The frontend retains an idempotency key and the original payload in tab-scoped
 session storage when creation is uncertain, and reuses them for the same

@@ -1,0 +1,68 @@
+$ErrorActionPreference = 'Stop'
+$script:migrationScript = Join-Path $PSScriptRoot 'run-dev-migration.ps1'
+$image = 'ghcr.io/example/identity-migrate@sha256:' + ('a' * 64)
+
+function global:az {
+    $global:LASTEXITCODE = 0
+    $command = $args[0..2] -join ' '
+    if ($command -eq 'containerapp job show') {
+        return @{
+            trigger = $global:migrationMock.trigger
+            parallelism = 1
+            completions = 1
+            retries = 0
+            containers = @(@{ name = 'migrate'; image = if ($global:migrationMock.updated) { $global:migrationMock.image } else { 'old' }; command = @(); args = @() })
+            init = @()
+        } | ConvertTo-Json -Depth 10 -Compress
+    }
+    if ($command -eq 'containerapp job execution' -and $args[3] -eq 'list') {
+        return ConvertTo-Json -InputObject @($global:migrationMock.existing) -Compress
+    }
+    if ($command -eq 'containerapp job start') {
+        $global:migrationMock.started = $true
+        if ($args -contains '--image') { throw 'Starting with an image override loses job configuration.' }
+        return 'migration--test'
+    }
+    if ($command -eq 'containerapp job update') {
+        if ($args -notcontains $global:migrationMock.image) { throw 'Expected immutable image was not supplied.' }
+        $global:migrationMock.updated = $true
+        return
+    }
+    if ($command -eq 'containerapp job execution' -and $args[3] -eq 'show') {
+        return $global:migrationMock.status
+    }
+    throw "Unexpected Azure CLI command: $command"
+}
+
+function Reset-Mock {
+    $global:migrationMock = @{ image = $image; trigger = 'Manual'; existing = @(); status = 'Succeeded'; started = $false; updated = $false }
+}
+
+try {
+    Reset-Mock
+    & $script:migrationScript -ResourceGroup test -JobName test-job -Image $image
+    if (!$global:migrationMock.updated -or !$global:migrationMock.started) { throw 'The migration image was not updated and started.' }
+
+    foreach ($case in @('image', 'trigger', 'active', 'failed')) {
+        Reset-Mock
+        $candidate = $image
+        if ($case -eq 'image') { $candidate = 'ghcr.io/example/identity-migrate:latest' }
+        if ($case -eq 'trigger') { $global:migrationMock.trigger = 'Schedule' }
+        if ($case -eq 'active') { $global:migrationMock.existing = @('Running') }
+        if ($case -eq 'failed') { $global:migrationMock.status = 'Failed' }
+        $failed = $false
+        try {
+            & $script:migrationScript -ResourceGroup test -JobName test-job -Image $candidate
+        }
+        catch {
+            $failed = $true
+        }
+        if (!$failed) { throw "The $case failure was not rejected." }
+        if ($case -ne 'failed' -and ($global:migrationMock.started -or $global:migrationMock.updated)) { throw "The $case failure changed the migration job." }
+    }
+    Write-Output 'Development migration safeguards passed.'
+}
+finally {
+    Remove-Item Function:\az
+    Remove-Variable migrationMock -Scope Global
+}

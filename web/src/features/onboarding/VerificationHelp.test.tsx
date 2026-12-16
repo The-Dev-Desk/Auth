@@ -100,6 +100,7 @@ it.each([
 })
 
 it('shows the server retry countdown and enables resend when it ends', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, {
     status: 429, headers: { 'Retry-After': '1' },
   }))
@@ -108,6 +109,7 @@ it('shows the server retry countdown and enables resend when it ends', async () 
   fireEvent.click(button)
   expect((await screen.findByRole('status')).textContent).toBe('Try again in 0:01.')
   expect(button.hasAttribute('disabled')).toBe(true)
+  clock.mockRestore()
   await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false), { timeout: 3000 })
   expect(screen.getByText('You can request another verification email.')).toBeTruthy()
 })
