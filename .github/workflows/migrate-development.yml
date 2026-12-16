@@ -26,6 +26,7 @@ jobs:
       group: development-deployment
       cancel-in-progress: false
     permissions:
+      actions: read
       contents: read
       packages: read
       id-token: write
