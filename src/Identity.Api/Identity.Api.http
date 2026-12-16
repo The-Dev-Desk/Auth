@@ -4,6 +4,14 @@
 @invitationId = 00000000-0000-0000-0000-000000000002
 @userId = 00000000-0000-0000-0000-000000000003
 
+### Prepare an invitation (replace with a current invitation token; never log it)
+POST {{baseUrl}}/v1/invitations/prepare
+Content-Type: application/json
+
+{
+  "token": "replace-with-invitation-token"
+}
+
 ### Read enabled capabilities for the current deployment
 GET {{baseUrl}}/v1/capabilities
 Authorization: Bearer {{accessToken}}
@@ -54,3 +62,20 @@ If-Match: "1"
 ### Request a verification job for the authenticated subject (when explicitly enabled)
 POST {{baseUrl}}/v1/me/verification-email
 Authorization: Bearer {{accessToken}}
+
+### Request a managed verification email (when explicitly enabled)
+POST {{baseUrl}}/v1/me/verification-handoff
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "invitation": null
+}
+
+### Resolve an opaque verification handoff (do not log real credentials)
+POST {{baseUrl}}/v1/verification-handoffs/resolve
+Content-Type: application/json
+
+{
+  "credential": "replace-with-handoff-credential"
+}

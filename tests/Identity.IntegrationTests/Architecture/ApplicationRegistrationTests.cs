@@ -49,6 +49,7 @@ public sealed class ApplicationRegistrationTests
             builder.UseSetting("Iam:TenantMfaAllowedClients:0", "test-client");
             builder.UseSetting("ConnectionStrings:Identity", "Server=127.0.0.1,1;Database=identity;User ID=test;Connect Timeout=1;Encrypt=True;TrustServerCertificate=True");
             builder.UseSetting("Iam:InvitationsEnabled", invitationsEnabled.ToString());
+            builder.UseSetting("Iam:ManagedVerificationEnabled", "false");
             if (invitationsEnabled)
             {
                 builder.UseSetting("Iam:KeyVaultUri", "https://example.vault.azure.net/");
@@ -79,14 +80,19 @@ public sealed class ApplicationRegistrationTests
             .Where(endpoint => endpoint.RoutePattern.RawText?.StartsWith("/v1/", StringComparison.Ordinal) == true)
             .ToArray();
         Assert.NotEmpty(routes);
-        Assert.All(routes, endpoint =>
+        Assert.All(routes.Where(endpoint => endpoint.RoutePattern.RawText != "/v1/invitations/prepare"), endpoint =>
         {
             Assert.DoesNotContain(endpoint.Metadata, item => item is IAllowAnonymous);
             Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),
                 authorization => authorization.AuthenticationSchemes == JwtBearerDefaults.AuthenticationScheme);
         });
         var invitations = routes.Where(endpoint => endpoint.RoutePattern.RawText!.StartsWith("/v1/invitations", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(invitationsEnabled ? 5 : 0, invitations.Length);
+        Assert.Equal(invitationsEnabled ? 6 : 0, invitations.Length);
+        if (invitationsEnabled)
+        {
+            var preparation = Assert.Single(invitations, endpoint => endpoint.RoutePattern.RawText == "/v1/invitations/prepare");
+            Assert.Contains(preparation.Metadata, item => item is IAllowAnonymous);
+        }
     }
 
     /// <summary>Checks that disabling IAM prevents feature endpoint mapping.</summary>

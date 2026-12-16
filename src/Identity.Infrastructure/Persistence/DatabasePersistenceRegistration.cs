@@ -6,6 +6,7 @@ using Identity.Application.Features.Invitations;
 using Identity.Application.Features.Invitations.Accept;
 using Identity.Application.Features.Invitations.Create;
 using Identity.Application.Features.Invitations.Delivery;
+using Identity.Application.Features.Invitations.Prepare;
 using Identity.Application.Features.Invitations.Revoke;
 using Identity.Application.Features.Invitations.Resend;
 using Identity.Application.Features.Memberships;
@@ -28,6 +29,7 @@ using Identity.Infrastructure.Persistence.Invitations;
 using Identity.Infrastructure.Persistence.Invitations.Accept;
 using Identity.Infrastructure.Persistence.Invitations.Create;
 using Identity.Infrastructure.Persistence.Invitations.Delivery;
+using Identity.Infrastructure.Persistence.Invitations.Prepare;
 using Identity.Infrastructure.Persistence.Invitations.Revoke;
 using Identity.Infrastructure.Persistence.Invitations.Resend;
 using Identity.Infrastructure.Persistence.Idempotency;
@@ -82,6 +84,7 @@ public static class DatabasePersistenceRegistration
     {
         services.AddScoped<IInvitationCreationStore, InvitationCreationStore>();
         services.AddScoped<IInvitationAcceptanceStore, InvitationAcceptanceStore>();
+        services.AddScoped<IInvitationPreparationStore, InvitationPreparationStore>();
         services.AddScoped<IInvitationRevocationStore, InvitationRevocationStore>();
         services.AddScoped<IInvitationResendStore, InvitationResendStore>();
         services.AddScoped<IInvitationReader, InvitationReader>();

@@ -9,8 +9,19 @@ import { Auth0ProviderWithRouter } from './app/Auth0ProviderWithRouter'
 import { brand } from './brand'
 import { captureInvitation } from './features/invitations/invitationToken'
 import { VerificationResult } from './features/onboarding/VerificationResult'
+import { ManagedVerificationResult } from './features/onboarding/ManagedVerificationResult'
+import { captureVerificationHandoff, getHandoffCredential } from './features/onboarding/verificationHandoff'
 
 captureInvitation()
+let managedVerificationPage = window.location.pathname === '/email-verification' && Boolean(window.location.hash)
+if (window.location.pathname === '/email-verification') {
+  try {
+    captureVerificationHandoff()
+    managedVerificationPage ||= Boolean(getHandoffCredential())
+  } catch {
+    managedVerificationPage = true
+  }
+}
 document.title = brand.name
 const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
 if (icon) icon.href = brand.markUrl
@@ -51,7 +62,9 @@ if (window.location.pathname === '/email-verification') {
     <StrictMode>
       <ThemeProvider theme={theme}>
         <CssBaseline />
-        <VerificationResult search={window.location.search} />
+        {managedVerificationPage || new URLSearchParams(window.location.search).has('handoff')
+          ? <ManagedVerificationResult search={window.location.search} />
+          : <VerificationResult search={window.location.search} />}
       </ThemeProvider>
     </StrictMode>,
   )

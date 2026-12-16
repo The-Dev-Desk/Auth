@@ -36,6 +36,27 @@ This plan is the agreed scope. Changes to the scope require approval before impl
    administrators resend an unexpired invitation with a replacement link.
    Add automated accessibility checks alongside manual accessibility testing.
 
+## Approved onboarding refinements
+
+- Owners verify their email before organization setup, with resend and
+  different-email recovery.
+- Invitees should go directly to the appropriate hosted sign-in or signup,
+  with the invited email prefilled and contextual guidance. If account
+  detection is unavailable, offer both choices. After verification, the app
+  accepts the invitation and opens the organizations list.
+- Switching to the invited or verified account should notify other app tabs in
+  the same browser profile and browsing mode without transferring invitation
+  secrets.
+
+Automatic acceptance, the organizations-list destination, connection-scoped
+account detection, invitation email prefill, and invitation account switching
+are implemented. An opt-in managed verification flow carries encrypted
+handoff context and checks provider verification before continuing or switching
+accounts. Hosted-login contextual messages remain deferred. The managed flow
+has had partial local live testing but still requires hosted development
+deployment and complete end-to-end testing before release; the original
+Auth0-managed flow retains its tab-local limitations.
+
 The API is the authority for identity verification, tenant access, permissions, and
 the configured MFA policy. MFA is optional for test-only MVP development; the
 release gate for real users and data remains in place. An invitation creates membership only when it is accepted. Invitation secrets

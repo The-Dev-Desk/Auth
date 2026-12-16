@@ -12,22 +12,31 @@ internal sealed class VerificationResendLimiter(IdentityDbContext db) : IVerific
     private static readonly byte[] GlobalPrincipal = SHA256.HashData("identity-verification-email-global-v1"u8);
     private static readonly byte[] GlobalOperation = OrdinalString.Encode("verification-email-global");
 
-    public async Task<bool> TryAcquireAsync(string issuer, string subject, CancellationToken cancellationToken)
+    public async Task<VerificationResendReservation> TryAcquireAsync(string issuer, string subject, CancellationToken cancellationToken)
     {
         var principal = IdempotencyHash.ForPrincipal(issuer, subject);
         var operation = OrdinalString.Encode("verification-email-resend");
         try
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO dbo.IdempotencyRecords (Id, PrincipalHash, Operation, [Key], RequestHash, ResponseJson, ExpiresAt)
-                SELECT NEWID(), {principal}, {operation},
-                    CONVERT(varbinary(128), CONVERT(varchar(32), DATEDIFF_BIG(minute, '20000101', SYSUTCDATETIME()) / 10)) + 0x01,
-                    {principal}, N'[]', DATEADD(minute, 20, SYSUTCDATETIME())
+                DECLARE @now datetime2 = SYSUTCDATETIME();
+                DECLARE @window varchar(32) = CONVERT(varchar(32), DATEDIFF_BIG(minute, '20000101', @now) / 10);
+                BEGIN TRY
+                    INSERT INTO dbo.IdempotencyRecords (Id, PrincipalHash, Operation, [Key], RequestHash, ResponseJson, ExpiresAt)
+                    VALUES (NEWID(), {principal}, {operation}, CONVERT(varbinary(128), @window) + 0x01,
+                        {principal}, N'[]', DATEADD(minute, 20, @now));
+                END TRY
+                BEGIN CATCH
+                    IF ERROR_NUMBER() NOT IN (2601, 2627) THROW;
+                    INSERT INTO dbo.IdempotencyRecords (Id, PrincipalHash, Operation, [Key], RequestHash, ResponseJson, ExpiresAt)
+                    VALUES (NEWID(), {principal}, {operation}, CONVERT(varbinary(128), @window + ':1') + 0x01,
+                        {principal}, N'[]', DATEADD(minute, 20, @now));
+                END CATCH
                 """, cancellationToken);
         }
         catch (SqlException error) when (error.Number is 2601 or 2627)
         {
-            return false;
+            return await LimitedAsync(cancellationToken);
         }
 
         try
@@ -68,11 +77,19 @@ internal sealed class VerificationResendLimiter(IdentityDbContext db) : IVerific
                     END CATCH
                 END
                 """, cancellationToken);
-            return true;
+            return new VerificationResendReservation(true, 0);
         }
         catch (SqlException error) when (error.Number == 51001)
         {
-            return false;
+            return await LimitedAsync(cancellationToken);
         }
+    }
+
+    private async Task<VerificationResendReservation> LimitedAsync(CancellationToken cancellationToken)
+    {
+        var seconds = await db.Database.SqlQueryRaw<int>(
+            "SELECT CAST(600 - DATEDIFF_BIG(second, '20000101', SYSUTCDATETIME()) % 600 AS int) AS [Value]")
+            .SingleAsync(cancellationToken);
+        return new VerificationResendReservation(false, seconds);
     }
 }

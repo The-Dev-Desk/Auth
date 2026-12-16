@@ -81,6 +81,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             "PATCH /v1/organizations/{organizationId:guid}",
             "POST /v1/invitations/",
             "POST /v1/invitations/accept",
+            "POST /v1/invitations/prepare",
             "POST /v1/invitations/{invitationId:guid}/resend",
             "POST /v1/invitations/{invitationId:guid}/revoke",
             "POST /v1/me/verification-email",

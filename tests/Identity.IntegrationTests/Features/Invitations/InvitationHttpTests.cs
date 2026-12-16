@@ -24,6 +24,71 @@ namespace Identity.IntegrationTests.Features.Invitations;
 [Collection(DatabaseCollection.Name)]
 public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
+    /// <summary>Checks that anonymous preparation discloses guidance only for a valid active invitation.</summary>
+    [Fact]
+    public async Task PreparationRequiresAnActiveInvitationSecret()
+    {
+        using var key = RSA.Create(2048);
+        using var factory = CreateFactory(key, new FakeIdentityProvider(), invitationKeys: new FakeInvitationKeys());
+        using var client = CreateClient(factory);
+        using var ownerResponse = await Send(client, Token(key, Guid.NewGuid().ToString("N")), "prepare-owner", "Prepare org");
+        var owner = (await ownerResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var id = Guid.NewGuid();
+        var secret = RandomNumberGenerator.GetBytes(32);
+        await using var db = CreateContext();
+        var invitation = new Invitation
+        {
+            Id = id, OrganizationId = owner.OrganizationId, Email = "member@example.invalid",
+            NormalizedEmail = "MEMBER@EXAMPLE.INVALID", RoleCode = RoleCodes.User,
+            CreatedByUserId = owner.UserId, TokenHash = SHA256.HashData(secret),
+            Status = "pending", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1)
+        };
+        db.Add(invitation);
+        await db.SaveChangesAsync();
+
+        using var wrong = await client.PostAsJsonAsync("/v1/invitations/prepare",
+            new PrepareInvitationRequest { Token = InvitationToken.Encode(id, RandomNumberGenerator.GetBytes(32)) });
+        Assert.Equal(HttpStatusCode.NotFound, wrong.StatusCode);
+        using var valid = await client.PostAsJsonAsync("/v1/invitations/prepare",
+            new PrepareInvitationRequest { Token = InvitationToken.Encode(id, secret) });
+        Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
+        Assert.True(valid.Headers.CacheControl?.NoStore);
+        Assert.Equal(new PrepareInvitationResponse(invitation.Email, "unknown"),
+            await valid.Content.ReadFromJsonAsync<PrepareInvitationResponse>());
+
+        invitation.Status = "accepted";
+        invitation.AcceptedByUserId = owner.UserId;
+        invitation.ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await db.SaveChangesAsync();
+        using var replay = await client.PostAsJsonAsync("/v1/invitations/prepare",
+            new PrepareInvitationRequest { Token = InvitationToken.Encode(id, secret) });
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        Assert.Equal(new PrepareInvitationResponse(null, "accepted"),
+            await replay.Content.ReadFromJsonAsync<PrepareInvitationResponse>());
+
+        invitation.Status = "pending";
+        invitation.AcceptedByUserId = null;
+        await db.SaveChangesAsync();
+        using var expired = await client.PostAsJsonAsync("/v1/invitations/prepare",
+            new PrepareInvitationRequest { Token = InvitationToken.Encode(id, secret) });
+        Assert.Equal(HttpStatusCode.NotFound, expired.StatusCode);
+        invitation.ExpiresAt = DateTimeOffset.UtcNow.AddDays(1);
+        invitation.Status = "revoked";
+        await db.SaveChangesAsync();
+        using var revoked = await client.PostAsJsonAsync("/v1/invitations/prepare",
+            new PrepareInvitationRequest { Token = InvitationToken.Encode(id, secret) });
+        Assert.Equal(HttpStatusCode.NotFound, revoked.StatusCode);
+
+        invitation.Status = "pending";
+        var organization = await db.Organizations.SingleAsync(x => x.Id == owner.OrganizationId);
+        organization.Status = "archived";
+        organization.ArchivedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        using var archived = await client.PostAsJsonAsync("/v1/invitations/prepare",
+            new PrepareInvitationRequest { Token = InvitationToken.Encode(id, secret) });
+        Assert.Equal(HttpStatusCode.NotFound, archived.StatusCode);
+    }
+
     /// <summary>Verifies invitation filters respect status, effective expiry, and tenant boundaries.</summary>
     [Fact]
     public async Task InvitationFiltersApplyBeforePagingAndRejectInvalidInput()

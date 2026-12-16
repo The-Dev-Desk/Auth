@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using Identity.Api;
 using Identity.Application.Features.Invitations.Delivery;
+using Identity.Application.Features.Invitations.Prepare;
 using Identity.Application.Features.Invitations.Secrets;
 using Identity.Application.Identity;
 using Identity.Infrastructure.Persistence.Database;
@@ -73,6 +74,12 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
             builder.UseSetting("Iam:MutationAnonymousPermitLimit", mutationAnonymousLimit.ToString());
             builder.UseSetting("Iam:MutationAuthenticatedPermitLimit", mutationAuthenticatedLimit.ToString());
             builder.UseSetting("ConnectionStrings:Identity", connectionString ?? Fixture.ConnectionString);
+            builder.UseSetting("Iam:InvitationsEnabled", "false");
+            builder.UseSetting("Iam:ManagedVerificationEnabled", "false");
+            builder.UseSetting("Iam:VerificationEmailResendEnabled", "false");
+            builder.UseSetting("Iam:Auth0InvitationConnection", "test-connection");
+            builder.UseSetting("Iam:KeyVaultUseAzureCliCredential", "false");
+            builder.UseSetting("Iam:KeyVaultManagedIdentityClientId", "00000000-0000-0000-0000-000000000001");
 
             if (invitationKeys is not null)
             {
@@ -90,6 +97,8 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
                 {
                     services.RemoveAll<IInvitationEncryptionKeyProvider>();
                     services.AddSingleton<IInvitationEncryptionKeyProvider>(invitationKeys);
+                    services.RemoveAll<IInvitationAccountLookup>();
+                    services.AddSingleton<IInvitationAccountLookup, FakeInvitationAccountLookup>();
                 }
 
                 services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme,
@@ -266,6 +275,12 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
 
             return Task.FromResult((byte[])key.Clone());
         }
+    }
+
+    private sealed class FakeInvitationAccountLookup : IInvitationAccountLookup
+    {
+        public Task<InvitationAccountStatus> FindAsync(string email, CancellationToken cancellationToken) =>
+            Task.FromResult(InvitationAccountStatus.Unknown);
     }
 
     /// <summary>Captures the link passed to the invitation email provider.</summary>

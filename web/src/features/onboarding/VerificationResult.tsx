@@ -2,6 +2,7 @@ import { Alert, Box, Container, Link, Stack, Typography } from '@mui/material'
 import { useEffect } from 'react'
 import { brand } from '../../brand'
 import { getInvitation } from '../invitations/invitationToken'
+import { TransitionLoading } from '../../shared/TransitionLoading'
 
 const redirectToApp = (path: string) => window.location.replace(path)
 
@@ -12,15 +13,22 @@ export function VerificationResult({ search, redirect = redirectToApp }: {
   const values = new URLSearchParams(search).getAll('success')
   const success = values.length === 1 ? values[0] : null
   const hasInvitation = Boolean(getInvitation())
-  const returnTo = hasInvitation ? '/invitations/accept' : '/?verification=complete'
+  const returnTo = hasInvitation ? '/invitations/accept?verification=complete' : '/?verification=complete'
   useEffect(() => {
-    if (success === 'true') redirect(returnTo)
-  }, [success, redirect, returnTo])
+    if (success !== 'true') return
+    redirect(returnTo)
+  }, [success, redirect, returnTo, hasInvitation])
   const title = success === 'true'
     ? 'Email verification complete'
     : success === 'false'
       ? 'Email verification was not completed'
       : 'Verification status unavailable'
+
+  if (success === 'true') return (
+    <TransitionLoading label="Returning to the app">
+      <Typography variant="body2">If you are not redirected, <Link href={returnTo}>continue</Link>.</Typography>
+    </TransitionLoading>
+  )
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', py: { xs: 6, sm: 9 } }}>
@@ -35,14 +43,8 @@ export function VerificationResult({ search, redirect = redirectToApp }: {
             {success === 'false' && (
               <Alert severity="error">The verification link may have expired or already been used.</Alert>
             )}
-            {success === 'true' ? (
-              <Typography>Taking you back to the app. If you are not redirected, <Link href={returnTo}>continue</Link>.</Typography>
-            ) : (
-              <>
-                <Typography>Check your account or request another verification email.</Typography>
-                <Link href={hasInvitation ? '/invitations/accept' : '/'}>Continue to the app</Link>
-              </>
-            )}
+            <Typography>Check your account or request another verification email.</Typography>
+            <Link href={hasInvitation ? '/invitations/accept' : '/'}>Continue to the app</Link>
           </Stack>
         </Box>
       </Container>

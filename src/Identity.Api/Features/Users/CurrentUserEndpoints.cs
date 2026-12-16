@@ -50,9 +50,10 @@ internal static class CurrentUserEndpoints
         try
         {
             var limiter = context.RequestServices.GetRequiredService<IVerificationResendLimiter>();
-            if (!await limiter.TryAcquireAsync(issuer, subject, cancellationToken))
+            var reservation = await limiter.TryAcquireAsync(issuer, subject, cancellationToken);
+            if (!reservation.Allowed)
             {
-                context.Response.Headers.RetryAfter = "600";
+                context.Response.Headers.RetryAfter = reservation.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return Results.Problem(statusCode: 429, type: "urn:identity:errors:rate-limited", title: "Too many requests");
             }
 

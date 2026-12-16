@@ -7,6 +7,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ApiError, isEmailNotVerified, type ApiRequest, type Organization, type Page } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { pendingRequest } from '../../shared/idempotency'
+import { TransitionLoading } from '../../shared/TransitionLoading'
 import { VerificationHelp } from '../onboarding/VerificationHelp'
 import { formatOrganizationId } from './formatOrganizationId'
 import { OrganizationId } from './OrganizationId'
@@ -15,14 +16,16 @@ import { usePagedSearch } from './usePagedSearch'
 
 type ArchivedOrganization = { id: string; name: string; version: number }
 
-export function Organizations({ api, subject, email, emailVerified, verificationContinued = false, onVerificationWaitChange }: {
+export function Organizations({ api, subject, email, emailVerified, verificationContinued = false, onVerificationWaitChange, onOnboardingTransitionChange }: {
   api: ApiRequest; subject: string; email?: string; emailVerified: boolean | undefined; verificationContinued?: boolean
   onVerificationWaitChange?: (waiting: boolean) => void
+  onOnboardingTransitionChange?: (loading: boolean) => void
 }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [name, setName] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
+  const [completingOnboarding, setCompletingOnboarding] = useState(false)
   const search = usePagedSearch()
   const [archivedCursors, setArchivedCursors] = useState<(string | null)[]>([null])
   const archivedCursor = archivedCursors[archivedCursors.length - 1]
@@ -44,7 +47,7 @@ export function Organizations({ api, subject, email, emailVerified, verification
       if (search.cursor) params.set('cursor', search.cursor)
       return api<Page<Organization>>(`/me/organizations?${params}`, { signal })
     },
-    enabled: profile.isSuccess && !search.isDebouncing,
+    enabled: profile.isSuccess && !completingOnboarding && !search.isDebouncing,
     staleTime: 15_000,
   })
   const archived = useQuery({
@@ -54,7 +57,7 @@ export function Organizations({ api, subject, email, emailVerified, verification
       if (archivedCursor) params.set('cursor', archivedCursor)
       return api<Page<ArchivedOrganization>>(`/me/archived-organizations?${params}`)
     },
-    enabled: profile.isSuccess,
+    enabled: profile.isSuccess && !completingOnboarding,
   })
   const deletionCapability = useQuery({
     queryKey: ['organization-deletion-capability', subject],
@@ -83,6 +86,7 @@ export function Organizations({ api, subject, email, emailVerified, verification
     },
   })
   const create = useMutation({
+    mutationKey: ['organization-create', subject],
     mutationFn: async () => {
       const organizationName = name.trim()
       const pending = pendingRequest(`organization.${subject}`, JSON.stringify([unregistered, organizationName]), () => ({ organizationName }))
@@ -90,16 +94,24 @@ export function Organizations({ api, subject, email, emailVerified, verification
         method: 'POST', body: pending.body, idempotencyKey: pending.key,
       })
       sessionStorage.removeItem(pending.storageKey)
-      return result
+      return { ...result, onboarding: unregistered }
     },
     onSuccess: async (result) => {
+      if (result.onboarding) setCompletingOnboarding(true)
       await queryClient.invalidateQueries({ queryKey: ['profile', subject] })
       await queryClient.invalidateQueries({ queryKey: ['organizations', subject] })
       void navigate(`/organizations/${result.organizationId}`)
     },
   })
 
-  if (profile.isLoading) return <CircularProgress aria-label="Loading organizations" />
+  const onboardingLoading = completingOnboarding || (unregistered && create.isPending)
+  useEffect(() => {
+    onOnboardingTransitionChange?.(onboardingLoading)
+    return () => onOnboardingTransitionChange?.(false)
+  }, [onOnboardingTransitionChange, onboardingLoading])
+
+  if (onboardingLoading) return <TransitionLoading label={completingOnboarding ? 'Opening your organization' : 'Creating your organization'} />
+  if (profile.isLoading) return <TransitionLoading label="Getting things ready" />
   if (profile.error && !unregistered) return <ErrorAlert error={profile.error} />
   if (waitingForVerification) return (
     <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
@@ -117,6 +129,7 @@ export function Organizations({ api, subject, email, emailVerified, verification
         <Typography component="h1" variant="h4">{unregistered ? 'Set up your organization' : 'Organizations'}</Typography>
         <Typography color="text.secondary">{unregistered ? 'Choose a name for your organization. You’ll be its owner and can invite people after setup.' : 'Choose an organization to view its members and invite people.'}</Typography>
         {unregistered && verificationContinued && email && <Typography color="text.secondary">Signed in as {email}.</Typography>}
+        {unregistered && verificationContinued && <Alert severity="info">Have an invitation? Open the invitation email again to join your organization.</Alert>}
         {!unregistered && <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)} sx={{ alignSelf: 'flex-start' }}>Create organization</Button>}
       </Stack>
       {!unregistered && <TextField label="Search organizations by name or ID" value={search.input} onChange={(event) => search.setInput(event.target.value)} size="small"

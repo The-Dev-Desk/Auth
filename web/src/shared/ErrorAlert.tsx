@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { ApiError, isEmailNotVerified, isSessionError } from './api'
 
-export function ErrorAlert({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+export function ErrorAlert({ error, onRetry, loginHint }: { error: unknown; onRetry?: () => void; loginHint?: string }) {
   const { loginWithRedirect } = useAuth0()
   const { pathname } = useLocation()
   const [redirectError, setRedirectError] = useState(false)
@@ -19,7 +19,12 @@ export function ErrorAlert({ error, onRetry }: { error: unknown; onRetry?: () =>
     try {
       await loginWithRedirect({
         appState: { returnTo: pathname },
-        ...(mfa ? { authorizationParams: { prompt: 'login' as const } } : {}),
+        ...(mfa || loginHint ? {
+          authorizationParams: {
+            ...(mfa ? { prompt: 'login' as const } : {}),
+            ...(loginHint ? { login_hint: loginHint } : {}),
+          },
+        } : {}),
       })
     } catch {
       setRedirectError(true)

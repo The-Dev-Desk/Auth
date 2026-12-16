@@ -1,28 +1,47 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { VerificationResult } from './VerificationResult'
 
-afterEach(cleanup)
+beforeEach(() => sessionStorage.clear())
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 it('returns to an invitation in the same tab without exposing or changing its secret', () => {
   sessionStorage.setItem('identity.invitation', 'secret')
   const redirect = vi.fn()
   render(<VerificationResult search="?success=true" redirect={redirect} />)
 
-  expect(screen.getByRole('heading', { name: 'Email verification complete' })).toBeTruthy()
-  expect(redirect).toHaveBeenCalledExactlyOnceWith('/invitations/accept')
-  expect(screen.getByRole('link', { name: 'continue' }).getAttribute('href')).toBe('/invitations/accept')
+  expect(screen.getByRole('status').textContent).toContain('Returning to the app…')
+  expect(redirect).toHaveBeenCalledExactlyOnceWith('/invitations/accept?verification=complete')
+  expect(screen.getByRole('link', { name: 'continue' }).getAttribute('href')).toBe('/invitations/accept?verification=complete')
   expect(sessionStorage.getItem('identity.invitation')).toBe('secret')
   sessionStorage.removeItem('identity.invitation')
 })
 
-it('returns to onboarding after successful verification without an invitation', () => {
+it('returns to onboarding after successful verification without an invitation', async () => {
   const redirect = vi.fn()
   render(<VerificationResult search="?success=true" redirect={redirect} />)
 
-  expect(redirect).toHaveBeenCalledExactlyOnceWith('/?verification=complete')
+  await waitFor(() => expect(redirect).toHaveBeenCalledExactlyOnceWith('/?verification=complete'))
   expect(screen.getByRole('link', { name: 'continue' }).getAttribute('href')).toBe('/?verification=complete')
+})
+
+it('does not mistake an unrelated invitation tab for the verified account', async () => {
+  const invitationTab = new BroadcastChannel('identity.invitation-verification')
+  invitationTab.onmessage = (event: MessageEvent<unknown>) => {
+    if (event.data === 'verification-complete') invitationTab.postMessage('invitation-pending')
+  }
+  const redirect = vi.fn()
+  try {
+    render(<VerificationResult search="?success=true" redirect={redirect} />)
+    await waitFor(() => expect(redirect).toHaveBeenCalledExactlyOnceWith('/?verification=complete'))
+  } finally {
+    invitationTab.close()
+  }
 })
 
 it('shows a failure without displaying the provider message', () => {

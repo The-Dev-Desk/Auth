@@ -10,7 +10,7 @@ The SPA uses an indigo, slate, and sky-blue brand palette. The reusable
 desk-shaped SVG marks are in [public/brand](public/brand): `mark.svg` is for
 light backgrounds and `mark-dark.svg` is for dark backgrounds. The SPA itself
 currently uses the light theme. This branding does not change Auth0's hosted
-login or email templates.
+login or SendGrid emails.
 
 To replace the branding:
 
@@ -22,11 +22,11 @@ To replace the branding:
    running app sets these from `brand.ts`, but the fallback appears before
    JavaScript starts or if it fails.
 4. Configure your own logo and colors in Auth0 Universal Login. Update the
-   invitation email template and its hosted images separately in SendGrid.
+   invitation and verification templates and their hosted images separately in SendGrid.
    Use assets you are authorized to distribute and accessible HTTPS URLs for
    provider-hosted pages and email.
 5. Run the [checks](#checks) and verify the sign-in page, app header, browser
-   title, favicon, and an invitation template preview.
+   title, favicon, and both email template previews.
 
 ## Local setup
 
@@ -68,32 +68,54 @@ organization or accepting an invitation. An explicitly unverified new user
 sees **Verify your email**, with options to resend the email or sign up with a
 different address. Signing up with a different address signs out first; it does
 not delete the original account. The logout redirect uses the configured SPA
-origin with a `signup=restart` query parameter to resume signup. A successful
-verification link returns to the app
-without requiring the original tab. If no session is available, the user
-signs in before continuing. The API checks the provider's current verified
+origin with a `signup=restart` query parameter to resume signup. For owner
+onboarding, a successful verification link returns to the app without requiring
+the original tab. If no session is available, the user signs in before
+continuing. The API checks the provider's current verified
 email when onboarding or invitation acceptance is submitted; neither the
 redirect nor the SPA's email claim grants access.
 
-The resend action requests a provider job, not confirmed
-delivery. It is unavailable unless the API operator explicitly enables it as
-described in the [Auth0 guide](../docs/auth0.md). Requests are limited per
-authenticated identity and by a shared provider budget across API replicas.
-For hosted verification emails, configure Auth0's verification-link redirect to
-the public HTTPS SPA's `/email-verification` page. A failed or ambiguous result offers
-a path back to the app rather than claiming success. Configure each environment
-so its verification redirect returns to the intended SPA and database. If local
-and hosted development share an Auth0 tenant, use separate SPA applications and
-set the local API's `Iam:Auth0VerificationEmailClientId` to the local SPA client
-ID so resend uses the local redirect. A localhost link works only on the computer
-running the local SPA.
+Sign-in and onboarding transitions use a branded, header-free loading screen
+with a message appropriate to the current step. Email verification itself
+remains an instruction screen while the user checks their inbox.
 
-Invitations are kept in the original tab's session storage. If the email opens
-in the same tab, successful verification returns to the invitation. If it opens
-in another tab or device without the invitation, return to the original invitation
-tab or reopen the invitation link; the verification redirect does not transfer
-the invitation. **Sign in with another account** on the invitation
-page preserves it while switching accounts.
+With [managed verification](../docs/auth0.md#optional-managed-verification-handoff)
+enabled in both SPA and API, signup and invitation verification request the
+first email automatically and offer resend through SendGrid. A request accepted
+by the provider does not confirm delivery. Requests are limited per identity
+and by a shared SQL budget across API replicas; the managed flow does not use
+the legacy resend flag. A localhost link works only on the computer running the
+local SPA. A failed or ambiguous result offers a path back to the app rather
+than claiming success.
+
+In the default Auth0-managed flow, invitations are kept in the original tab's session storage. If verification
+opens in that tab, the app continues the invitation automatically. If it opens
+in another tab, return to the invitation tab and select **I’ve verified my
+email**, or reopen the invitation email. The verification redirect cannot
+reliably identify an invitation in another tab or device; it does not exchange
+cross-tab notifications or invitation secrets. **Sign in with another account**
+on the invitation page preserves the invitation while switching accounts.
+After a successful acceptance, the app opens the organizations list.
+The optional managed verification flow
+can carry the invitation securely to the verification window, prefill sign-in,
+and switch an unrelated signed-in account. It requires coordinated API, SPA,
+Auth0, and SendGrid setup and is disabled by default.
+For a valid invitation, the API can check the configured Auth0 database
+connection and direct a recipient to sign-in or signup with the email prefilled.
+If account detection is disabled, unavailable, or inconclusive, the SPA offers
+both choices. The email in `login_hint` is visible in the Auth0 authorization
+request and must not be logged by intermediaries. Hosted contextual messages are deferred; an optional Universal Login
+customization is described in the [Auth0 guide](../docs/auth0.md).
+
+When a validated invitation names a different account from the signed-in user,
+the SPA starts Auth0 logout, retains the invitation in that tab, and signals
+other app tabs on the same origin, browser profile and browsing mode. Those tabs
+end their local UI session and require interactive sign-in. This signal contains
+no invitation secret or email; suspended tabs notice it when they resume.
+Auth0 logout can affect other applications sharing its SSO session and does not
+instantly revoke already-issued access tokens. If browser storage is unavailable,
+the SPA reports the limitation. When preparation fails, an unauthenticated user
+gets a choice and an authenticated user can switch accounts manually if needed.
 
 ## Invitations
 
@@ -108,7 +130,10 @@ URL immediately, retains it in tab-scoped session storage across Auth0
 redirects, and clears it after acceptance or sign-out. No analytics or
 third-party scripts should be added to the acceptance page.
 The invited user must sign in or register with the address that received the
-invitation; the API checks the verified provider email before granting membership.
+invitation; the SPA submits acceptance automatically when the account is
+verified, and the API checks the invitation secret and current verified provider
+email before granting membership. If acceptance fails, the invitation is retained
+for recovery.
 
 The invitation form uses the authenticated `/v1/capabilities` response to
 check whether invitation routes are enabled. Deploy or restart the updated API
@@ -188,7 +213,9 @@ same computer and must not be used for invitations to other devices.
 
 For hosted development, [Dockerfile](Dockerfile) builds the SPA with the three
 public `VITE_AUTH0_*` build arguments and serves it on port 8080. Rebuild the
-image when these values change. Set `API_UPSTREAM` to the
+image when these values change. Set the optional
+`VITE_MANAGED_VERIFICATION_ENABLED=true` build argument only when the API's
+managed verification flow is also configured and enabled. Set `API_UPSTREAM` to the
 internal API's hostname, with a port if needed and no scheme; the server proxies
 `/v1/` over HTTPS with certificate and hostname validation. It trusts the system
 CA bundle by default. For a private development CA, mount its public certificate

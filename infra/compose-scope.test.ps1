@@ -19,7 +19,7 @@ if ($model.name -cne 'identity' -or $model.services.api.image -cne 'identity-api
 }
 Assert-Names @($model.services.api.environment.PSObject.Properties.Name) @(
 	'ASPNETCORE_ENVIRONMENT', 'ConnectionStrings__Identity', 'Iam__Audience', 'Iam__Auth0ClientId', 'Iam__Auth0ManagementIssuer',
-	'Iam__Auth0ClientSecret', 'Iam__Enabled', 'Iam__InvitationsEnabled', 'Iam__Issuer',
+	'Iam__Auth0ClientSecret', 'Iam__Auth0InvitationConnection', 'Iam__Enabled', 'Iam__InvitationsEnabled', 'Iam__Issuer',
 	'Iam__KeyVaultInvitationKeySecretName', 'Iam__KeyVaultUri', 'Iam__TenantMfaAllowedClients__0',
 	'Iam__TenantMfaClaimNamespace'
 ) 'API environment settings'

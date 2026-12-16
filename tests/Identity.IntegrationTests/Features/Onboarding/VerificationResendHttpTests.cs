@@ -41,9 +41,9 @@ public sealed class VerificationResendHttpTests(DatabaseFixture fixture) : HttpT
         var responses = await Task.WhenAll(requests);
         try
         {
-            Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Accepted);
-            Assert.Equal(9, responses.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests));
-            Assert.Equal(1, provider.Calls);
+            Assert.Equal(2, responses.Count(r => r.StatusCode == HttpStatusCode.Accepted));
+            Assert.Equal(8, responses.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests));
+            Assert.Equal(2, provider.Calls);
             Assert.Equal((Issuer, subject), provider.Identity);
         }
         finally
@@ -73,9 +73,11 @@ public sealed class VerificationResendHttpTests(DatabaseFixture fixture) : HttpT
         using var failed = await Send(enabled, token);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
         Assert.DoesNotContain("private", await failed.Content.ReadAsStringAsync());
+        using var retry = await Send(enabled, token);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, retry.StatusCode);
         using var limited = await Send(enabled, token);
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
-        Assert.Equal(1, provider.Calls);
+        Assert.Equal(2, provider.Calls);
     }
 
     /// <summary>Checks that the existing restricted API database role can enforce the quota.</summary>
@@ -96,7 +98,10 @@ public sealed class VerificationResendHttpTests(DatabaseFixture fixture) : HttpT
                 var attempts = await Task.WhenAll(
                     new VerificationResendLimiter(first).TryAcquireAsync(Issuer, subject, CancellationToken.None),
                     new VerificationResendLimiter(second).TryAcquireAsync(Issuer, subject, CancellationToken.None));
-                Assert.Single(attempts, acquired => acquired);
+                Assert.All(attempts, attempt => Assert.True(attempt.Allowed));
+                var limited = await new VerificationResendLimiter(first).TryAcquireAsync(Issuer, subject, CancellationToken.None);
+                Assert.False(limited.Allowed);
+                Assert.InRange(limited.RetryAfterSeconds, 1, 600);
             }
             finally { await second.Database.ExecuteSqlRawAsync("REVERT"); }
         }
@@ -141,8 +146,8 @@ public sealed class VerificationResendHttpTests(DatabaseFixture fixture) : HttpT
                 var attempts = Enumerable.Range(0, 10).Select(async _ =>
                 {
                     await using var context = CreateContext();
-                    return await new VerificationResendLimiter(context).TryAcquireAsync(
-                        Issuer, Guid.NewGuid().ToString("N"), CancellationToken.None);
+                    return (await new VerificationResendLimiter(context).TryAcquireAsync(
+                        Issuer, Guid.NewGuid().ToString("N"), CancellationToken.None)).Allowed;
                 });
                 results.AddRange(await Task.WhenAll(attempts));
             }
@@ -213,7 +218,7 @@ public sealed class VerificationResendHttpTests(DatabaseFixture fixture) : HttpT
 
     private sealed class BrokenLimiter : IVerificationResendLimiter
     {
-        public Task<bool> TryAcquireAsync(string issuer, string subject, CancellationToken cancellationToken) =>
+        public Task<VerificationResendReservation> TryAcquireAsync(string issuer, string subject, CancellationToken cancellationToken) =>
             throw new TestDatabaseException();
     }
 

@@ -6,7 +6,7 @@
 
 1. Create a SendGrid account and protect administrative access with MFA.
 2. Under **Settings > Sender Authentication**, complete Domain Authentication for your sending domain. Single Sender Verification is suitable for initial testing only; complete its verification email before sending.
-3. Create a **Restricted Access API key** with **Mail Send > Full Access** only. Store it as `Worker:SendGridApiKey` through a secure source; do not use or expose an account-wide key.
+3. Create a **Restricted Access API key** with **Mail Send > Full Access** only. Store it as `Worker:SendGridApiKey` through a secure source. If restricted keys are unavailable on your account, a full-access key has broader account privileges; use it only after explicitly accepting that risk and protect and monitor it accordingly.
 4. Set `Worker:SendGridSenderEmail` to the verified sender address. Review provider tracking, retention, and logging settings. The adapter disables click/open tracking per message.
 5. In **Email API > Dynamic Templates**, create a template and an active version. Set its subject, for example `Your invitation`, and include the worker's `organization_name` and `invitation_url` variables in the HTML and plain-text versions. For example, in HTML:
 
@@ -40,6 +40,13 @@
 
 A SendGrid HTTP `202` means accepted for processing, **not delivered**. The worker retries transient failures with bounded backoff. Crashes and timeouts can produce duplicate emails; invitation acceptance remains single-use. Revocation cannot recall an email already in flight.
 
+Managed verification sends directly from the API, not this worker. It needs a
+separate active verification template and API settings; see the
+[managed verification setup](auth0.md#optional-managed-verification-handoff).
+An operator may share a verified sender or template across environments where
+appropriate, but should use distinct credentials and verify the configured
+destination and access for each environment.
+
 The invitation list defaults to pending, unexpired invitations. Its history view
 shows accepted, revoked, and expired invitations without deleting them. The API
 supports `view=pending` and `view=history`; omitting `view` continues to return
@@ -57,7 +64,7 @@ References: [sender verification](https://www.twilio.com/docs/sendgrid/ui/sendin
 1. Create a dedicated Azure Key Vault **secret** containing base64-encoded cryptographically random data of **exactly 32 bytes**. It is an encryption key, not the SendGrid API key or an invitation token.
 2. Give separate API and worker managed identities access only to this secret. The [Terraform configuration](../infra/terraform/README.md) models secret-scoped grants; provision the value separately.
 3. Configure the same vault and secret name in the API and worker. For user-assigned identities, set each host's `KeyVaultManagedIdentityClientId` to its own identity Client ID.
-4. Keep old secret versions enabled and recoverable until every delivery secret encrypted with them has been removed. Include key recovery in backup/restore planning.
+4. Keep old secret versions enabled and recoverable until every delivery secret encrypted with them has been removed and all managed verification handoffs have expired. Include key recovery in backup/restore planning.
 
 For local development, the API and worker can explicitly use the signed-in
 Azure CLI identity instead of managed identity. Set
@@ -166,3 +173,13 @@ An active worker may send queued emails immediately.
 `Worker:AcceptanceUri` must be a controlled HTTPS URL without credentials, query, or fragment. See [web setup](../web/README.md) for the SPA's acceptance route. The email places the invitation token in the URL **fragment**, not a query string.
 
 Your frontend must securely read the fragment, remove it from browser history, authenticate the invited user through Auth0, and send the token in the JSON body of `POST /v1/invitations/accept` with that user's access token. The provider-verified email must match the invitation; accepting an administrator invitation also requires MFA when enforcement is enabled. Do not put invitation links/tokens in logs, analytics, query strings, or referrers. Creation responses never return the secret.
+
+The SPA may first POST the token to `/v1/invitations/prepare` to validate the
+pending invitation and obtain its email and connection-scoped account guidance.
+Previously accepted invitations return an `accepted` status without the email,
+so the SPA explains that the invitation was accepted and lets the recipient
+sign in and retry authenticated acceptance without switching accounts automatically.
+This anonymous, rate-limited response is `no-store`; it does not accept the
+invitation or replace the authenticated acceptance checks. See
+[Auth0 invitation guidance](auth0.md#invitation-account-guidance) for its
+configuration, privacy considerations, and unknown-account fallback.

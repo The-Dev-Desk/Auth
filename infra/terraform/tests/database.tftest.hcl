@@ -238,18 +238,19 @@ run "enabled_iam_uses_versioned_secrets_and_management_probes" {
       password_secret_version = "00000000000000000000000000000000"
     }
     iam = {
-      issuer                  = "https://example.invalid/"
-      auth0_management_issuer = "https://tenant.example.invalid/"
-      audience                = "https://api.example.invalid"
-      auth0_client_id         = "example-client"
-      mfa_claim_namespace     = "https://claims.example.invalid/"
-      allowed_client_ids      = ["example-spa"]
-      trusted_proxy_network   = "10.0.0.1/32"
-      mfa_required            = true
-      database_secret_name    = "api-database"
-      database_secret_version = "11111111111111111111111111111111"
-      auth0_secret_name       = "auth0-client"
-      auth0_secret_version    = "22222222222222222222222222222222"
+      issuer                      = "https://example.invalid/"
+      auth0_management_issuer     = "https://tenant.example.invalid/"
+      auth0_invitation_connection = "example-users"
+      audience                    = "https://api.example.invalid"
+      auth0_client_id             = "example-client"
+      mfa_claim_namespace         = "https://claims.example.invalid/"
+      allowed_client_ids          = ["example-spa"]
+      trusted_proxy_network       = "10.0.0.1/32"
+      mfa_required                = true
+      database_secret_name        = "api-database"
+      database_secret_version     = "11111111111111111111111111111111"
+      auth0_secret_name           = "auth0-client"
+      auth0_secret_version        = "22222222222222222222222222222222"
     }
   }
 
@@ -259,6 +260,7 @@ run "enabled_iam_uses_versioned_secrets_and_management_probes" {
       endswith(azurerm_role_assignment.api_secrets["database"].scope, "/secrets/api-database") &&
       endswith(azurerm_role_assignment.api_secrets["auth0"].scope, "/secrets/auth0-client") &&
       one([for value in azurerm_container_app.api[0].template[0].container[0].env : value.value if value.name == "Iam__Auth0ManagementIssuer"]) == "https://tenant.example.invalid/" &&
+      one([for value in azurerm_container_app.api[0].template[0].container[0].env : value.value if value.name == "Iam__Auth0InvitationConnection"]) == "example-users" &&
       azurerm_container_app.api[0].template[0].container[0].liveness_probe[0].port == 8081 &&
       azurerm_container_app.api[0].template[0].container[0].readiness_probe[0].port == 8081
     )

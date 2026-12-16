@@ -43,7 +43,7 @@ type RequestOptions = {
 
 export type ApiRequest = <T>(path: string, options?: RequestOptions) => Promise<T>
 
-function retryTime(response: Response): number | undefined {
+export function retryTime(response: Response): number | undefined {
   const value = response.headers.get('Retry-After')?.trim()
   if (!value) return undefined
   const now = Date.now()

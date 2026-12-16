@@ -1,5 +1,6 @@
 using Identity.Api.Features.Invitations.Accept;
 using Identity.Api.Features.Invitations.Create;
+using Identity.Api.Features.Invitations.Prepare;
 using Identity.Api.Features.Invitations.Revoke;
 using Identity.Api.Features.Invitations.Resend;
 using Identity.Api.Hosting;
@@ -20,6 +21,13 @@ internal static class InvitationEndpoints
     /// <param name="app">The application on which to map the endpoints.</param>
     public static void MapInvitations(this WebApplication app)
     {
+        app.MapPost("/v1/invitations/prepare", PrepareInvitationEndpoint.PrepareAsync)
+            .AllowAnonymous().RequireRateLimiting(IamHosting.OnboardingRateLimit)
+            .WithMetadata(new RequestSizeLimitAttribute(4096))
+            .WithSummary("Prepare an invitation for authentication")
+            .WithDescription("Validates the invitation credential and provides connection-scoped account guidance without accepting it.")
+            .Produces<PrepareInvitationResponse>().ProducesProblem(400).ProducesProblem(404)
+            .Produces(413).Produces(415).ProducesProblem(429);
         app.MapGet("/v1/invitations", ListInvitationsEndpoint.ListAsync)
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
             .RequireRateLimiting(IamHosting.OnboardingRateLimit)

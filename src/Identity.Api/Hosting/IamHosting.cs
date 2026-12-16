@@ -2,10 +2,12 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
 using Identity.Api.Health;
+using Identity.Api.Features.Invitations.Prepare;
 using Identity.Api.Middleware;
 using Identity.Application.Authorization;
 using Identity.Application.Features.Invitations.Accept;
 using Identity.Application.Features.Invitations.Create;
+using Identity.Application.Features.Invitations.Prepare;
 using Identity.Application.Features.Invitations.Revoke;
 using Identity.Application.Features.Invitations.Resend;
 using Identity.Application.Features.Invitations.Secrets;
@@ -13,6 +15,7 @@ using Identity.Application.Features.Memberships;
 using Identity.Application.Features.Memberships.ChangeRole;
 using Identity.Application.Features.Memberships.Remove;
 using Identity.Application.Features.Onboarding;
+using Identity.Application.Features.Users.Verification;
 using Identity.Application.Features.Organizations;
 using Identity.Application.Features.Organizations.Create;
 using Identity.Application.Features.Organizations.TransferOwnership;
@@ -20,6 +23,7 @@ using Identity.Application.Features.Organizations.Update;
 using Identity.Application.Identity;
 using Identity.Auth0;
 using Identity.Infrastructure.Persistence;
+using Identity.Infrastructure.Email;
 using Identity.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -54,7 +58,7 @@ internal static class IamHosting
         var audience = Required(builder.Configuration, "Iam:Audience");
         var settings = new Auth0Settings(issuer, Required(builder.Configuration, "Iam:Auth0ClientId"),
             Required(builder.Configuration, "Iam:Auth0ClientSecret"), builder.Configuration["Iam:Auth0ManagementIssuer"],
-            builder.Configuration["Iam:Auth0VerificationEmailClientId"]);
+            builder.Configuration["Iam:Auth0VerificationEmailClientId"], builder.Configuration["Iam:Auth0InvitationConnection"]);
         var mfa = new Auth0StepUpEvidence(issuer, Required(builder.Configuration, "Iam:TenantMfaClaimNamespace"),
             builder.Configuration.GetSection("Iam:TenantMfaAllowedClients").Get<string[]>() ?? [], TimeProvider.System,
             TimeSpan.FromHours(12));
@@ -78,7 +82,11 @@ internal static class IamHosting
         builder.Services.AddScoped<UpdateOrganizationService>();
         builder.Services.AddScoped<ChangeMembershipRoleService>();
         builder.Services.AddScoped<RemoveMembershipService>();
+        if (builder.Configuration.GetValue<bool>("Iam:InvitationsEnabled") ||
+            builder.Configuration.GetValue<bool>("Iam:ManagedVerificationEnabled"))
+            AddEncryptionKeys(builder);
         AddInvitationServices(builder);
+        AddVerificationServices(builder, issuer);
         AddBearerAuthentication(builder, issuer, audience);
         AddIamRateLimiting(builder);
         return true;
@@ -88,22 +96,48 @@ internal static class IamHosting
     {
         if (builder.Configuration.GetValue<bool>("Iam:InvitationsEnabled"))
         {
-            if (!Uri.TryCreate(Required(builder.Configuration, "Iam:KeyVaultUri"), UriKind.Absolute, out var vaultUri))
-                throw new InvalidOperationException("Iam:KeyVaultUri must be a valid HTTPS origin.");
-
-            var invitationSecretName = Required(builder.Configuration, "Iam:KeyVaultInvitationKeySecretName");
-            var keys = KeyVaultInvitationEncryptionKeyProvider.Create(vaultUri, invitationSecretName, TimeProvider.System,
-                builder.Configuration.GetValue<bool>("Iam:KeyVaultUseAzureCliCredential"), builder.Environment.IsDevelopment(),
-                builder.Configuration["Iam:KeyVaultManagedIdentityClientId"]);
-            builder.Services.AddSingleton<IInvitationEncryptionKeyProvider>(keys);
             builder.Services.AddSingleton<IInvitationSecretProtector, InvitationSecretProtector>();
             builder.Services.AddInvitationDatabase();
             builder.Services.AddScoped<CreateInvitationService>();
             builder.Services.AddScoped<AcceptInvitationService>();
+            builder.Services.AddSingleton<Auth0IdentityProvider>();
+            builder.Services.AddSingleton<IInvitationAccountLookup, InvitationAccountLookup>();
+            builder.Services.AddScoped<PrepareInvitationService>();
             builder.Services.AddScoped<RevokeInvitationService>();
             builder.Services.AddScoped<ResendInvitationService>();
             builder.Services.AddExceptionHandler<InvitationKeyExceptionHandler>();
         }
+    }
+
+    private static void AddEncryptionKeys(WebApplicationBuilder builder)
+    {
+        if (!Uri.TryCreate(Required(builder.Configuration, "Iam:KeyVaultUri"), UriKind.Absolute, out var vaultUri))
+            throw new InvalidOperationException("Iam:KeyVaultUri must be a valid HTTPS origin.");
+
+        var secretName = Required(builder.Configuration, "Iam:KeyVaultInvitationKeySecretName");
+        var keys = KeyVaultInvitationEncryptionKeyProvider.Create(vaultUri, secretName, TimeProvider.System,
+            builder.Configuration.GetValue<bool>("Iam:KeyVaultUseAzureCliCredential"), builder.Environment.IsDevelopment(),
+            builder.Configuration["Iam:KeyVaultManagedIdentityClientId"]);
+        builder.Services.AddSingleton<IInvitationEncryptionKeyProvider>(keys);
+    }
+
+    private static void AddVerificationServices(WebApplicationBuilder builder, string issuer)
+    {
+        if (!builder.Configuration.GetValue<bool>("Iam:ManagedVerificationEnabled"))
+            return;
+
+        if (!Uri.TryCreate(Required(builder.Configuration, "Iam:VerificationSpaOrigin"), UriKind.Absolute, out var origin))
+            throw new InvalidOperationException("Iam:VerificationSpaOrigin must be a valid HTTPS origin.");
+        builder.Services.AddSingleton(new VerificationHandoffSettings(issuer, origin));
+        var emailSettings = new SendGridSettings(Required(builder.Configuration, "Iam:VerificationSendGridApiKey"),
+            Required(builder.Configuration, "Iam:VerificationSenderEmail"),
+            Required(builder.Configuration, "Iam:VerificationTemplateId"));
+        builder.Services.AddSingleton<IVerificationDeliveryProvider>(new SendGridVerificationDeliveryProvider(emailSettings));
+        var ticketSettings = new Auth0Settings(issuer, Required(builder.Configuration, "Iam:VerificationAuth0ClientId"),
+            Required(builder.Configuration, "Iam:VerificationAuth0ClientSecret"), builder.Configuration["Iam:Auth0ManagementIssuer"]);
+        builder.Services.AddSingleton<IVerificationTicketProvider>(_ => new Auth0IdentityProvider(ticketSettings));
+        builder.Services.AddSingleton<IVerificationHandoffProtector, VerificationHandoffProtector>();
+        builder.Services.AddScoped<VerificationHandoffService>();
     }
 
     private static void AddBearerAuthentication(WebApplicationBuilder builder, string issuer, string audience)
