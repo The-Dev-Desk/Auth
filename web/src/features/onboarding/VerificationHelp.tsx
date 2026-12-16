@@ -1,13 +1,17 @@
 import { useAuth0 } from '@auth0/auth0-react'
 import { Alert, Button, Stack, Typography } from '@mui/material'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { ApiError, isSessionError } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
+import { clearInvitation } from '../invitations/invitationToken'
 
 export function VerificationHelp({ action, signup = false, email }: { action: string; signup?: boolean; email?: string }) {
-  const { getAccessTokenSilently } = useAuth0()
+  const { getAccessTokenSilently, logout } = useAuth0()
+  const queryClient = useQueryClient()
   const [resending, setResending] = useState(false)
+  const [restarting, setRestarting] = useState(false)
+  const [restartError, setRestartError] = useState(false)
   const [resendMessage, setResendMessage] = useState('')
   const [resendError, setResendError] = useState(false)
   const [sessionError, setSessionError] = useState<unknown>(null)
@@ -50,18 +54,45 @@ export function VerificationHelp({ action, signup = false, email }: { action: st
     }
   }
 
+  const restartSignup = async () => {
+    setRestarting(true)
+    setRestartError(false)
+    try {
+      clearInvitation()
+      await logout({ logoutParams: { returnTo: `${window.location.origin}?signup=restart` } })
+      queryClient.clear()
+    } catch {
+      setRestartError(true)
+      setRestarting(false)
+    }
+  }
+
+  const resendButton = <Button type="button" disabled={resending} onClick={() => void resend()} sx={signup ? { p: 0, minWidth: 0, verticalAlign: 'baseline' } : undefined}>
+    {resending ? 'Requesting…' : signup ? 'Resend verification email' : 'Request another email'}
+  </Button>
+
   return (
     <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
-      <Typography>
-        {signup
-          ? email ? `Check ${email} for your verification link, then continue.` : 'Open the verification link in your email, then continue.'
-          : `Before ${action}, verify the email address you used to sign in. Open the verification email, then return to this tab and continue.`}
-      </Typography>
-      <Typography variant="body2" color="text.secondary">Check your spam folder if you do not see the email.</Typography>
+      {signup ? <>
+        <Typography>
+          {email ? <>Check <strong>{email}</strong> for a verification link.</> : 'Check your inbox for a verification link.'}
+          {' '}Open it to continue setting up your account.
+        </Typography>
+        <Typography>Didn’t get the email? Check your spam folder or {resendButton}.</Typography>
+        <Typography>
+          Wrong email address?{' '}
+          <Button type="button" disabled={restarting} onClick={() => void restartSignup()} sx={{ p: 0, minWidth: 0, verticalAlign: 'baseline' }}>
+            {restarting ? 'Signing out…' : 'Sign up with a different email'}
+          </Button>.
+        </Typography>
+      </> : <>
+        <Typography>Before {action}, verify the email address you used to sign in. Open the verification email, then return to this tab and continue.</Typography>
+        <Typography variant="body2" color="text.secondary">Check your spam folder if you do not see the email.</Typography>
+        {resendButton}
+      </>}
       {resendMessage && <Alert severity={resendError ? 'warning' : 'info'}>{resendMessage}</Alert>}
       {sessionError !== null && <ErrorAlert error={sessionError} />}
-      {signup && <Button variant="contained" component={Link} to="/?verification=complete">Continue</Button>}
-      <Button type="button" disabled={resending} onClick={() => void resend()}>{resending ? 'Requesting…' : 'Request another email'}</Button>
+      {restartError && <Alert severity="error">Unable to sign out. Please try again.</Alert>}
     </Stack>
   )
 }

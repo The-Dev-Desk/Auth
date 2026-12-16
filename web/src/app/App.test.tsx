@@ -8,6 +8,7 @@ import { App } from './App'
 const auth = vi.hoisted(() => ({
   loginWithRedirect: vi.fn(),
   getAccessTokenSilently: vi.fn(),
+  logout: vi.fn(),
   isAuthenticated: false,
   user: undefined as { sub: string; email: string; email_verified?: boolean } | undefined,
 }))
@@ -21,11 +22,12 @@ beforeEach(() => {
   auth.user = undefined
   auth.loginWithRedirect.mockReset().mockResolvedValue(undefined)
   auth.getAccessTokenSilently.mockReset()
+  auth.logout.mockReset().mockResolvedValue(undefined)
   sessionStorage.clear()
 })
 afterEach(cleanup)
 
-it('lets a signed-in user continue from the original tab without signing in again', async () => {
+it('offers signup recovery on the verification waiting page without a continue or sign-out button', async () => {
   auth.isAuthenticated = true
   auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: false }
   auth.getAccessTokenSilently.mockResolvedValue('access-token')
@@ -41,13 +43,42 @@ it('lets a signed-in user continue from the original tab without signing in agai
     )
 
     expect(await screen.findByRole('heading', { name: 'Verify your email' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('link', { name: 'Continue' }))
-    expect(await screen.findByRole('heading', { name: 'Set up your organization' })).toBeTruthy()
-    expect(screen.getByRole('textbox', { name: /Organization name/ })).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull())
+    expect(screen.queryByRole('link', { name: 'Continue' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Resend verification email' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up with a different email' }))
+    await waitFor(() => expect(auth.logout).toHaveBeenCalledWith({
+      logoutParams: { returnTo: `${window.location.origin}?signup=restart` },
+    }))
     expect(auth.loginWithRedirect).not.toHaveBeenCalled()
   } finally {
     fetchMock.mockRestore()
   }
+})
+
+it('opens signup after returning from sign-out', async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/?signup=restart']}><App /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  await waitFor(() => expect(auth.loginWithRedirect).toHaveBeenCalledExactlyOnceWith({
+    appState: { returnTo: '/' },
+    authorizationParams: { screen_hint: 'signup' },
+  }))
+})
+
+it('reports when restarting signup after sign-out fails', async () => {
+  auth.loginWithRedirect.mockRejectedValue(new Error('redirect failed'))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/?signup=restart']}><App /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  expect(await screen.findByText(/unable to start signup/i)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Create account' })).toBeTruthy()
 })
 
 it('explains which account to use and retains the invitation route for sign-in and signup', () => {

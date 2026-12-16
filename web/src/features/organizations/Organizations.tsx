@@ -2,7 +2,7 @@ import Add from '@mui/icons-material/Add'
 import SearchOutlined from '@mui/icons-material/SearchOutlined'
 import { Alert, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, InputAdornment, List, ListItem, ListItemButton, ListItemText, Paper, Stack, TextField, Typography } from '@mui/material'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ApiError, isEmailNotVerified, type ApiRequest, type Organization, type Page } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
@@ -15,8 +15,9 @@ import { usePagedSearch } from './usePagedSearch'
 
 type ArchivedOrganization = { id: string; name: string; version: number }
 
-export function Organizations({ api, subject, email, emailVerified, verificationContinued = false }: {
+export function Organizations({ api, subject, email, emailVerified, verificationContinued = false, onVerificationWaitChange }: {
   api: ApiRequest; subject: string; email?: string; emailVerified: boolean | undefined; verificationContinued?: boolean
+  onVerificationWaitChange?: (waiting: boolean) => void
 }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -31,6 +32,11 @@ export function Organizations({ api, subject, email, emailVerified, verification
   })
   const unregistered = profile.error instanceof ApiError && profile.error.status === 404 &&
     profile.error.problemType === 'urn:identity:errors:user-inaccessible'
+  const waitingForVerification = unregistered && emailVerified === false && !verificationContinued
+  useEffect(() => {
+    onVerificationWaitChange?.(waitingForVerification)
+    return () => onVerificationWaitChange?.(false)
+  }, [onVerificationWaitChange, waitingForVerification])
   const organizations = useQuery({
     queryKey: ['organizations', subject, 'list', search.search, search.cursor],
     queryFn: ({ signal }) => {
@@ -95,7 +101,7 @@ export function Organizations({ api, subject, email, emailVerified, verification
 
   if (profile.isLoading) return <CircularProgress aria-label="Loading organizations" />
   if (profile.error && !unregistered) return <ErrorAlert error={profile.error} />
-  if (unregistered && emailVerified === false && !verificationContinued) return (
+  if (waitingForVerification) return (
     <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
       <Typography component="h1" variant="h4">Verify your email</Typography>
       <VerificationHelp action="creating your organization" signup email={email} />
