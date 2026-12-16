@@ -6,7 +6,7 @@
 - PowerShell 7 for the commands and validation scripts below.
 - Windows SQL Server LocalDB or another SQL Server instance for local development; Docker with Linux containers is required for integration tests and the container-based hosts.
 - An Auth0 tenant and a separate browser/native application to obtain end-user tokens.
-- For invitations: a SendGrid account, an HTTPS acceptance frontend, and access to Azure Key Vault using managed identity or the explicitly enabled Development-only Azure CLI option.
+- For invitations or managed verification: a SendGrid account, an HTTPS frontend, and access to Azure Key Vault using managed identity or the explicitly enabled Development-only Azure CLI option.
 - For infrastructure checks: the Terraform CLI version pinned in [CI](../.github/workflows/ci.yml).
 
 ## Local setup
@@ -235,14 +235,19 @@ The API and worker are separate hosts: configure each independently. Feature fla
 | `Iam:Issuer`, `Iam:Audience` | Exact trusted Auth0 issuer and API Identifier |
 | `Iam:Auth0ManagementIssuer` | Canonical Auth0 tenant HTTPS origin for the Management API audience; omit when it matches `Iam:Issuer` |
 | `Iam:Auth0ClientId`, `Iam:Auth0ClientSecret` | Server-only Management API profile-read credentials |
-| `Iam:VerificationEmailResendEnabled` | Enables verification-email requests; defaults to `false` |
-| `Iam:Auth0VerificationEmailClientId` | Optional SPA client ID used to select the verification-email redirect |
+| `Iam:Auth0InvitationConnection` | Optional exact Auth0 database connection name for invitation account guidance; for Compose, set `Iam__Auth0InvitationConnection` in the host environment |
+| `Iam:ManagedVerificationEnabled` | Enables application-managed verification endpoints; defaults to `false` |
+| `Iam:VerificationSpaOrigin` | Exact HTTPS SPA origin for managed links and ticket returns |
+| `Iam:VerificationAuth0ClientId`, `Iam:VerificationAuth0ClientSecret` | Server-only ticket-client credentials; grant `create:user_tickets` |
+| `Iam:VerificationSendGridApiKey`, `Iam:VerificationSenderEmail`, `Iam:VerificationTemplateId` | Managed verification sending key, verified sender, and active SendGrid dynamic template ID |
+| `Iam:VerificationEmailResendEnabled` | Enables the separate legacy Auth0 verification-job endpoint; defaults to `false` and is not required for managed resend |
+| `Iam:Auth0VerificationEmailClientId` | Optional SPA client ID for the legacy verification-job endpoint |
 | `Iam:TenantMfaRequired` | Enforces MFA for protected actions; defaults to `true`, but is `false` in local Development |
 | `Iam:TenantMfaClaimNamespace`, `Iam:TenantMfaAllowedClients` | Action namespace and allowed end-user Client IDs |
 | `Iam:InvitationsEnabled` | Enables invitation routes and services |
-| `Iam:KeyVaultUri`, `Iam:KeyVaultInvitationKeySecretName` | Invitation key location |
+| `Iam:KeyVaultUri`, `Iam:KeyVaultInvitationKeySecretName` | Encryption key location for invitations and managed verification |
 | `Iam:KeyVaultManagedIdentityClientId` | Optional user-assigned Key Vault identity; omitted means system-assigned |
-| `Iam:KeyVaultUseAzureCliCredential` | Explicitly use Azure CLI for the invitation key in Development only; defaults to `false` |
+| `Iam:KeyVaultUseAzureCliCredential` | Explicitly use Azure CLI for the encryption key in Development only; defaults to `false` |
 | `Health:ManagementPort` | Required outside Development when IAM is enabled; configure its listener and network isolation separately |
 | `Worker:InvitationDeliveryEnabled` | Enables the invitation delivery processor |
 | `Worker:KeyVaultUri`, `Worker:InvitationKeySecretName` | Same invitation key location as the API |
@@ -263,7 +268,8 @@ Restart both the API and Vite after changing their settings. Local invitation
 delivery additionally needs a local worker, the local SQL database, a suitable
 HTTPS acceptance URL, and its own configured access to the invitation key and
 SendGrid. Separating Auth0 connections alone does not require a different
-SendGrid template.
+SendGrid template. Managed verification uses a separate active verification
+template and API-side configuration; see the [managed verification setup](auth0.md#optional-managed-verification-handoff).
 
 The hosted development API and worker must point to the same provisioned
 development SQL database using their respective restricted identities. If

@@ -6,7 +6,7 @@
 
 Identity is a multi-tenant IAM backend shared by SaaS applications. The first release targets **one API, one Azure SQL Database and one worker**, primarily for invitation email and durable retries. These are deployment components, not separate domain services. Aspire or Docker Compose may support local development; neither changes the production topology. Keep the existing .NET, EF Core and observability foundation where useful, without adding infrastructure solely for architectural symmetry.
 
-Auth0 hosts login, password reset and MFA. The API owns tenant authorization and business data; Auth0 owns authentication credentials and MFA enrollment. SendGrid, or an approved equivalent, sends invitation email. An Azure deployment can use managed secrets and application monitoring. Each deployer must use their own infrastructure and provider accounts.
+Auth0 hosts login, password reset and MFA. The API owns tenant authorization and business data; Auth0 owns authentication credentials and MFA enrollment. The worker sends invitations through SendGrid, and the optional managed verification flow sends through SendGrid directly from the API. Auth0's other email-based workflows have separate delivery requirements. An Azure deployment can use managed secrets and application monitoring. Each deployer must use their own infrastructure and provider accounts.
 
 The code is organized feature-first within the API, application, contracts and persistence projects, while domain rules and shared infrastructure retain their own boundaries. Larger application features group related files by use case, not by a mandatory commands/queries or services layer. Endpoint handlers call application services or reader ports directly; there is no mediator. See the README's feature navigation and contribution pattern for where to add an operation. This organization does not imply that every workflow is already a fully isolated vertical slice or a separate deployable service.
 
@@ -15,8 +15,10 @@ flowchart LR
     User[User / application] -->|Hosted login| Auth0[Auth0]
     User -->|Bearer token| API[Identity API]
     API --> DB[(Azure SQL Database)]
+    API -->|Verification tickets and profile checks| Auth0
+    API -->|Managed verification emails| Mail[Email provider]
     Worker[Invitation worker] --> DB
-    Worker --> Mail[Email provider]
+    Worker -->|Invitation emails| Mail
     Auth0 --> Logs[Auth0 security logs]
 ```
 
@@ -28,6 +30,8 @@ API keys, webhooks, impersonation, complex platform HTTP/recovery features and c
 * MFA is a release requirement for administrators, including tenant owners and administrators and operators with administrative privileges. Enforce it in Auth0 and require trustworthy provider-issued assurance for administrative access; fail closed when it cannot be verified. Apply the same protection to other users exercising delegated administrative permissions. For test-only MVP development, `Iam:TenantMfaRequired=false` permits allowed human clients without MFA, increasing account-takeover risk; do not use real users or data in that mode.
 * Every tenant operation resolves an explicit tenant and checks current user status, organization status, active membership and permission server-side. A client-supplied tenant ID is a selector, not proof of access. Tenant-owned queries and relationships must be tenant-scoped; global query filters alone are insufficient. Prevent cross-tenant disclosure and access.
 * Onboarding, authenticated tenant discovery and invitation acceptance are explicit pre-tenant exceptions and do not grant access to existing tenant data. Onboarding and invitation acceptance require a verified identity/email from a trusted provider signal or server-side verification; failure or absence fails closed.
+* Anonymous invitation preparation is a rate-limited pre-authentication exception. It validates the invitation secret and active organization before returning recipient-specific login guidance; it never creates membership or replaces verified-identity checks during acceptance. Previously accepted invitations disclose no email during preparation.
+* Managed verification uses a short-lived encrypted handoff and checks Auth0's current profile and any invitation before continuing. The link and handoff are bearer secrets; do not put them in logs, analytics, or email tracking. Verification does not itself grant membership.
 
 ## Organizations, membership and permissions
 

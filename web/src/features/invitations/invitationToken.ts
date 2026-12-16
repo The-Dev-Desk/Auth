@@ -1,19 +1,5 @@
 const storageKey = 'identity.invitation'
-
-export const invitationVerificationChannel = 'identity.invitation-verification'
-
-export function openInvitationVerificationChannel() {
-  if (typeof BroadcastChannel === 'undefined') return null
-  try {
-    return new BroadcastChannel(invitationVerificationChannel)
-  } catch (error) {
-    if (error instanceof DOMException && (error.name === 'SecurityError' || error.name === 'NotSupportedError')) {
-      console.warn('Cross-tab invitation notifications are unavailable.', error.name)
-      return null
-    }
-    throw error
-  }
-}
+const switchKey = 'identity.invitation-switch'
 
 export function captureInvitation() {
   if (window.location.pathname !== '/invitations/accept' || !window.location.hash) return
@@ -26,6 +12,21 @@ export function getInvitation() {
   return sessionStorage.getItem(storageKey)
 }
 
+export function setInvitation(token: string) {
+  sessionStorage.setItem(storageKey, token)
+}
+
 export function clearInvitation() {
   sessionStorage.removeItem(storageKey)
+  sessionStorage.removeItem(switchKey)
+}
+
+export function markInvitationSwitch() {
+  sessionStorage.setItem(switchKey, '1')
+}
+
+export function consumeInvitationSwitch() {
+  const pending = sessionStorage.getItem(switchKey) === '1'
+  sessionStorage.removeItem(switchKey)
+  return pending && Boolean(getInvitation())
 }

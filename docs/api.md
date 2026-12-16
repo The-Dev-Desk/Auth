@@ -4,14 +4,18 @@
 
 ### Authentication and headers
 
-All `/v1` routes require HTTPS and a valid end-user bearer token. Tenant routes additionally require `X-Tenant-Id`; the header selects a tenant and does **not** grant access.
+All `/v1` routes require HTTPS. Except for `POST /v1/invitations/prepare` and
+the optional `POST /v1/verification-handoffs/resolve`, they require a valid
+end-user bearer token. These anonymous endpoints require their respective
+bearer credentials and do not grant membership. Tenant routes additionally
+require `X-Tenant-Id`; the header selects a tenant and does **not** grant access.
 Bearer authentication also checks the current local account status: a linked
 disabled account is rejected even when its token has not expired. A provider
 identity not yet linked to an account may still access onboarding.
 
 | Header | When to supply it |
 |---|---|
-| `Authorization: Bearer <access-token>` | Every `/v1` request |
+| `Authorization: Bearer <access-token>` | Every `/v1` request except invitation preparation and verification handoff resolution |
 | `X-Tenant-Id: <organization-id>` | Tenant-scoped operations |
 | `Idempotency-Key` | Onboarding, organization creation, and invitation creation; reuse the original key and request on retries |
 | `If-Match: <ETag>` | Versioned mutations; use the quoted strong ETag from a read or previous response |
@@ -88,19 +92,28 @@ Expiry must be in the future and no more than seven days away. Invitations canno
 | Area | Routes |
 |---|---|
 | Onboarding | `POST /v1/onboarding/organizations` |
-| Current user | `GET /v1/me`, `GET /v1/me/organizations`, `GET /v1/me/organizations/{organizationId}`, `GET /v1/me/archived-organizations`, `POST /v1/me/verification-email`, optional `DELETE /v1/me` |
+| Current user | `GET /v1/me`, `GET /v1/me/organizations`, `GET /v1/me/organizations/{organizationId}`, `GET /v1/me/archived-organizations`, `POST /v1/me/verification-email`, optional `POST /v1/me/verification-handoff`, optional `DELETE /v1/me` |
+| Verification | Optional `POST /v1/verification-handoffs/resolve` |
 | Organizations | `POST /v1/organizations`; `GET/PATCH /v1/organizations/{organizationId}`; `POST .../{organizationId}/archive`; `POST .../{organizationId}/restore`; `POST .../{organizationId}/ownership-transfers` |
 | Catalog | `GET /v1/capabilities`, `GET /v1/roles`, `GET /v1/permissions` |
 | Users | `GET /v1/users`; `GET /v1/users/{userId}` |
 | Memberships | `GET /v1/memberships`; `PATCH/DELETE /v1/memberships/{membershipId}` |
-| Invitations | `GET/POST /v1/invitations`; `POST /v1/invitations/{invitationId}/revoke`; `POST /v1/invitations/{invitationId}/resend`; `POST /v1/invitations/accept` |
+| Invitations | `GET/POST /v1/invitations`; `POST /v1/invitations/{invitationId}/revoke`; `POST /v1/invitations/{invitationId}/resend`; `POST /v1/invitations/prepare`; `POST /v1/invitations/accept` |
 | Audit | `GET /v1/audit-records` |
 
 `GET /v1/capabilities` reports whether invitation routes are enabled and whether
 the guarded account and organization deletion workflows are currently available.
-`POST /v1/me/verification-email` requests a verification job for the authenticated
-identity; it returns `503` when resend is disabled. See the [Auth0 guide](auth0.md#optional-verification-email-resend)
-for prerequisites, limits, and delivery limitations.
+`POST /v1/me/verification-email` is the separate legacy Auth0 verification-job
+endpoint; it returns `503` when its resend flag is disabled. It is not used by
+the managed SPA flow.
+When managed verification is enabled, `POST /v1/me/verification-handoff` sends
+to the authenticated provider identity and optionally associates a matching
+invitation. `POST /v1/verification-handoffs/resolve` accepts the opaque
+credential in its JSON body and checks the provider before returning account
+or invitation details. The first request and resends share a SQL quota with the
+legacy endpoint. See the [managed verification guide](auth0.md#optional-managed-verification-handoff)
+for configuration, limits, and delivery limitations. Treat the handoff and
+invitation as secrets; never log request bodies, email links, or provider tickets.
 
 Membership removal requires `user.delete`; other membership administration uses `membership.write`. The owner cannot be removed or assigned through ordinary role editing. Only the current owner may transfer ownership to an eligible active member. Removing the final membership leaves the account and external identity intact.
 

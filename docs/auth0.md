@@ -7,7 +7,7 @@
 1. In the Auth0 Dashboard, create an **API** with a stable Identifier, such as `https://identity-api.example.com`, and **RS256** signing. The Identifier becomes `Iam:Audience`; it is not necessarily the API's listening URL. Keep an existing Identifier unchanged unless its consumers and provider configuration are migrated together.
 2. Create a **Single Page Application** or the appropriate native/web application for your frontend. Configure its exact allowed callback URLs, logout URLs, and web origins. These belong to your frontend, not the Identity API.
 3. Use an Auth0 client SDK and **Universal Login** with the authorization code flow and PKCE for public clients. Request an access token for the API Identifier. Use the **access token**, not an ID token, when calling Identity.
-4. Enable email verification in your identity connection and verify the user's email before onboarding or invitation acceptance. The backend retrieves the trusted profile from Auth0; client-submitted email or verification flags are not accepted.
+4. Require verified email before onboarding or invitation acceptance. The backend retrieves the trusted profile from Auth0; client-submitted email or verification flags are not accepted. Configure delivery as described under [managed verification](#optional-managed-verification-handoff).
 
 If you configure a hosted-login logo, use a publicly reachable HTTPS image.
 Open the login and signup pages in a browser and confirm the logo loads; an
@@ -61,6 +61,7 @@ When local and hosted development share a tenant, separate these resources:
 | API / audience | Local API Identifier | Hosted development API Identifier |
 | Database connection | Local database connection | Hosted development database connection |
 | Profile-read client | Local machine-to-machine application | Hosted development machine-to-machine application |
+| Verification-ticket client | Local machine-to-machine application | Hosted development machine-to-machine application |
 
 Auth0 connection names cannot be renamed. Replacing a connection creates new
 Auth0 subjects: existing SQL identities and organization memberships do not
@@ -104,45 +105,168 @@ Create a separate **Machine to Machine application**, authorize it for the **Aut
 
 A machine-to-machine token is used internally for profile lookup; it is not a substitute for the human bearer token required by administrative workflows.
 
-#### Optional verification-email resend
+#### Invitation account guidance
 
-Resend is disabled by default. Before enabling `Iam:VerificationEmailResendEnabled`,
-deliberately review whether to grant the server-side Management API client
-`update:users` in addition to `read:users`. **`update:users` is a powerful
-user-update grant**, not a resend-only permission; assess its least-privilege
-impact, protect the client secret, restrict access and monitor use. Missing
-scope or provider configuration causes requests to fail rather than report
-success. Do not grant the scope to the SPA.
+Set `Iam:Auth0InvitationConnection` to the exact name of the Auth0 **database
+connection** used by the SPA in that environment. Keep local and hosted values
+separate. With `read:users`, the API validates the invitation secret and then
+looks up the email in that connection. Omit the setting to disable account
+lookup; provider failures, ambiguous results and disabled lookup return an
+unknown status rather than claiming that an account is new. An invitation
+holder can learn whether an account exists for the invited address. The
+preparation endpoint is rate limited; monitor provider usage and configure
+additional shared limits at the deployment edge for multiple replicas.
+For a Windows-hosted local API, set it and then restart the API:
 
-Configure and enable the Auth0 verification email template, provider and
-verification redirect for your environment. Point the redirect to the public
-HTTPS SPA's `/email-verification` page. Successful verification returns to the
-app; users without an available session are asked to sign in. Failed or
-ambiguous results offer a path back to the app. Ensure each environment's
-verification redirect leads to the intended SPA and database. The
-SPA and API do not treat the redirect as proof that an identity is verified.
-When environments share an Auth0 tenant, use separate SPA applications and
-configure the verification template's Redirect To field to select a fixed URL
-for each application. Auth0's redirect customization is plan- and tenant-dependent.
-For resend, set `Iam:Auth0VerificationEmailClientId` on each API to its own
-SPA's client ID; this is distinct from the Management API client ID. If omitted,
-Auth0 chooses the default application, which may redirect to a different
-environment. Restart the API after changing this setting. A localhost redirect
-works only on the computer running the local SPA.
-The
-[Auth0 verification job endpoint](https://auth0.com/docs/api/management/v2/jobs/post-verification-email)
-returns 201 when a job is created; neither that response nor this API's 202
-confirms email delivery. The endpoint accepts no target identity: it uses the
-validated bearer token's issuer and subject. The shared SQL database permits
-one request per identity and at most 100 requests in total per fixed ten-minute
-window, even across API replicas. Up to two requests per identity and 200 total
-can occur close to a window boundary. Reservations are made before contacting
-Auth0, so failed or uncertain provider requests also consume the budget. A full
-global budget blocks all identities, including new ones, until the next window.
-All replicas must share the same database;
-the existing worker cleanup removes expired quota records. Database failure
-blocks resend. Enabling the flag or changing Auth0 grants is a separate operator
-action, not performed by this application.
+```powershell
+dotnet user-secrets set 'Iam:Auth0InvitationConnection' '<local-connection-name>' --project .\src\Identity.Api\Identity.Api.csproj
+```
+
+For Compose,
+provide `Iam__Auth0InvitationConnection` in the host environment. For Azure
+Container Apps, configure `Iam__Auth0InvitationConnection` separately for the
+hosted API; the proposed Terraform configuration accepts
+`iam.auth0_invitation_connection`. Deploy the API version containing the
+preparation endpoint before expecting account guidance to work.
+
+The SPA passes the invited email as `login_hint` and a fixed
+`ext-invitation` value of `existing` or `new`. The hint is visible in the
+authorization URL and may be changed by the user; it is not an authorization
+signal. Avoid recording authorization query strings. The API independently
+verifies the authenticated provider email and invitation secret on acceptance.
+If an invitation or verification request needs interactive sign-in again, the
+SPA also supplies the email as a hint when it is available. If invitation
+preparation fails, the invited email may not be available for that recovery.
+
+Hosted contextual messages are deferred and are not deployed by this project.
+If you choose to display messages around the hosted widget, add the following
+conditional to the existing [Universal Login page template](https://auth0.com/docs/customize/login-pages/universal-login/customize-templates),
+scoped to the intended SPA client IDs. Preserve the existing `auth0:head`,
+`auth0:widget`, branding and unrelated customizations:
+
+```liquid
+{% if application.id == 'REPLACE_WITH_SPA_CLIENT_ID' %}
+  {% if prompt.name == 'login' and transaction.params.ext-invitation == 'existing' %}
+    <p>An account already exists for this email. Sign in to continue.</p>
+  {% elsif prompt.name == 'signup' and transaction.params.ext-invitation == 'new' %}
+    <p>Create an account to continue.</p>
+  {% endif %}
+{% endif %}
+```
+
+Page templates require an Auth0 custom domain and apply tenant-wide. Review
+and back up the shared template before changing it, include each intended SPA
+client explicitly, and test the login, signup, MFA and consent screens in each
+environment. The application does not deploy this template automatically.
+
+#### Optional managed verification handoff
+
+The managed flow is disabled by default and requires coordinated API, SPA,
+Auth0, and SendGrid configuration. It sends a branded verification email from
+the API, carries an encrypted, 24-hour handoff in the email URL fragment, and
+checks Auth0's current profile before returning the account or invitation.
+The invitation is revalidated and remains subject to authenticated acceptance.
+The URL fragment, handoff credential, provider ticket, and invitation are
+secrets: do not log them or enable email click tracking.
+
+1. Use a dedicated SendGrid key restricted to Mail Send and a verified sender.
+   If your SendGrid account cannot issue restricted keys, a full-access key
+   grants broader account privileges; use it only after explicitly accepting
+   that risk and protect and monitor it accordingly. Create an active dynamic
+   template with `verification_url`
+   in its HTML and plain-text versions. The sample
+   [verification template](../infra/sendgrid/verification-template.html) uses
+   a placeholder logo: replace it with your own publicly accessible HTTPS logo
+   and branding. Use `{{verification_url}}` in HTML and
+   `{{{verification_url}}}` in plain text. The application disables click and
+   open tracking on each message. Activate the version and test actual delivery.
+2. Create a separate server-only Auth0 Management API client for ticket creation
+   and grant it only `create:user_tickets`. This is a powerful permission: it
+   also permits creating password-reset tickets, so protect and monitor its
+   credentials. The existing profile client retains `read:users`; do not grant
+   either management permission to the SPA.
+   The tenant must support the ticket's fixed `result_url`; test a successful
+   verification and reuse in each environment. Use separate ticket clients for
+   local and hosted development even if they share an Auth0 tenant. This flow
+   does not need `update:users` or an Auth0 email delivery provider.
+3. Configure `Iam:ManagedVerificationEnabled=true`,
+   `Iam:VerificationSpaOrigin` as that environment's HTTPS SPA origin,
+   `Iam:VerificationSenderEmail`, `Iam:VerificationTemplateId`, and
+   `Iam:VerificationAuth0ClientId`. Supply `Iam:VerificationAuth0ClientSecret`
+   and `Iam:VerificationSendGridApiKey` through a secret store, not source control.
+   Configure the existing `Iam:KeyVaultUri`,
+   `Iam:KeyVaultInvitationKeySecretName`, and appropriate Key Vault identity
+   even when invitations are disabled. Keep old key versions available for at
+   least the handoff lifetime during rotation. For hosted secret references,
+   give the API identity secret-scoped read access to each referenced credential
+   and to the encryption key. Configure and verify the references on the host;
+   merely creating secrets and granting access does not inject their values.
+4. Build the matching SPA with `VITE_MANAGED_VERIFICATION_ENABLED=true` and
+   configure its Auth0 callback, logout URL, and web origin. For local testing,
+   use the documented HTTPS Vite setup; a localhost link only works on that
+   machine. The API and SPA flags must agree.
+5. To avoid duplicate signup messages, disable **Verify email on sign up** for
+   the applicable database connection under **Authentication > Database >
+   Attributes > Email > Configure** only after coordinating the replacement
+   with all affected applications. Disabling automatic delivery is not a
+   substitute for the API's verified-email checks. Test owner and invitation
+   signup, delivery, resend, another browser tab, different signed-in accounts,
+   expired sessions, and reused and expired links in each environment.
+
+The managed SPA requests the first email automatically during signup or
+invitation verification and offers resend. Both use the managed endpoint;
+`Iam:VerificationEmailResendEnabled` and `Iam:Auth0VerificationEmailClientId`
+apply only to the separate legacy Auth0 verification-job endpoint. Managed
+delivery uses the ticket client's `create:user_tickets` permission, not the
+legacy endpoint's `update:users` permission. Do not enable the legacy endpoint
+without independently reviewing its provider configuration and permissions.
+
+Both delivery endpoints share a SQL quota: two requests per identity and 100
+total per fixed ten-minute window across replicas sharing that database. This
+allows an immediate resend after the initial request. Up to four per identity
+and 200 total can occur close to a window boundary.
+Reservations happen before provider calls, so failures consume budget. Database
+failure blocks requests; the worker's existing cleanup removes expired quota
+records. A full global budget blocks all identities until the next window.
+When limited, the API reports the seconds to the next window in `Retry-After`;
+the SPA displays a countdown and enables resend again when it ends. Other
+limits or provider failures can still prevent a subsequent request.
+
+The API submits directly to SendGrid; `202` is not proof of inbox delivery and
+there is no durable automatic retry. A failed submission consumes the same
+shared ten-minute quota described above. The user can retry after the quota
+window. Account-switch notifications are limited to app windows in the same
+browser profile and origin; previously issued access tokens are not revoked by
+the notification.
+
+Auth0's email provider is separate from application-managed SendGrid delivery.
+Other Auth0 workflows, including password resets and email-based MFA, may
+still need a properly configured provider; disabling it affects those flows.
+Auth0's built-in provider is for testing and is subject to provider limitations.
+Test account recovery and MFA independently before release.
+
+For local .NET hosting, store the API's two verification credentials using
+user secrets (which are unencrypted and development-only), and configure the
+non-secret settings in your ignored local configuration. For example, from
+the repository root:
+
+```powershell
+$secret = Read-Host -MaskInput 'Auth0 verification-ticket client secret'
+@{ Iam = @{ VerificationAuth0ClientSecret = $secret } } | ConvertTo-Json | dotnet user-secrets set --project .\src\Identity.Api\Identity.Api.csproj
+$secret = Read-Host -MaskInput 'SendGrid verification Mail Send API key'
+@{ Iam = @{ VerificationSendGridApiKey = $secret } } | ConvertTo-Json | dotnet user-secrets set --project .\src\Identity.Api\Identity.Api.csproj
+$secret = $null
+dotnet user-secrets set 'Iam:ManagedVerificationEnabled' 'true' --project .\src\Identity.Api\Identity.Api.csproj
+```
+
+Set `VITE_MANAGED_VERIFICATION_ENABLED=true` in the ignored `web\.env.local`
+and restart both hosts. Supply the other settings listed above, including the
+correct HTTPS local SPA origin and Development-only Key Vault access described
+in the [local guide](local-development.md#configuration-reference).
+Compose does not currently pass the managed-verification settings into the API
+container; configure a suitable container override and secret injection before
+using this flow there. Terraform does not yet wire these settings or their
+secret references; do not assume an apply enables managed verification.
 
 ### 3. Configure the MFA policy
 

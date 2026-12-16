@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import axe from 'axe-core'
-import { MemoryRouter } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ApiError, type ApiRequest } from '../../shared/api'
 import { Organizations } from './Organizations'
@@ -176,6 +176,66 @@ it('onboards an unregistered identity with an idempotency key', async () => {
     body: { organizationName: 'Example' },
     idempotencyKey: expect.any(String),
   })))
+})
+
+it('does not fetch organization lists while completing onboarding and reloads them on return', async () => {
+  let finishProfile: ((value: { id: string }) => void) | undefined
+  let created = false
+  const mockApi = vi.fn(async (path: string, _options?: Parameters<ApiRequest>[1]) => {
+    if (path === '/me') {
+      if (!created) throw new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found')
+      return await new Promise<{ id: string }>((resolve) => { finishProfile = resolve })
+    }
+    if (path === '/onboarding/organizations') {
+      created = true
+      return { organizationId: 'new-org' }
+    }
+    if (path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null }
+    if (path.startsWith('/me/organizations')) return { items: [{ id: 'new-org', name: 'Example', role: 'Owner' }], nextCursor: null }
+    throw new Error(`Unexpected request: ${path}`)
+  })
+  const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => await mockApi(path, options) as T
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter><Routes>
+    <Route path="/" element={<Organizations api={api} subject="test-subject" emailVerified verificationContinued />} />
+    <Route path="/organizations/:id" element={<Link to="/">All organizations</Link>} />
+  </Routes></MemoryRouter></QueryClientProvider>)
+
+  fireEvent.change(await screen.findByRole('textbox', { name: /Organization name/ }), { target: { value: 'Example' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
+  await waitFor(() => expect(finishProfile).toBeDefined())
+  act(() => { client.setQueryData(['profile', 'test-subject'], { id: 'user' }) })
+  expect(await screen.findByText('Opening your organization…')).toBeTruthy()
+  expect(mockApi.mock.calls.map(([path]) => path)).not.toEqual(expect.arrayContaining([
+    expect.stringMatching(/^\/me\/(archived-)?organizations/),
+  ]))
+
+  await act(async () => { finishProfile?.({ id: 'user' }) })
+  fireEvent.click(await screen.findByRole('link', { name: 'All organizations' }))
+  expect(await screen.findByText('Example')).toBeTruthy()
+  expect(mockApi).toHaveBeenCalledWith(expect.stringContaining('/me/organizations?'), expect.anything())
+})
+
+it('refreshes the organization list after an existing user creates an organization', async () => {
+  const mockApi = vi.fn(async (path: string, _options?: Parameters<ApiRequest>[1]) => {
+    if (path === '/me') return { id: 'user' }
+    if (path === '/organizations') return { organizationId: 'new-org' }
+    if (path.startsWith('/me/organizations') || path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null }
+    throw new Error(`Unexpected request: ${path}`)
+  })
+  const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => await mockApi(path, options) as T
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter><Routes>
+    <Route path="/" element={<Organizations api={api} subject="test-subject" emailVerified />} />
+    <Route path="/organizations/:id" element={<p>Organization created</p>} />
+  </Routes></MemoryRouter></QueryClientProvider>)
+
+  expect(await screen.findByText("You don't have any available organizations.")).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
+  fireEvent.change(screen.getByRole('textbox', { name: /Organization name/ }), { target: { value: 'Example' } })
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create organization' }))
+  expect(await screen.findByText('Organization created')).toBeTruthy()
+  expect(mockApi.mock.calls.filter(([path]) => path.startsWith('/me/organizations?')).length).toBeGreaterThanOrEqual(2)
 })
 
 it('explains how to recover when onboarding finds a registered email', async () => {

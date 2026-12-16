@@ -62,9 +62,27 @@ screen. Before verification, the app displayed the verification screen rather
 than the organization form. First
 organization creation and the revised verification flow remain to be tested
 in the deployed environment. The revised resend action also requires the
-operator configuration in the [Auth0 guide](auth0.md#optional-verification-email-resend).
+operator configuration in the [Auth0 guide](auth0.md#optional-managed-verification-handoff).
 This test preceded the replacement of the shared Auth0 database connection;
 repeat signup and verification for each current environment.
+
+**Managed verification follow-up (2026-12-16):** Local provider testing
+exercised branded delivery, resend after rate limiting, new invitee signup and
+acceptance, verified invitee acceptance, account switching, and another app
+tab's sign-out notice. This does not cover every failure or establish production
+readiness. Actual expired-session behavior, expired and revoked links, provider
+failures, and the complete owner and invitation journeys need further testing.
+
+The managed flow and associated frontend changes are local and not yet deployed
+to hosted development. Automatic Auth0 signup emails have been disabled for the
+local and hosted development database connections. The hosted development API
+has verification settings and secret references prepared, but the matching
+API and SPA images still need deployment with the SPA build flag enabled.
+Until then, hosted development does not have the intended verification
+delivery. The Auth0 email provider is a separate
+dependency for other workflows such as password reset and email MFA: verify
+their delivery and recovery after any provider change. Secret provisioning and
+access grants alone do not configure a running deployment.
 
 ### Functional criteria and current gaps
 
@@ -120,6 +138,11 @@ pointer to protected evidence in the appropriate private operations records.
 - [ ] Verify signup, email verification, sign-in, and invitation acceptance
   with real provider integrations and authorized test accounts. Confirm the
   invited address matches the verified identity.
+- [ ] Configure the API, ticket client, SendGrid sender and active verification
+  template, key access, and matching SPA build for each environment. Test
+  resend, another tab, different accounts, expired sessions, reused, expired
+  and revoked links, provider failures, and actual email delivery. Verify Auth0
+  password recovery and email MFA separately where used.
 - [ ] Verify the role matrix and tenant isolation, ownership and membership removal
   rules, invitation authorization, and concurrency behavior using restricted
   identities.

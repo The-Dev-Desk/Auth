@@ -112,6 +112,9 @@ resource "azurerm_container_app" "api" {
           var.iam == null ? {} : (var.iam.auth0_management_issuer == null ? {} : {
             Iam__Auth0ManagementIssuer = var.iam.auth0_management_issuer
           }),
+          var.iam == null ? {} : (var.iam.auth0_invitation_connection == null ? {} : {
+            Iam__Auth0InvitationConnection = var.iam.auth0_invitation_connection
+          }),
           var.invitation_delivery == null ? {} : {
             Iam__KeyVaultUri                     = azurerm_key_vault.main.vault_uri
             Iam__KeyVaultManagedIdentityClientId = azurerm_user_assigned_identity.runtime["api"].client_id

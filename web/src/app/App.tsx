@@ -2,25 +2,83 @@ import { useAuth0 } from '@auth0/auth0-react'
 import { Alert, AppBar, Box, Button, Container, Stack, Toolbar, Typography } from '@mui/material'
 import { useIsFetching, useIsMutating, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, Route, Routes, useLocation, useMatch } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { brand } from '../brand'
 import { AccountDeletion } from '../features/account/AccountDeletion'
-import { AcceptInvitation } from '../features/invitations/AcceptInvitation'
-import { clearInvitation, getInvitation } from '../features/invitations/invitationToken'
+import { InvitationAccountGate } from '../features/invitations/InvitationAccountGate'
+import { InvitationSignIn } from '../features/invitations/InvitationSignIn'
+import { clearInvitation, consumeInvitationSwitch, getInvitation } from '../features/invitations/invitationToken'
 import { OrganizationPage } from '../features/organizations/OrganizationPage'
 import { Organizations } from '../features/organizations/Organizations'
 import { ApiError, createApi } from '../shared/api'
-import { LoadingState } from '../shared/LoadingState'
+import { TransitionLoading } from '../shared/TransitionLoading'
+import { notifySessionSwitch, watchSessionSwitch } from '../shared/sessionSwitch'
+import { clearVerifiedHandoff, getVerifiedHandoff, type VerifiedHandoff } from '../features/onboarding/verificationHandoff'
 
 export function App() {
   const { isLoading, isAuthenticated, error, getAccessTokenSilently, loginWithRedirect, logout, user } = useAuth0()
   const location = useLocation()
+  const navigate = useNavigate()
   const organizationRoute = useMatch('/organizations/:organizationId')
   const [signInError, setSignInError] = useState(false)
   const [signupRestartError, setSignupRestartError] = useState(false)
+  const [authTransition, setAuthTransition] = useState<'signin' | 'signup' | null>(null)
   const [waitingForVerification, setWaitingForVerification] = useState(false)
+  const [onboardingTransition, setOnboardingTransition] = useState(false)
+  const [invitationTransition, setInvitationTransition] = useState(false)
+  const [signedOutElsewhere, setSignedOutElsewhere] = useState(false)
+  const [sessionCoordinationError, setSessionCoordinationError] = useState(false)
+  const [verificationHandoff, setVerificationHandoff] = useState<VerifiedHandoff | null | 'invalid'>(() => {
+    try { return getVerifiedHandoff() } catch { return 'invalid' }
+  })
+  const [handoffError, setHandoffError] = useState(false)
+  const [handoffAttempt, setHandoffAttempt] = useState(0)
+  const handoffStarted = useRef(false)
   const signupRestartStarted = useRef(false)
+  useEffect(() => {
+    if (location.pathname === '/' && consumeInvitationSwitch())
+      void navigate('/invitations/accept', { replace: true })
+  }, [location.pathname, navigate])
   const queryClient = useQueryClient()
+  useEffect(() => {
+    if (!verificationHandoff || verificationHandoff === 'invalid' || isLoading || error || handoffStarted.current) return
+    if (isAuthenticated && !user?.sub) return
+    handoffStarted.current = true
+    void (async () => {
+      try {
+        if (isAuthenticated && user?.sub === verificationHandoff.subject) {
+          clearVerifiedHandoff()
+          setVerificationHandoff(null)
+          return
+        }
+        const returnTo = verificationHandoff.invitation
+          ? '/invitations/accept?verification=complete' : '/?verification=complete'
+        if (isAuthenticated) {
+          notifySessionSwitch()
+          queryClient.clear()
+          await logout({ logoutParams: { returnTo: window.location.origin } })
+        } else {
+          await loginWithRedirect({
+            appState: { returnTo },
+            authorizationParams: { login_hint: verificationHandoff.email },
+          })
+        }
+      } catch {
+        setHandoffError(true)
+      }
+    })()
+  }, [error, handoffAttempt, isAuthenticated, isLoading, loginWithRedirect, logout, queryClient, user?.sub, verificationHandoff])
+  useEffect(() => {
+    try {
+      return watchSessionSwitch(() => {
+        clearInvitation()
+        queryClient.clear()
+        setSignedOutElsewhere(true)
+      }, () => setSessionCoordinationError(true))
+    } catch {
+      queueMicrotask(() => setSessionCoordinationError(true))
+    }
+  }, [queryClient])
   const profileFetching = useIsFetching({ queryKey: ['profile', user?.sub], exact: true }) > 0
   const selectedKey = ['organizations', user?.sub, 'selected', organizationRoute?.params.organizationId]
   const selectedFetching = useIsFetching({ queryKey: selectedKey, exact: true }) > 0
@@ -40,13 +98,53 @@ export function App() {
       .catch(() => setSignupRestartError(true))
   }, [error, isAuthenticated, isLoading, loginWithRedirect, restartSignup])
 
-  if (isLoading) return <Container sx={{ py: 6 }}><LoadingState label="Loading your account" /></Container>
+  if (isLoading) return <TransitionLoading label="Getting things ready" />
   if (error) return <Container sx={{ py: 6 }}><Alert severity="error">{error.message}</Alert></Container>
+  if (verificationHandoff === 'invalid') return (
+    <Container component="main" maxWidth="sm" sx={{ py: 6 }}>
+      <Alert severity="error">Unable to read the verification result. Open your verification email again.</Alert>
+    </Container>
+  )
+  if (verificationHandoff && isAuthenticated && !user?.sub)
+    return <Container sx={{ py: 6 }}><Alert severity="error">Your authenticated identity has no subject.</Alert></Container>
+  if (verificationHandoff && handoffError) return (
+    <Container component="main" maxWidth="sm" sx={{ py: 6 }}>
+      <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
+        <Alert severity="error">Unable to continue with the verified account. Please try again.</Alert>
+        <Button onClick={() => { handoffStarted.current = false; setHandoffError(false); setHandoffAttempt(value => value + 1) }}>Try again</Button>
+      </Stack>
+    </Container>
+  )
+  if (verificationHandoff) return <TransitionLoading label="Continuing with your verified account" />
+  if (signedOutElsewhere) return (
+    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', py: { xs: 6, sm: 9 } }}>
+      <Container maxWidth="sm">
+        <Box component="main" sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 3, sm: 5 } }}>
+          <Stack spacing={3} sx={{ alignItems: 'flex-start' }}>
+            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+              <Box component="img" src={brand.markUrl} alt="" sx={{ width: 36, height: 36 }} />
+              <Typography variant="h6">{brand.name}</Typography>
+            </Stack>
+            <Typography component="h1" variant="h4">You've been signed out</Typography>
+            <Typography>A sign-in with another account was started. Sign in to continue.</Typography>
+            {signInError && <Alert severity="error">Unable to start sign-in. Please try again.</Alert>}
+            <Button variant="contained" onClick={() => {
+              setSignInError(false)
+              void loginWithRedirect({ appState: { returnTo: '/' }, authorizationParams: { prompt: 'login' } })
+                .catch(() => setSignInError(true))
+            }}>Sign in</Button>
+          </Stack>
+        </Box>
+      </Container>
+    </Box>
+  )
 
   const returnTo = location.pathname === '/invitations/accept' ? location.pathname : '/'
   const profileState = user?.sub ? queryClient.getQueryState(['profile', user.sub]) : undefined
   const profileLoading = location.pathname === '/' && isAuthenticated && !!user?.sub &&
     (profileFetching || !profileState || profileState.status === 'pending')
+  const initialProfileLoading = location.pathname === '/' && isAuthenticated && !!user?.sub &&
+    (!profileState || profileState.status === 'pending')
   const selectedState = queryClient.getQueryState(selectedKey)
   const organizationLoading = !!organizationRoute && isAuthenticated && !!user?.sub &&
     (selectedFetching || !selectedState || selectedState.status === 'pending')
@@ -55,17 +153,39 @@ export function App() {
   const unverifiedOnboarding = location.pathname === '/' && !verificationSignIn && user?.email_verified === false &&
     profileState?.error instanceof ApiError && profileState.error.problemType === 'urn:identity:errors:user-inaccessible'
   const isRestartingSignup = restartSignup && !isAuthenticated && !signupRestartError
+  const fullPageTransition = initialProfileLoading || onboardingTransition || invitationTransition ||
+    (returnTo === '/invitations/accept' && acceptingInvitation)
   const signInAfterVerification = async () => {
     setSignInError(false)
+    setAuthTransition('signin')
     try {
       await loginWithRedirect({ appState: { returnTo: '/?verification=complete' } })
     } catch {
       setSignInError(true)
+    } finally {
+      setAuthTransition(null)
     }
   }
+  const startAuthorization = async (signup: boolean) => {
+    setSignInError(false)
+    setAuthTransition(signup ? 'signup' : 'signin')
+    try {
+      await loginWithRedirect({
+        appState: { returnTo },
+        ...(signup ? { authorizationParams: { screen_hint: 'signup' } } : {}),
+      })
+    } catch {
+      setSignInError(true)
+    } finally {
+      setAuthTransition(null)
+    }
+  }
+  if (isRestartingSignup) return <TransitionLoading label="Starting signup" />
+  if (authTransition) return <TransitionLoading label={authTransition === 'signup' ? 'Starting signup' : 'Opening sign-in'} />
+
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-      <AppBar position="static" color="transparent" elevation={0} sx={{ bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}>
+      {!fullPageTransition && <AppBar position="static" color="transparent" elevation={0} sx={{ bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}>
         <Container maxWidth="md">
           <Toolbar disableGutters sx={{ minHeight: { xs: 72, sm: 80 } }}>
             <Box component={Link} to="/" aria-label={`${brand.name} home`} sx={{ flexGrow: 1, display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0, color: 'text.primary', textDecoration: 'none' }}>
@@ -80,10 +200,11 @@ export function App() {
             }}>Sign out</Button>}
           </Toolbar>
         </Container>
-      </AppBar>
-      <Container component="main" maxWidth="md" sx={{ px: { xs: 2, sm: 3 }, py: { xs: 3, sm: 7 } }}>
-        <Box sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 2, sm: 5 }, minWidth: 0 }}>
-          {verificationSignIn && getInvitation() ? <Navigate to="/invitations/accept?verification=complete" replace /> : isRestartingSignup ? <LoadingState label="Starting signup" /> : verificationSignIn && !isAuthenticated ? (
+      </AppBar>}
+      <Container component="div" role={fullPageTransition ? undefined : 'main'} maxWidth={fullPageTransition ? false : 'md'}
+        sx={{ px: fullPageTransition ? '0 !important' : { xs: 2, sm: 3 }, py: fullPageTransition ? 0 : { xs: 3, sm: 7 } }}>
+        <Box sx={fullPageTransition ? { minWidth: 0 } : { bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 2, sm: 5 }, minWidth: 0 }}>
+          {verificationSignIn && getInvitation() ? <Navigate to="/invitations/accept?verification=complete" replace /> : verificationSignIn && !isAuthenticated ? (
             <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
               <Typography component="h1" variant="h4">Continue to sign in</Typography>
               <Typography>Sign in to continue setting up your account.</Typography>
@@ -91,7 +212,7 @@ export function App() {
               {signInError && <Alert severity="error">Unable to start sign-in. Please try again.</Alert>}
               <Button variant="contained" onClick={() => void signInAfterVerification()}>Sign in</Button>
             </Stack>
-          ) : !isAuthenticated ? (
+          ) : !isAuthenticated && returnTo === '/invitations/accept' ? <InvitationSignIn /> : !isAuthenticated ? (
             <Stack spacing={3} sx={{ alignItems: 'flex-start', maxWidth: 620 }}>
               <Typography component="h1" variant="h4" sx={{ fontSize: { xs: '2rem', sm: '2.75rem' }, lineHeight: 1.15, letterSpacing: '-0.04em' }}>
                 {returnTo === '/invitations/accept' ? "You've been invited" : `Welcome to ${brand.name}`}
@@ -102,25 +223,30 @@ export function App() {
                   : 'Sign in or create an account to manage your organizations.'}
               </Typography>
               {signupRestartError && <Alert severity="error">Unable to start signup. Please try again.</Alert>}
+              {signInError && <Alert severity="error">Unable to continue. Please try again.</Alert>}
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ width: { xs: '100%', sm: 'auto' }, pt: 1 }}>
-                <Button variant="contained" size="large" onClick={() => void loginWithRedirect({ appState: { returnTo } })}>Sign in</Button>
-                <Button variant="outlined" size="large" onClick={() => void loginWithRedirect({ appState: { returnTo }, authorizationParams: { screen_hint: 'signup' } })}>Create account</Button>
+                <Button variant="contained" size="large" onClick={() => void startAuthorization(false)}>Sign in</Button>
+                <Button variant="outlined" size="large" onClick={() => void startAuthorization(true)}>Create account</Button>
               </Stack>
             </Stack>
           ) : !user?.sub ? <Alert severity="error">Your authenticated identity has no subject.</Alert> : (
             <>
+            {sessionCoordinationError && <Alert severity="warning">This browser cannot notify other tabs when accounts change.</Alert>}
             {restartSignup && <Alert severity="error">Unable to start signup. Sign out and try again.</Alert>}
             <Routes>
               <Route path="/" element={<>
-                <Organizations api={api} subject={user.sub} email={user.email} emailVerified={user.email_verified} verificationContinued={verificationSignIn} onVerificationWaitChange={setWaitingForVerification} />
-                <AccountDeletion api={api} subject={user.sub} signOut={async () => {
+                {verificationSignIn && !getInvitation() && <Alert severity="info" sx={{ mb: 2 }}>
+                  If you were invited to an organization, return to your invitation tab or reopen the invitation email to continue.
+                </Alert>}
+                <Organizations api={api} subject={user.sub} email={user.email} emailVerified={user.email_verified} verificationContinued={verificationSignIn} onVerificationWaitChange={setWaitingForVerification} onOnboardingTransitionChange={setOnboardingTransition} />
+                <Box sx={{ display: fullPageTransition ? 'none' : undefined }}><AccountDeletion api={api} subject={user.sub} signOut={async () => {
                   clearInvitation()
                   queryClient.clear()
                   await logout({ logoutParams: { returnTo: window.location.origin } })
-                }} />
+                }} /></Box>
               </>} />
               <Route path="/organizations/:organizationId" element={<OrganizationPage api={api} subject={user.sub} />} />
-              <Route path="/invitations/accept" element={<AcceptInvitation api={api} subject={user.sub} email={user.email} emailVerified={user.email_verified} />} />
+              <Route path="/invitations/accept" element={<InvitationAccountGate api={api} subject={user.sub} email={user.email} emailVerified={user.email_verified} onTransitionChange={setInvitationTransition} />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
             </>

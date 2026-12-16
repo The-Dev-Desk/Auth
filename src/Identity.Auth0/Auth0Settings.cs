@@ -9,9 +9,10 @@ public sealed class Auth0Settings
     /// <param name="clientSecret">The management API client secret.</param>
     /// <param name="managementIssuer">The canonical Auth0 tenant origin, or null to use the issuer.</param>
     /// <param name="verificationEmailClientId">The application used for verification emails, or null for Auth0's default.</param>
+    /// <param name="invitationConnection">The database connection used for invited accounts, or null to disable lookup.</param>
     /// <exception cref="ArgumentException">An issuer is invalid, or the client identifier or secret is null or whitespace.</exception>
     public Auth0Settings(string issuer, string clientId, string clientSecret, string? managementIssuer = null,
-        string? verificationEmailClientId = null)
+        string? verificationEmailClientId = null, string? invitationConnection = null)
     {
         if (!Auth0IssuerValidation.IsValid(issuer))
         {
@@ -28,12 +29,15 @@ public sealed class Auth0Settings
 
         if (verificationEmailClientId is not null)
             ArgumentException.ThrowIfNullOrWhiteSpace(verificationEmailClientId);
+        if (invitationConnection is not null)
+            ArgumentException.ThrowIfNullOrWhiteSpace(invitationConnection);
 
         Issuer = issuer;
         ManagementAudience = (managementIssuer ?? issuer) + "api/v2/";
         ClientId = clientId;
         ClientSecret = clientSecret;
         VerificationEmailClientId = verificationEmailClientId;
+        InvitationConnection = invitationConnection;
     }
 
     /// <summary>Gets the Auth0 issuer origin.</summary>
@@ -48,4 +52,6 @@ public sealed class Auth0Settings
     internal string ClientSecret { get; }
     /// <summary>Gets the application identifier for verification emails.</summary>
     internal string? VerificationEmailClientId { get; }
+    /// <summary>Gets the database connection used for invitation account discovery.</summary>
+    internal string? InvitationConnection { get; }
 }

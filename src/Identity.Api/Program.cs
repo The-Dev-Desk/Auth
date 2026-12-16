@@ -105,6 +105,8 @@ public class Program
             app.UseRateLimiter();
             app.MapOnboarding();
             app.MapCurrentUser();
+            if (builder.Configuration.GetValue<bool>("Iam:ManagedVerificationEnabled"))
+                app.MapVerificationHandoffs();
             app.MapOrganizations();
             app.MapOrganizationMutations();
             var accountDeletionMapped = accountDeletionEnabled && app.MapDevelopmentAccountDeletion();

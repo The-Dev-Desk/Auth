@@ -244,19 +244,20 @@ variable "development_registry" {
 variable "iam" {
   description = "Optional API identity configuration. Null keeps IAM disabled until the ingress proxy trust boundary is verified."
   type = object({
-    issuer                  = string
-    auth0_management_issuer = optional(string)
-    audience                = string
-    auth0_client_id         = string
-    mfa_claim_namespace     = string
-    allowed_client_ids      = list(string)
-    cors_origins            = optional(list(string), [])
-    trusted_proxy_network   = string
-    mfa_required            = bool
-    database_secret_name    = string
-    database_secret_version = string
-    auth0_secret_name       = string
-    auth0_secret_version    = string
+    issuer                      = string
+    auth0_management_issuer     = optional(string)
+    auth0_invitation_connection = optional(string)
+    audience                    = string
+    auth0_client_id             = string
+    mfa_claim_namespace         = string
+    allowed_client_ids          = list(string)
+    cors_origins                = optional(list(string), [])
+    trusted_proxy_network       = string
+    mfa_required                = bool
+    database_secret_name        = string
+    database_secret_version     = string
+    auth0_secret_name           = string
+    auth0_secret_version        = string
   })
   default = null
 
@@ -268,6 +269,7 @@ variable "iam" {
         can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/$", var.iam.auth0_management_issuer)) &&
         length(var.iam.auth0_management_issuer) <= 512
       )) &&
+      (var.iam.auth0_invitation_connection == null ? true : length(trimspace(var.iam.auth0_invitation_connection)) > 0) &&
       length(trimspace(var.iam.audience)) > 0 &&
       length(trimspace(var.iam.auth0_client_id)) > 0 &&
       can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?(/[^?#]*)?/$", var.iam.mfa_claim_namespace)) &&

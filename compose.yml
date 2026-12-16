@@ -39,6 +39,7 @@ services:
       Iam__Audience: ${IAM_AUDIENCE:-}
       Iam__Auth0ClientId: ${IAM_AUTH0_CLIENT_ID:-}
       Iam__Auth0ClientSecret: ${IAM_AUTH0_CLIENT_SECRET:-}
+      Iam__Auth0InvitationConnection:
       Iam__TenantMfaClaimNamespace: ${IAM_TENANT_MFA_CLAIM_NAMESPACE:-}
       Iam__TenantMfaAllowedClients__0: ${IAM_TENANT_MFA_ALLOWED_CLIENT_ID:-}
       Iam__InvitationsEnabled: ${IAM_INVITATIONS_ENABLED:-false}

@@ -4,11 +4,12 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Identity.Application.Identity;
+using Identity.Application.Features.Invitations.Prepare;
 
 namespace Identity.Auth0;
 
 /// <summary>Manages trusted identities with Auth0.</summary>
-public sealed class Auth0IdentityProvider : IIdentityProvider, IVerificationEmailProvider, IIdentityDeletionProvider, IDisposable
+public sealed class Auth0IdentityProvider : IIdentityProvider, IVerificationEmailProvider, IVerificationTicketProvider, IIdentityDeletionProvider, IInvitationAccountLookup, IDisposable
 {
     /// <summary>The request option marking an outgoing request as sensitive.</summary>
     public static readonly HttpRequestOptionsKey<bool> SensitiveRequestKey = new("Identity.SensitiveRequest");
@@ -143,6 +144,119 @@ public sealed class Auth0IdentityProvider : IIdentityProvider, IVerificationEmai
     }
 
     /// <inheritdoc />
+    public async Task<Uri> CreateVerificationTicketAsync(string issuer, string subject, Uri resultUrl, int lifetimeSeconds,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(issuer, settings.Issuer, StringComparison.Ordinal) ||
+            string.IsNullOrWhiteSpace(subject) || subject is "." or ".." ||
+            subject.Any(c => c is '/' or '\\' || char.IsControl(c)))
+            throw new InvalidOperationException("The authenticated identity is invalid.");
+
+        ArgumentNullException.ThrowIfNull(resultUrl);
+        if (!resultUrl.IsAbsoluteUri || resultUrl.Scheme != Uri.UriSchemeHttps ||
+            !string.IsNullOrEmpty(resultUrl.UserInfo) || resultUrl.AbsoluteUri.Length > 2048)
+            throw new ArgumentException("The verification return URL must be a valid HTTPS URL.", nameof(resultUrl));
+        if (lifetimeSeconds is < 600 or > 604800)
+            throw new ArgumentOutOfRangeException(nameof(lifetimeSeconds));
+
+        try
+        {
+            var token = await tokens.GetAsync(cancellationToken);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "api/v2/tickets/email-verification")
+            {
+                Content = JsonContent.Create(new { user_id = subject, result_url = resultUrl.AbsoluteUri, ttl_sec = lifetimeSeconds })
+            };
+            request.Options.Set(SensitiveRequestKey, true);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var response = await client.SendAsync(request, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+                tokens.Invalidate(token);
+            EnsureSuccess(response);
+            if (response.StatusCode != HttpStatusCode.Created)
+                throw new IdentityProviderUnavailableException("The identity provider returned an unexpected response.");
+
+            var result = await response.Content.ReadFromJsonAsync<VerificationTicketResponse>(cancellationToken);
+            var issuerOrigin = new Uri(settings.Issuer);
+            var managementOrigin = new Uri(settings.ManagementAudience);
+            if (!Uri.TryCreate(result?.Ticket, UriKind.Absolute, out var ticket) ||
+                ticket.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(ticket.UserInfo) ||
+                ticket.AbsoluteUri.Length > 2048 ||
+                (ticket.Authority != issuerOrigin.Authority && ticket.Authority != managementOrigin.Authority))
+                throw new IdentityProviderUnavailableException("The identity provider returned an invalid verification ticket.");
+
+            return ticket;
+        }
+        catch (HttpRequestException)
+        {
+            throw new IdentityProviderUnavailableException("The identity provider could not be reached.");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new IdentityProviderUnavailableException("The identity provider request timed out.");
+        }
+        catch (JsonException)
+        {
+            throw new IdentityProviderUnavailableException("The identity provider returned an invalid response.");
+        }
+        catch (FormatException)
+        {
+            throw new IdentityProviderUnavailableException("The identity provider returned an invalid response.");
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<InvitationAccountStatus> FindAsync(string email, CancellationToken cancellationToken)
+    {
+        if (settings.InvitationConnection is null)
+            return InvitationAccountStatus.Unknown;
+
+        try
+        {
+            var token = await tokens.GetAsync(cancellationToken);
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                $"api/v2/users-by-email?email={Uri.EscapeDataString(email.ToLowerInvariant())}&fields=email,identities&include_fields=true");
+            request.Options.Set(SensitiveRequestKey, true);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var response = await client.SendAsync(request, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+                tokens.Invalidate(token);
+            EnsureSuccess(response);
+            if (response.StatusCode != HttpStatusCode.OK)
+                throw new IdentityProviderUnavailableException("The identity provider returned an unexpected response.");
+            var users = await response.Content.ReadFromJsonAsync<AccountLookupUser?[]>(cancellationToken);
+            if (users is null || users.Length >= 100 || users.Any(user => user?.Identities is not { Length: > 0 } ||
+                !string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase) ||
+                user.Identities.Any(identity => string.IsNullOrWhiteSpace(identity?.Connection))))
+                throw new IdentityProviderUnavailableException("The identity provider returned an invalid account lookup.");
+
+            var matches = users.Count(user => user!.Identities!.Any(identity =>
+                string.Equals(identity!.Connection, settings.InvitationConnection, StringComparison.Ordinal)));
+            return matches switch
+            {
+                0 => InvitationAccountStatus.New,
+                1 => InvitationAccountStatus.Existing,
+                _ => InvitationAccountStatus.Unknown
+            };
+        }
+        catch (HttpRequestException)
+        {
+            throw new IdentityProviderUnavailableException("The identity provider could not be reached.");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new IdentityProviderUnavailableException("The identity provider request timed out.");
+        }
+        catch (JsonException)
+        {
+            throw new IdentityProviderUnavailableException("The identity provider returned an invalid response.");
+        }
+        catch (FormatException)
+        {
+            throw new IdentityProviderUnavailableException("The identity provider returned an invalid response.");
+        }
+    }
+
+    /// <inheritdoc />
     public async Task DeleteIdentityAsync(string issuer, string subject, CancellationToken cancellationToken)
     {
         if (!string.Equals(issuer, settings.Issuer, StringComparison.Ordinal) ||
@@ -204,4 +318,11 @@ public sealed class Auth0IdentityProvider : IIdentityProvider, IVerificationEmai
         [property: JsonPropertyName("email_verified")] bool? EmailVerified,
         [property: JsonPropertyName("name")] string? Name,
         [property: JsonPropertyName("nickname")] string? Nickname);
+
+    private sealed record VerificationTicketResponse([property: JsonPropertyName("ticket")] string? Ticket);
+
+    private sealed record AccountLookupUser(
+        [property: JsonPropertyName("email")] string? Email,
+        [property: JsonPropertyName("identities")] AccountLookupIdentity?[]? Identities);
+    private sealed record AccountLookupIdentity([property: JsonPropertyName("connection")] string? Connection);
 }

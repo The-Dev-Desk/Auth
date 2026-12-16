@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Identity.Application.Identity;
+using Identity.Application.Features.Invitations.Prepare;
 using Identity.Auth0;
 using Xunit;
 
@@ -11,6 +12,42 @@ namespace Identity.UnitTests.Auth0;
 public sealed class Auth0IdentityProviderTests
 {
     private const string Issuer = "https://identity.example.invalid/";
+
+    /// <summary>Checks that account detection is scoped to the configured connection.</summary>
+    [Theory]
+    [InlineData("[]", InvitationAccountStatus.New)]
+    [InlineData("""[{"email":"member@example.test","identities":[{"connection":"other"}]}]""", InvitationAccountStatus.New)]
+    [InlineData("""[{"email":"member@example.test","identities":[{"connection":"invited"}]}]""", InvitationAccountStatus.Existing)]
+    [InlineData("""[{"email":"member@example.test","identities":[{"connection":"invited"}]},{"email":"member@example.test","identities":[{"connection":"invited"}]}]""", InvitationAccountStatus.Unknown)]
+    public async Task InvitationAccountLookupUsesConfiguredConnection(string users, InvitationAccountStatus expected)
+    {
+        var handler = new Handler(request =>
+        {
+            Assert.True(request.Options.TryGetValue(Auth0IdentityProvider.SensitiveRequestKey, out var sensitive) && sensitive);
+            if (request.RequestUri!.AbsolutePath == "/oauth/token")
+                return Task.FromResult(Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}"""));
+            Assert.Equal("/api/v2/users-by-email", request.RequestUri.AbsolutePath);
+            Assert.Equal("?email=member%40example.test&fields=email,identities&include_fields=true", request.RequestUri.Query);
+            return Task.FromResult(Json(HttpStatusCode.OK, users));
+        });
+        using var provider = new Auth0IdentityProvider(
+            new Auth0Settings(Issuer, "client", "test-secret", invitationConnection: "invited"), handler);
+
+        Assert.Equal(expected, await provider.FindAsync("Member@example.test", CancellationToken.None));
+    }
+
+    /// <summary>Checks that malformed responses fail instead of treating an account as new.</summary>
+    [Fact]
+    public async Task InvitationAccountLookupRejectsMalformedResults()
+    {
+        var handler = new Handler(request => Task.FromResult(request.RequestUri!.AbsolutePath == "/oauth/token"
+            ? Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""")
+            : Json(HttpStatusCode.OK, """[{"identities":null}]""")));
+        using var provider = new Auth0IdentityProvider(
+            new Auth0Settings(Issuer, "client", "test-secret", invitationConnection: "invited"), handler);
+
+        await Assert.ThrowsAsync<IdentityProviderUnavailableException>(() => provider.FindAsync("member@example.test", CancellationToken.None));
+    }
 
     /// <summary>Checks that verification jobs contain only the trusted subject and sanitize errors.</summary>
     [Theory]
@@ -62,6 +99,100 @@ public sealed class Auth0IdentityProviderTests
             new Auth0Settings(Issuer, "management-client", "test-secret", verificationEmailClientId: "browser-client"), handler);
 
         await provider.RequestVerificationAsync(Issuer, "auth0|subject", CancellationToken.None);
+    }
+
+    /// <summary>Checks ticket creation uses the authenticated subject and configured return URL.</summary>
+    [Fact]
+    public async Task VerificationTicketUsesTrustedIdentityAndReturnUrl()
+    {
+        var handler = new Handler(async request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/oauth/token")
+                return Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""");
+            Assert.Equal("/api/v2/tickets/email-verification", request.RequestUri.AbsolutePath);
+            Assert.True(request.Options.TryGetValue(Auth0IdentityProvider.SensitiveRequestKey, out var sensitive) && sensitive);
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            Assert.Equal("auth0|subject", body.RootElement.GetProperty("user_id").GetString());
+            Assert.Equal("https://app.example.invalid/email-verification?handoff=marker", body.RootElement.GetProperty("result_url").GetString());
+            Assert.Equal(3600, body.RootElement.GetProperty("ttl_sec").GetInt32());
+            Assert.Equal(3, body.RootElement.EnumerateObject().Count());
+            return Json(HttpStatusCode.Created, """{"ticket":"https://identity.example.invalid/lo/verify_email?ticket=example"}""");
+        });
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
+
+        var ticket = await provider.CreateVerificationTicketAsync(Issuer, "auth0|subject",
+            new Uri("https://app.example.invalid/email-verification?handoff=marker"), 3600, CancellationToken.None);
+
+        Assert.Equal("https://identity.example.invalid/lo/verify_email?ticket=example", ticket.AbsoluteUri);
+    }
+
+    /// <summary>Checks that malformed or untrusted ticket URLs fail closed.</summary>
+    [Theory]
+    [InlineData("""{"ticket":"https://attacker.example.invalid/verify"}""")]
+    [InlineData("""{"ticket":"http://identity.example.invalid/verify"}""")]
+    [InlineData("""{"ticket":"https://user@identity.example.invalid/verify"}""")]
+    [InlineData("""{"ticket":null}""")]
+    [InlineData("invalid-json")]
+    public async Task VerificationTicketRejectsInvalidProviderResponses(string response)
+    {
+        var handler = new Handler(request => Task.FromResult(request.RequestUri!.AbsolutePath == "/oauth/token"
+            ? Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""")
+            : Json(HttpStatusCode.Created, response)));
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
+
+        await Assert.ThrowsAsync<IdentityProviderUnavailableException>(() => provider.CreateVerificationTicketAsync(
+            Issuer, "auth0|subject", new Uri("https://app.example.invalid/verification"), 3600, CancellationToken.None));
+    }
+
+    /// <summary>Checks invalid ticket inputs do not reach the provider.</summary>
+    [Fact]
+    public async Task VerificationTicketRejectsInvalidInputs()
+    {
+        var handler = new Handler(_ => throw new InvalidOperationException("Unexpected request"));
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
+        var resultUrl = new Uri("https://app.example.invalid/verification");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.CreateVerificationTicketAsync(
+            Issuer, "../subject", resultUrl, 3600, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => provider.CreateVerificationTicketAsync(
+            Issuer, "subject", new Uri("http://app.example.invalid/verification"), 3600, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => provider.CreateVerificationTicketAsync(
+            Issuer, "subject", resultUrl, 599, CancellationToken.None));
+        Assert.Equal(0, handler.Calls);
+    }
+
+    /// <summary>Allows a canonical ticket host when requests use a custom domain.</summary>
+    [Fact]
+    public async Task VerificationTicketAllowsCanonicalManagementHost()
+    {
+        var handler = new Handler(request => Task.FromResult(request.RequestUri!.AbsolutePath == "/oauth/token"
+            ? Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""")
+            : Json(HttpStatusCode.Created, """{"ticket":"https://tenant.example.invalid/lo/verify_email?ticket=example"}""")));
+        using var provider = new Auth0IdentityProvider(
+            new Auth0Settings(Issuer, "client", "test-secret", "https://tenant.example.invalid/"), handler);
+
+        var ticket = await provider.CreateVerificationTicketAsync(
+            Issuer, "subject", new Uri("https://app.example.invalid/verification"), 3600, CancellationToken.None);
+
+        Assert.Equal("tenant.example.invalid", ticket.Host);
+    }
+
+    /// <summary>Checks ticket provider failures do not expose response details.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task VerificationTicketSanitizesProviderFailures(HttpStatusCode status)
+    {
+        var handler = new Handler(request => Task.FromResult(request.RequestUri!.AbsolutePath == "/oauth/token"
+            ? Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""")
+            : Json(status, "private provider detail")));
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
+
+        var error = await Assert.ThrowsAsync<IdentityProviderUnavailableException>(() => provider.CreateVerificationTicketAsync(
+            Issuer, "subject", new Uri("https://app.example.invalid/verification"), 3600, CancellationToken.None));
+
+        Assert.DoesNotContain("private provider detail", error.Message);
     }
 
     /// <summary>Checks token reuse and invalidation after an unauthorized profile response.</summary>

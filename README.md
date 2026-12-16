@@ -3,6 +3,7 @@
 A pre-release, multi-tenant SaaS identity API and React SPA. Auth0 provides
 hosted authentication; the API owns organizations, memberships, permissions,
 invitations, and audit records. A SQL-backed worker delivers invitations
+through SendGrid; the optional managed verification flow also sends directly
 through SendGrid.
 
 > **Do not use with real users or data yet.** Production controls and the
@@ -15,7 +16,8 @@ through SendGrid.
 1. Configure your own [Auth0 tenant](docs/auth0.md).
 2. Set up SQL and the API using the [local development guide](docs/local-development.md).
 3. Configure and run the [React SPA](web/README.md).
-4. For invitations, configure [SendGrid and Key Vault](docs/invitations.md).
+4. Configure [managed verification](docs/auth0.md#optional-managed-verification-handoff)
+   and, for invitations, [SendGrid and Key Vault](docs/invitations.md).
 5. For Azure, review the [Terraform guide](infra/terraform/README.md). It is
    not yet verified for deployment or adoption.
 
@@ -25,7 +27,7 @@ through SendGrid.
 |---|---|
 | [Architecture](ARCHITECTURE.md) | Boundaries, roles, invariants, and release gates |
 | [Local development](docs/local-development.md) | Prerequisites, SQL, API configuration, tests, and troubleshooting |
-| [Auth0](docs/auth0.md) | API, application, Management API, and MFA setup |
+| [Auth0](docs/auth0.md) | API, application, managed verification, and MFA setup |
 | [SendGrid and invitations](docs/invitations.md) | Sender verification, encryption, and worker setup |
 | [API usage](docs/api.md) | Authentication, onboarding, organizations, and invitations |
 | [Operations and deployment](docs/operations.md) | Azure, monitoring, recovery, and release checklist |

@@ -28,7 +28,7 @@ public sealed class ApiOpenApiTests
     [Fact]
     public async Task DocumentDescribesEveryFeatureOperationAndItsBoundaryRequirements()
     {
-        using var factory = CreateFactory(true);
+        using var factory = CreateFactory(true, managedVerificationEnabled: true);
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         using var document = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
         var root = document.RootElement;
@@ -48,6 +48,8 @@ public sealed class ApiOpenApiTests
             new("/v1/invitations/{invitationId}/revoke", "post", ["200"], true, Version: true, ETags: ["200"]),
             new("/v1/invitations/{invitationId}/resend", "post", ["200"], true, Idempotency: true, Version: true, ETags: ["200"]),
             new("/v1/invitations/accept", "post", ["200"], false),
+            new("/v1/invitations/prepare", "post", ["200"], false, Anonymous: true),
+            new("/v1/verification-handoffs/resolve", "post", ["200"], false, Anonymous: true),
             new("/v1/memberships", "get", ["200"], true, Pagination: true),
             new("/v1/memberships/{membershipId}", "patch", ["200"], true, Version: true, ETags: ["200"]),
             new("/v1/memberships/{membershipId}", "delete", ["204"], true, Version: true),
@@ -63,6 +65,7 @@ public sealed class ApiOpenApiTests
             new("/v1/me", "get", ["200"], false),
             new("/v1/me/archived-organizations", "get", ["200"], false, Pagination: true),
             new("/v1/me/verification-email", "post", ["202"], false),
+            new("/v1/me/verification-handoff", "post", ["202"], false),
             new("/v1/me/organizations", "get", ["200"], false, Pagination: true),
             new("/v1/me/organizations/{organizationId}", "get", ["200"], false)
         ];
@@ -75,8 +78,10 @@ public sealed class ApiOpenApiTests
         foreach (var expected in operations)
         {
             var operation = paths.GetProperty(expected.Path).GetProperty(expected.Method);
-            var security = operation.GetProperty("security").EnumerateArray().ToArray();
-            Assert.Contains(security, requirement => requirement.TryGetProperty("Bearer", out _));
+            if (expected.Anonymous)
+                Assert.False(operation.TryGetProperty("security", out var anonymousSecurity) && anonymousSecurity.GetArrayLength() > 0);
+            else
+                Assert.Contains(operation.GetProperty("security").EnumerateArray(), requirement => requirement.TryGetProperty("Bearer", out _));
             AssertParameter(operation, "X-Correlation-Id", "header", true, false);
             AssertParameter(operation, "X-Tenant-Id", "header", expected.Tenant, true);
             AssertParameter(operation, "Idempotency-Key", "header", expected.Idempotency, true);
@@ -86,7 +91,8 @@ public sealed class ApiOpenApiTests
 
             var responses = operation.GetProperty("responses");
             Assert.True(responses.TryGetProperty("400", out _));
-            Assert.True(responses.TryGetProperty("401", out _), $"{expected.Method} {expected.Path} must document authentication failure.");
+            if (!expected.Anonymous)
+                Assert.True(responses.TryGetProperty("401", out _), $"{expected.Method} {expected.Path} must document authentication failure.");
             Assert.Equal(expected.Success.Order(), responses.EnumerateObject().Where(response => response.Name.StartsWith('2'))
                 .Select(response => response.Name).Order());
             if (expected.Tenant)
@@ -239,7 +245,8 @@ public sealed class ApiOpenApiTests
         Assert.EndsWith($"/{name}", schema.GetProperty("$ref").GetString());
     }
 
-    private static WebApplicationFactory<Program> CreateFactory(bool invitationsEnabled, bool iamEnabled = true) => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+    private static WebApplicationFactory<Program> CreateFactory(bool invitationsEnabled, bool iamEnabled = true,
+        bool managedVerificationEnabled = false) => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
     {
         builder.UseEnvironment("Development");
         builder.UseSetting("Iam:Enabled", iamEnabled.ToString());
@@ -251,15 +258,25 @@ public sealed class ApiOpenApiTests
         builder.UseSetting("Iam:TenantMfaAllowedClients:0", "test-client");
         builder.UseSetting("ConnectionStrings:Identity", "Server=127.0.0.1,1;Database=identity;User ID=test;Connect Timeout=1;Encrypt=True;TrustServerCertificate=True");
         builder.UseSetting("Iam:InvitationsEnabled", invitationsEnabled.ToString());
-        if (invitationsEnabled)
+        builder.UseSetting("Iam:ManagedVerificationEnabled", managedVerificationEnabled.ToString());
+        if (invitationsEnabled || managedVerificationEnabled)
         {
             builder.UseSetting("Iam:KeyVaultUri", "https://example.vault.azure.net/");
             builder.UseSetting("Iam:KeyVaultInvitationKeySecretName", "invitation-key");
         }
+        if (managedVerificationEnabled)
+        {
+            builder.UseSetting("Iam:VerificationSpaOrigin", "https://app.example.invalid");
+            builder.UseSetting("Iam:VerificationSendGridApiKey", "test-key");
+            builder.UseSetting("Iam:VerificationSenderEmail", "sender@example.invalid");
+            builder.UseSetting("Iam:VerificationTemplateId", "d-1234567890abcdef");
+            builder.UseSetting("Iam:VerificationAuth0ClientId", "test-ticket-client");
+            builder.UseSetting("Iam:VerificationAuth0ClientSecret", "test-ticket-secret");
+        }
     });
 
     private sealed record Operation(string Path, string Method, string[] Success, bool Tenant, bool Idempotency = false,
-        bool Version = false, bool Pagination = false, string[]? ETags = null);
+        bool Version = false, bool Pagination = false, string[]? ETags = null, bool Anonymous = false);
 
     private sealed class UnblockedIdentityAccessStore : IIdentityAccessStore
     {
