@@ -53,9 +53,9 @@ account detection, invitation email prefill, and invitation account switching
 are implemented. An opt-in managed verification flow carries encrypted
 handoff context and checks provider verification before continuing or switching
 accounts. Hosted-login contextual messages remain deferred. The managed flow
-has had partial local live testing but still requires hosted development
-deployment and complete end-to-end testing before release; the original
-Auth0-managed flow retains its tab-local limitations.
+requires coordinated configuration and complete end-to-end testing in each
+target environment before release; the original Auth0-managed flow retains its
+tab-local limitations.
 
 The API is the authority for identity verification, tenant access, permissions, and
 the configured MFA policy. MFA is optional for test-only MVP development; the

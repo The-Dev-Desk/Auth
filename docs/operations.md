@@ -87,6 +87,8 @@ bypass.
 Create a separate Azure OIDC identity for that exact environment and configure
 its `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`,
 `MIGRATION_RESOURCE_GROUP`, and `MIGRATION_JOB_NAME` environment secrets.
+The federated credential subject must match the GitHub token's exact subject;
+repositories using immutable OIDC subjects include the owner and repository IDs.
 Provision a manual, single-replica Container Apps job named `migrate` at the
 container level, with no retries, init containers, or command overrides, and
 with its own restricted migration SQL identity, secrets, registry access, and
@@ -181,12 +183,58 @@ the API certificate and hostname, and the API's management port must not be
 exposed through ingress. A private development certificate needs a tested
 rotation procedure and expiry monitoring. Internal TCP scaling from zero
 requires a TCP scale rule. With no trusted client address, anonymous callers
-can share a rate-limit bucket; limits also remain per replica.
+can share a rate-limit bucket; the default limits remain per replica.
 
 Health checks and the invitation worker can keep a serverless SQL database
 awake. A free-tier database configured to pause at its allowance limit becomes
 unavailable until the allowance resets; scale-to-zero does not guarantee
 availability or a fixed Azure bill.
+
+### Shared rate limiting
+
+The default in-memory onboarding and mutation limits apply independently on each
+API instance. The optional SQL-backed limiter adds one-minute UTC fixed-window
+budgets shared by all API replicas using the same database. It applies the
+onboarding policy to other `/v1` routes without a recognized policy. Each
+policy has a global budget, a source-address budget, and, for authenticated
+callers with a `sub` claim, a separate subject budget. The source and subject
+budgets use the corresponding anonymous or authenticated policy limit. Requests
+must satisfy every applicable budget; onboarding and mutation are independent.
+Existing per-instance limits still run first and can reject earlier.
+
+To enable, set `Iam:SharedRateLimitingEnabled=true`, supply
+`Iam:SharedRateLimitHashKey` as a base64-encoded cryptographically random
+32-byte secret, and optionally set `Iam:SharedGlobalPermitLimit` (1-10000,
+default 1000 requests per policy per minute). All replicas must use the same
+secret and all four existing policy limits, as well as the same global limit.
+Supply secrets through the deployment's secret manager, never committed
+configuration or logs. Source addresses and subjects are stored as keyed hashes,
+not plaintext. Expired buckets older than the preceding window are deleted on
+the first successful reservation of a new window for that policy; if no further
+requests arrive, those hashes remain until that policy receives traffic again.
+
+The shared limiter returns `429` and `Retry-After` when a budget is exhausted.
+SQL errors, lock timeouts, and conflicting replica settings fail closed with
+`503` and `Retry-After`; monitor these failures and SQL health. The database
+checks the key fingerprint and relevant limits within each policy window, but
+cannot detect a replica with shared limiting disabled or using another database.
+Use coordinated rollout and key rotation: avoid serving traffic from mixed
+configurations, wait for the prior window to expire, and verify all replicas.
+The source is only trustworthy when the ingress overwrites forwarded headers,
+the API trusts only the correct proxy networks, and direct access is restricted.
+Otherwise clients may share a proxy/unknown bucket or spoof their addresses.
+
+Before enabling, review and apply the new database migration through the
+separately approved migration process, verify the restricted API role can
+execute the procedure, and deploy identical configuration to all replicas.
+The development deployment's migration baseline guard must not be bypassed.
+Local tests use two independent in-process hosts and disposable SQL Server;
+they are not an Azure multi-replica or production load test. Each reservation
+serializes on a per-policy SQL lock and adds a database round trip. Measure
+latency, contention, availability, scale-to-zero behavior, and the agreed
+limits under realistic load before rollout. Authentication and CORS preflights
+run before this limiter, so an appropriately configured edge control is still
+required for those requests and for DDoS protection.
 
 ### Monitoring, audit, and retries
 
