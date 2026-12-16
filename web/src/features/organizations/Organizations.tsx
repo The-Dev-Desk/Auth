@@ -7,6 +7,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ApiError, isEmailNotVerified, type ApiRequest, type Organization, type Page } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { pendingRequest } from '../../shared/idempotency'
+import { LoadingState } from '../../shared/LoadingState'
 import { VerificationHelp } from '../onboarding/VerificationHelp'
 import { formatOrganizationId } from './formatOrganizationId'
 import { OrganizationId } from './OrganizationId'
@@ -83,6 +84,7 @@ export function Organizations({ api, subject, email, emailVerified, verification
     },
   })
   const create = useMutation({
+    mutationKey: ['organization-create', subject],
     mutationFn: async () => {
       const organizationName = name.trim()
       const pending = pendingRequest(`organization.${subject}`, JSON.stringify([unregistered, organizationName]), () => ({ organizationName }))
@@ -99,7 +101,7 @@ export function Organizations({ api, subject, email, emailVerified, verification
     },
   })
 
-  if (profile.isLoading) return <CircularProgress aria-label="Loading organizations" />
+  if (profile.isLoading) return <LoadingState label="Loading your account" />
   if (profile.error && !unregistered) return <ErrorAlert error={profile.error} />
   if (waitingForVerification) return (
     <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
@@ -117,6 +119,7 @@ export function Organizations({ api, subject, email, emailVerified, verification
         <Typography component="h1" variant="h4">{unregistered ? 'Set up your organization' : 'Organizations'}</Typography>
         <Typography color="text.secondary">{unregistered ? 'Choose a name for your organization. You’ll be its owner and can invite people after setup.' : 'Choose an organization to view its members and invite people.'}</Typography>
         {unregistered && verificationContinued && email && <Typography color="text.secondary">Signed in as {email}.</Typography>}
+        {unregistered && verificationContinued && <Alert severity="info">Have an invitation? Open the invitation email again to join your organization.</Alert>}
         {!unregistered && <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)} sx={{ alignSelf: 'flex-start' }}>Create organization</Button>}
       </Stack>
       {!unregistered && <TextField label="Search organizations by name or ID" value={search.input} onChange={(event) => search.setInput(event.target.value)} size="small"

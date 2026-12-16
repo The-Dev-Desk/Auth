@@ -1,24 +1,31 @@
 import { useAuth0 } from '@auth0/auth0-react'
-import { Alert, AppBar, Box, Button, CircularProgress, Container, Stack, Toolbar, Typography } from '@mui/material'
-import { useQueryClient } from '@tanstack/react-query'
+import { Alert, AppBar, Box, Button, Container, Stack, Toolbar, Typography } from '@mui/material'
+import { useIsFetching, useIsMutating, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useLocation, useMatch } from 'react-router-dom'
 import { brand } from '../brand'
 import { AccountDeletion } from '../features/account/AccountDeletion'
 import { AcceptInvitation } from '../features/invitations/AcceptInvitation'
-import { clearInvitation } from '../features/invitations/invitationToken'
+import { clearInvitation, getInvitation } from '../features/invitations/invitationToken'
 import { OrganizationPage } from '../features/organizations/OrganizationPage'
 import { Organizations } from '../features/organizations/Organizations'
 import { ApiError, createApi } from '../shared/api'
+import { LoadingState } from '../shared/LoadingState'
 
 export function App() {
   const { isLoading, isAuthenticated, error, getAccessTokenSilently, loginWithRedirect, logout, user } = useAuth0()
   const location = useLocation()
+  const organizationRoute = useMatch('/organizations/:organizationId')
   const [signInError, setSignInError] = useState(false)
   const [signupRestartError, setSignupRestartError] = useState(false)
   const [waitingForVerification, setWaitingForVerification] = useState(false)
   const signupRestartStarted = useRef(false)
   const queryClient = useQueryClient()
+  const profileFetching = useIsFetching({ queryKey: ['profile', user?.sub], exact: true }) > 0
+  const selectedKey = ['organizations', user?.sub, 'selected', organizationRoute?.params.organizationId]
+  const selectedFetching = useIsFetching({ queryKey: selectedKey, exact: true }) > 0
+  const creatingOrganization = useIsMutating({ mutationKey: ['organization-create', user?.sub], exact: true }) > 0
+  const acceptingInvitation = useIsMutating({ mutationKey: ['invitation-accept', user?.sub], exact: true }) > 0
   const api = useMemo(() => createApi(async () => {
     const token = await getAccessTokenSilently({ timeoutInSeconds: 10 })
     if (!token) throw new ApiError(401, undefined, 'Unable to obtain an API access token')
@@ -33,11 +40,20 @@ export function App() {
       .catch(() => setSignupRestartError(true))
   }, [error, isAuthenticated, isLoading, loginWithRedirect, restartSignup])
 
-  if (isLoading) return <Container sx={{ py: 6 }}><CircularProgress aria-label="Loading" /></Container>
+  if (isLoading) return <Container sx={{ py: 6 }}><LoadingState label="Loading your account" /></Container>
   if (error) return <Container sx={{ py: 6 }}><Alert severity="error">{error.message}</Alert></Container>
 
   const returnTo = location.pathname === '/invitations/accept' ? location.pathname : '/'
+  const profileState = user?.sub ? queryClient.getQueryState(['profile', user.sub]) : undefined
+  const profileLoading = location.pathname === '/' && isAuthenticated && !!user?.sub &&
+    (profileFetching || !profileState || profileState.status === 'pending')
+  const selectedState = queryClient.getQueryState(selectedKey)
+  const organizationLoading = !!organizationRoute && isAuthenticated && !!user?.sub &&
+    (selectedFetching || !selectedState || selectedState.status === 'pending')
+  const unverifiedInvitation = returnTo === '/invitations/accept' && user?.email_verified !== true
   const verificationSignIn = location.pathname === '/' && new URLSearchParams(location.search).get('verification') === 'complete'
+  const unverifiedOnboarding = location.pathname === '/' && !verificationSignIn && user?.email_verified === false &&
+    profileState?.error instanceof ApiError && profileState.error.problemType === 'urn:identity:errors:user-inaccessible'
   const isRestartingSignup = restartSignup && !isAuthenticated && !signupRestartError
   const signInAfterVerification = async () => {
     setSignInError(false)
@@ -56,7 +72,8 @@ export function App() {
               <Box component="img" src={brand.markUrl} alt="" sx={{ display: 'block', width: 36, height: 36, flexShrink: 0 }} />
               <Typography component="span" sx={{ fontSize: { xs: '1.1rem', sm: '1.25rem' }, fontWeight: 700, letterSpacing: '-0.035em' }}>{brand.name}</Typography>
             </Box>
-            {isAuthenticated && !waitingForVerification && <Button color="primary" onClick={() => {
+            {isAuthenticated && !waitingForVerification && !profileLoading && !organizationLoading &&
+              !creatingOrganization && !acceptingInvitation && !unverifiedInvitation && !unverifiedOnboarding && <Button color="primary" onClick={() => {
               clearInvitation()
               queryClient.clear()
               void logout({ logoutParams: { returnTo: window.location.origin } })
@@ -66,10 +83,11 @@ export function App() {
       </AppBar>
       <Container component="main" maxWidth="md" sx={{ px: { xs: 2, sm: 3 }, py: { xs: 3, sm: 7 } }}>
         <Box sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 2, sm: 5 }, minWidth: 0 }}>
-          {isRestartingSignup ? <CircularProgress aria-label="Starting signup" /> : verificationSignIn && !isAuthenticated ? (
+          {verificationSignIn && getInvitation() ? <Navigate to="/invitations/accept?verification=complete" replace /> : isRestartingSignup ? <LoadingState label="Starting signup" /> : verificationSignIn && !isAuthenticated ? (
             <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
               <Typography component="h1" variant="h4">Continue to sign in</Typography>
               <Typography>Sign in to continue setting up your account.</Typography>
+              <Typography color="text.secondary">Have an invitation? Open the invitation email again to join your organization.</Typography>
               {signInError && <Alert severity="error">Unable to start sign-in. Please try again.</Alert>}
               <Button variant="contained" onClick={() => void signInAfterVerification()}>Sign in</Button>
             </Stack>

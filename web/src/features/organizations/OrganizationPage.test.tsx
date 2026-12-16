@@ -157,6 +157,8 @@ it('creates an invitation for the selected tenant with a non-owner role', async 
     idempotencyKey: expect.any(String),
     body: expect.objectContaining({ email: 'member@example.test', roleId: 'user', expiresAt: expect.any(String) }),
   })))
+  expect(await screen.findByText(/invitation queued/i)).toBeTruthy()
+  expect(screen.queryByRole('tab', { name: 'Invitations' })).toBeNull()
 })
 
 it('only offers delegable invitation roles and disables a selection when grants change', async () => {
