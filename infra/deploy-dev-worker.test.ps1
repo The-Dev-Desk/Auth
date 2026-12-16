@@ -24,6 +24,9 @@ function global:az {
         if ($global:deployMock.duplicateFlag) {
             $flags += @{ name = 'worker__invitationdeliveryenabled'; value = 'true' }
         }
+        if ($global:deployMock.deletionFlag) {
+            $flags += @{ name = $global:deployMock.deletionFlag; value = 'true' }
+        }
         return @{
             mode = 'Single'
             latest = 'worker--old'
@@ -68,6 +71,7 @@ function Reset-Mock {
         updated = $false
         enabledFlag = ''
         duplicateFlag = $false
+        deletionFlag = ''
         args = @()
         failUpdate = $false
         failCleanup = $false
@@ -122,6 +126,13 @@ try {
     $global:deployMock.duplicateFlag = $true
     Assert-Fails 'Worker__InvitationDeliveryEnabled'
     if ($global:deployMock.updated) { throw 'Deployment proceeded with a conflicting flag.' }
+
+    foreach ($flag in @('Worker__AccountDeletionEnabled', 'Worker__OrganizationDeletionEnabled')) {
+        Reset-Mock
+        $global:deployMock.deletionFlag = $flag
+        Assert-Fails $flag
+        if ($global:deployMock.updated) { throw 'Deployment proceeded while deletion processing was enabled.' }
+    }
 
     Reset-Mock
     $global:deployMock.args = @('--Worker:InvitationDeliveryEnabled=true')

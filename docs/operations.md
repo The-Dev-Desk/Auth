@@ -26,39 +26,94 @@ The API, web, worker, and migration images update their OS packages during the b
 
 ### Deployment automation
 
-The public repository's CI builds and tests the API and SPA, validates
-Terraform, and scans images. Verify the development worker deployment in
-`.github/workflows/ci.yml` end to end for your environment. After all CI jobs
-pass on a push to `main`, it builds and scans the worker again,
-publishes it to GHCR, and deploys the resulting digest. It does not deploy the
-API, web app, production, or infrastructure, and never applies Terraform.
+After CI checks succeed on a push to `main`, the development workflow builds,
+scans, and publishes immutable API, SPA, worker, and migration images to GHCR.
+It then deploys the worker, API, and SPA in that order. The worker remains
+stopped. The migration image is published but never executed by the push
+workflow. Production and infrastructure are not deployed.
 
-The `development-worker` GitHub environment must allow deployments only from
-protected `main`. Configure its environment secrets `AZURE_CLIENT_ID`,
-`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `WORKER_RESOURCE_GROUP`, and
-`WORKER_NAME`. These identifiers are not credentials; secrets are used to mask
-them in future logs, but masking is not guaranteed and does not redact old logs.
-Its Azure federated identity must trust only that
-repository and environment; the assigned role needs Container App read/write
-and revision read/deactivate, scoped to the development worker. Container App
-write permits more than an image change, so protect workflow and environment
-changes. Ensure the private GHCR `identity-worker` package grants this
-repository's Actions token write access, and the worker's existing registry
-credential can pull it. A package's Actions access is separate from linking it
-to a repository. Verify these permissions and the first run; do not assume they
-work merely because the workflow exists. Azure authentication is retried once
-after a failure; a second failure stops the deployment.
+Configure the `development-worker` GitHub environment to allow only protected
+`main`. Set environment secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+`AZURE_SUBSCRIPTION_ID`, `WORKER_RESOURCE_GROUP`, `WORKER_NAME`, `API_NAME`,
+and `WEB_NAME`. The apps must be in the same resource group. Configure public
+environment variables `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID`,
+`VITE_AUTH0_AUDIENCE`, and `VITE_MANAGED_VERIFICATION_ENABLED` (`true` or
+`false`). These values are embedded in the SPA; never put credentials there.
+Set the verification flag to match the configured API. Identifiers stored as
+secrets are masked only on a best-effort basis.
 
-Deployment refuses an active worker, command overrides, or any of the four
-processing flags not explicitly set to `false`. It checks that `main` has not
-advanced before deployment, waits up to 10 minutes for the new revision to
-become ready, and attempts to deactivate every revision afterward, including
-on an update failure. An already configured image is not restarted. A new push
-can still occur during an in-progress deployment. Check the Actions result and inspect revisions after any failure or
-cancellation: runner termination, Azure errors, or asynchronous updates can
-prevent cleanup, so a stopped state is not guaranteed. Never enable invitation
-delivery as part of this automation; an enabled worker may send pending mail.
-Starting and testing delivery requires separate operational approval.
+The Azure federated identity must trust only this repository and environment.
+Give it Container App read/write and revision read permissions scoped separately
+to the three development apps, plus revision deactivate for the worker. App
+write permits more than an image change: protect workflow and environment
+changes. All four GHCR packages must grant this repository's Actions token
+write access; grant Actions read access to the migration package for the
+manual workflow. The apps and migration job also need their own pull access.
+Existing unlinked packages require an explicit Actions access grant. Verify
+permissions and the first run; authentication retries once.
+
+Before enabling deployment, independently verify that the development database
+has the expected migrations and set the `development-worker` environment
+variable `MIGRATION_BASELINE_TREE` to the migration directory's Git tree hash:
+
+```powershell
+git rev-parse HEAD:src/Identity.Infrastructure/Persistence/Database/Migrations
+```
+
+The deployment refuses a missing or different hash, even on a later unrelated
+push. This is an operator attestation, not a database inspection: do not update
+it until the database and migration outcome are verified. It detects changes in
+that directory, not every possible schema-affecting change. Review schema
+compatibility on every release and coordinate breaking changes separately.
+
+Deployment refuses an active worker, command overrides, or any of its four
+processing flags not explicitly `false`; deletion flags must be absent or
+`false`. It waits for the new worker revision and attempts to stop all worker
+revisions, including after update failure. The API and SPA must be
+single-revision apps; deployment waits for each new digest to become healthy
+and receive all traffic. Existing images are not restarted. A new push can
+still occur during a deployment. Inspect revisions after failure or cancellation:
+runner termination, Azure errors, or asynchronous updates can prevent cleanup.
+Never enable invitation delivery as part of automation.
+
+#### Controlled development migrations
+
+The separate `Migrate development database` workflow is manually dispatched on
+`main` and requires the `development-migration` environment. Configure that
+environment to allow only protected `main` and require a reviewer. Where a
+second qualified operator is available, prevent self-review; otherwise the
+initiating operator can provide the separate approval. Disallow administrator
+bypass.
+Create a separate Azure OIDC identity for that exact environment and configure
+its `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`,
+`MIGRATION_RESOURCE_GROUP`, and `MIGRATION_JOB_NAME` environment secrets.
+Provision a manual, single-replica Container Apps job named `migrate` at the
+container level, with no retries, init containers, or command overrides, and
+with its own restricted migration SQL identity, secrets, registry access, and
+network access. No job is created by the workflow.
+
+Scope the migration identity's Azure permissions to that job: job read, write,
+start, and execution read, plus managed-environment read if required. Job write
+can change its configuration. Do not grant wildcard job actions: they can
+expose secrets. Even job start permits overriding the execution template and
+can expose the job's secrets and managed identities; treat this identity and
+its workflow as privileged.
+
+Review the migration and old/new application compatibility, verify a
+restorable backup, and stop conflicting operators or jobs. Select the migration
+image digest published by the successful release-image job for the current
+`main`, dispatch the workflow with that digest and `APPLY`, and obtain the
+required approval. The workflow checks the image revision, refuses an active
+execution, updates the job image, starts its configured template without an
+execution override, and reports the result. A failed or timed-out run may
+have partially changed the database: inspect it before any retry. Workflow
+concurrency does not prevent someone starting a job outside GitHub.
+
+After success, independently verify the target database and schema, update
+`MIGRATION_BASELINE_TREE` to the reviewed commit's tree hash, and rerun the
+failed development deployment job. A successful job alone does not establish
+backup recoverability, data correctness, or application compatibility. The
+manual job and first real migration must be verified in each environment.
 
 Production deployment still requires reviewed code, immutable image digests,
 least-privilege short-lived credentials, protected state, a reviewed saved plan,

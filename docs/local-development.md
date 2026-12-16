@@ -317,7 +317,7 @@ dotnet test .\tests\Identity.IntegrationTests\Identity.IntegrationTests.csproj -
 node --test .\infra\auth0\step-up-evidence.test.js
 ```
 
-The Action test command requires Node.js; CI uses Node 22. Additional checks use the built Debug worker and restored EF tooling:
+The Action test command requires Node.js; CI uses Node 26. Additional checks use the built Debug worker and restored EF tooling:
 
 ```powershell
 & .\infra\solution-rename.test.ps1

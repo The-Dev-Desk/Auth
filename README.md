@@ -46,7 +46,8 @@ Replace the example branding using the [web branding guide](web/README.md#brandi
 
 Azure resources, networking, registry storage, logs, backups, alerts, and
 provider services may incur charges. Estimate costs and set budgets before
-provisioning; budgets are not spending limits. CI runs tests and validation and
-can deploy the development worker after successful checks on `main`; API and
-web deployments are not automated by this workflow. Verify invitation delivery
-and acceptance separately in each environment.
+provisioning; budgets are not spending limits. The development pipeline builds,
+scans, and publishes all four images, and can deploy the API, SPA, and idle
+worker after successful checks on `main`. Database migrations require a separate
+approved operation; see [deployment](docs/operations.md#deployment-automation).
+Verify invitation delivery and acceptance separately in each environment.

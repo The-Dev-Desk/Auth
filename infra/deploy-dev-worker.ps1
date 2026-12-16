@@ -46,6 +46,12 @@ foreach ($name in @('Worker__InvitationDeliveryEnabled', 'Worker__MaintenanceEna
     if ($matching.Count -ne 1 -or $matching[0].name -cne $name -or $matching[0].value -cne 'false' -or $matching[0].secretRef) {
         throw "The development worker requires $name=false before deployment."
     }
+    foreach ($name in @('Worker__AccountDeletionEnabled', 'Worker__OrganizationDeletionEnabled')) {
+        $matching = @($variables | Where-Object { $_.name -ieq $name })
+        if ($matching.Count -gt 1 -or ($matching.Count -eq 1 -and ($matching[0].name -cne $name -or $matching[0].value -cne 'false' -or $matching[0].secretRef))) {
+            throw "The development worker requires $name to be absent or false before deployment."
+        }
+    }
 }
 
 function Get-ActiveRevisions {
