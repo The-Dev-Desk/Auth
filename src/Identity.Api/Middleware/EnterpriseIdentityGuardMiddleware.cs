@@ -8,8 +8,17 @@ using Identity.Auth0;
 namespace Identity.Api.Middleware;
 
 /// <summary>Revalidates registered enterprise identities against their active connection.</summary>
+/// <param name="next">The next middleware delegate.</param>
 internal sealed class EnterpriseIdentityGuardMiddleware(RequestDelegate next)
 {
+    /// <summary>Validates an authenticated enterprise identity before continuing the request.</summary>
+    /// <param name="context">The current request context.</param>
+    /// <param name="access">The source of registered identity and connection bindings.</param>
+    /// <param name="identities">The trusted identity provider.</param>
+    /// <param name="domains">The provider connection domain validator.</param>
+    /// <param name="databaseConnection">The trusted database-connection policy.</param>
+    /// <param name="allowedClients">The permitted client configuration.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     public async Task InvokeAsync(HttpContext context, IEnterpriseIdentityAccess access, IIdentityProvider identities,
         IEnterpriseConnectionDomains domains, OnboardingConnectionPolicy databaseConnection, Auth0StepUpEvidence allowedClients)
     {

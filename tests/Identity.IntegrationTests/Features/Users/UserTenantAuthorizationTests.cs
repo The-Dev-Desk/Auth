@@ -18,6 +18,7 @@ namespace Identity.IntegrationTests.Features.Users;
 public sealed class UserTenantAuthorizationTests(DatabaseFixture fixture)
 {
     /// <summary>Blocks only the matching disabled provider identity and permits unregistered identities.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task IdentityAccessTracksCurrentStatusAndExactProviderIdentity()
     {
@@ -35,6 +36,7 @@ public sealed class UserTenantAuthorizationTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies authorization rechecks issuer, identity, membership activity, and persisted grants.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RechecksIdentityMembershipStatusAndPersistedPermissions()
     {

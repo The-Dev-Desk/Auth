@@ -9,6 +9,8 @@ import { InvitationAccountGate } from '../features/invitations/InvitationAccount
 import { InvitationSignIn } from '../features/invitations/InvitationSignIn'
 import { clearInvitation, consumeInvitationSwitch, getInvitation } from '../features/invitations/invitationToken'
 import { OrganizationPage } from '../features/organizations/OrganizationPage'
+import { OrganizationHome } from '../features/organizations/OrganizationHome'
+import { OrganizationSwitcher } from '../features/organizations/OrganizationSwitcher'
 import { Organizations } from '../features/organizations/Organizations'
 import { SsoSignIn } from '../features/organizations/SsoSignIn'
 import { ApiError, createApi } from '../shared/api'
@@ -20,7 +22,7 @@ export function App() {
   const { isLoading, isAuthenticated, error, getAccessTokenSilently, loginWithRedirect, logout, user } = useAuth0()
   const location = useLocation()
   const navigate = useNavigate()
-  const organizationRoute = useMatch('/organizations/:organizationId')
+  const organizationRoute = useMatch('/organizations/:organizationId/*')
   const [signInError, setSignInError] = useState(false)
   const [signupRestartError, setSignupRestartError] = useState(false)
   const [authTransition, setAuthTransition] = useState<'signin' | 'signup' | null>(null)
@@ -140,7 +142,8 @@ export function App() {
     </Box>
   )
 
-  const returnTo = location.pathname === '/invitations/accept' ? location.pathname : '/'
+  const returnTo = location.pathname === '/invitations/accept' || location.pathname === '/create-organization' ||
+    /^\/organizations\/[^/]+(?:\/manage)?$/.test(location.pathname) ? location.pathname : '/'
   const profileState = user?.sub ? queryClient.getQueryState(['profile', user.sub]) : undefined
   const profileLoading = location.pathname === '/' && isAuthenticated && !!user?.sub &&
     (profileFetching || !profileState || profileState.status === 'pending')
@@ -189,10 +192,13 @@ export function App() {
       {!fullPageTransition && <AppBar position="static" color="transparent" elevation={0} sx={{ bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}>
         <Container maxWidth="md">
           <Toolbar disableGutters sx={{ minHeight: { xs: 72, sm: 80 } }}>
-            <Box component={Link} to="/" aria-label={`${brand.name} home`} sx={{ flexGrow: 1, display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0, color: 'text.primary', textDecoration: 'none' }}>
+            <Box component={Link} to="/" aria-label={`${brand.name} home`} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0, color: 'text.primary', textDecoration: 'none' }}>
               <Box component="img" src={brand.markUrl} alt="" sx={{ display: 'block', width: 36, height: 36, flexShrink: 0 }} />
               <Typography component="span" sx={{ fontSize: { xs: '1.1rem', sm: '1.25rem' }, fontWeight: 700, letterSpacing: '-0.035em' }}>{brand.name}</Typography>
             </Box>
+            {isAuthenticated && user?.sub && organizationRoute?.params.organizationId &&
+              <OrganizationSwitcher api={api} subject={user.sub} organizationId={organizationRoute.params.organizationId} />}
+            <Box sx={{ flexGrow: 1 }} />
             {isAuthenticated && !waitingForVerification && !profileLoading && !organizationLoading &&
               !creatingOrganization && !acceptingInvitation && !unverifiedInvitation && !unverifiedOnboarding && <Button color="primary" onClick={() => {
               clearInvitation()
@@ -222,13 +228,13 @@ export function App() {
               <Typography sx={{ color: 'text.secondary', fontSize: '1.125rem', maxWidth: 480 }}>
                 {returnTo === '/invitations/accept'
                   ? 'Use the email address that received this invitation. Sign in if you already have an account, or create one.'
-                  : 'Sign in or create an account to manage your organizations.'}
+                  : returnTo === '/create-organization' ? 'Sign in or create an account to set up your organization.' : 'Sign in to access your organizations.'}
               </Typography>
               {signupRestartError && <Alert severity="error">Unable to start signup. Please try again.</Alert>}
               {signInError && <Alert severity="error">Unable to continue. Please try again.</Alert>}
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ width: { xs: '100%', sm: 'auto' }, pt: 1 }}>
                 <Button variant="contained" size="large" onClick={() => void startAuthorization(false)}>Sign in</Button>
-                <Button variant="outlined" size="large" onClick={() => void startAuthorization(true)}>Create account</Button>
+                {(returnTo === '/create-organization' || signupRestartError) && <Button variant="outlined" size="large" onClick={() => void startAuthorization(true)}>Create account</Button>}
                 <Button component={Link} to="/sso" size="large">Sign in with SSO</Button>
               </Stack>
             </Stack>
@@ -241,14 +247,18 @@ export function App() {
                 {verificationSignIn && !getInvitation() && <Alert severity="info" sx={{ mb: 2 }}>
                   If you were invited to an organization, return to your invitation tab or reopen the invitation email to continue.
                 </Alert>}
-                <Organizations api={api} subject={user.sub} email={user.email} emailVerified={user.email_verified} verificationContinued={verificationSignIn} onVerificationWaitChange={setWaitingForVerification} onOnboardingTransitionChange={setOnboardingTransition} />
+                <Organizations api={api} subject={user.sub} email={user.email} emailVerified={user.email_verified} verificationContinued={verificationSignIn} autoSelect={!new URLSearchParams(location.search).has('select')} onVerificationWaitChange={setWaitingForVerification} onOnboardingTransitionChange={setOnboardingTransition} />
                 <Box sx={{ display: fullPageTransition ? 'none' : undefined }}><AccountDeletion api={api} subject={user.sub} signOut={async () => {
                   clearInvitation()
                   queryClient.clear()
                   await logout({ logoutParams: { returnTo: window.location.origin } })
                 }} /></Box>
               </>} />
-              <Route path="/organizations/:organizationId" element={<OrganizationPage api={api} subject={user.sub} />} />
+              <Route path="/organizations/:organizationId" element={<OrganizationHome api={api} subject={user.sub} />} />
+              <Route path="/organizations/:organizationId/manage" element={<OrganizationPage api={api} subject={user.sub} />} />
+              <Route path="/create-organization" element={<Organizations api={api} subject={user.sub} email={user.email}
+                emailVerified={user.email_verified} createRequested onVerificationWaitChange={setWaitingForVerification}
+                onOnboardingTransitionChange={setOnboardingTransition} />} />
               <Route path="/invitations/accept" element={<InvitationAccountGate api={api} subject={user.sub} email={user.email} emailVerified={user.email_verified} onTransitionChange={setInvitationTransition} />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

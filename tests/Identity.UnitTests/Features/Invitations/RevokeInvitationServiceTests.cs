@@ -9,6 +9,7 @@ namespace Identity.UnitTests.Features.Invitations;
 public sealed class RevokeInvitationServiceTests
 {
     /// <summary>Checks a valid request completes in one transaction using the captured time and cancellation token.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ValidRequestCompletesUnderOneTransactionWithCapturedTimeAndCancellation()
     {
@@ -33,6 +34,7 @@ public sealed class RevokeInvitationServiceTests
     /// <param name="expected">The expected status.</param>
     /// <param name="expectedCalls">The comma-separated expected operation order.</param>
     /// <param name="clockCalls">The expected number of clock reads.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("actor", InvitationRevocationStatus.Inaccessible, "begin,actor,dispose", 0)]
     [InlineData("forbidden", InvitationRevocationStatus.Forbidden, "begin,actor,dispose", 0)]
@@ -74,6 +76,7 @@ public sealed class RevokeInvitationServiceTests
     }
 
     /// <summary>Checks version overflow and clock failures dispose without completing.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task OverflowAndClockFailuresDisposeWithoutCompleting()
     {
@@ -97,6 +100,7 @@ public sealed class RevokeInvitationServiceTests
     /// <summary>Checks store failures propagate and started transactions are disposed.</summary>
     /// <param name="failureAt">The operation that fails.</param>
     /// <param name="expectedCalls">The comma-separated expected operation order.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("begin", "begin")]
     [InlineData("actor", "begin,actor,dispose")]
@@ -114,6 +118,7 @@ public sealed class RevokeInvitationServiceTests
     }
 
     /// <summary>Checks cancellation propagates through the transaction and triggers disposal.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CancellationPropagatesAndDisposesTheTransaction()
     {

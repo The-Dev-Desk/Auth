@@ -15,6 +15,7 @@ namespace Identity.IntegrationTests.Http;
 public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
     /// <summary>Enforces source and global budgets across two hosts and keeps policies independent.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SharedBudgetsApplyAcrossReplicasAndPoliciesRemainIndependent()
     {
@@ -40,6 +41,7 @@ public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTest
     }
 
     /// <summary>Applies shared quotas before the enterprise client guard across replicas.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SharedBudgetAndEnterpriseClientGuardBothApply()
     {
@@ -62,6 +64,7 @@ public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTest
     }
 
     /// <summary>Enforces a subject budget even when a caller changes source and replica.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task AuthenticatedSubjectCannotBypassQuotaByChangingSource()
     {
@@ -83,6 +86,7 @@ public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTest
     }
 
     /// <summary>Never admits more concurrent requests than the shared global budget.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentRequestsAcrossReplicasCannotOvershootGlobalBudget()
     {
@@ -103,6 +107,7 @@ public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTest
     }
 
     /// <summary>Protects API routes that do not carry an existing named rate-limit policy.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SharedBudgetAlsoProtectsUnannotatedApiRoutes()
     {
@@ -121,6 +126,7 @@ public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTest
     }
 
     /// <summary>Uses forwarded addresses only when the immediate proxy is trusted.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SharedSourceBudgetDoesNotTrustForgedForwardedAddresses()
     {
@@ -143,6 +149,7 @@ public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTest
 
     /// <summary>Fails closed when replicas disagree about the shared key or budget.</summary>
     /// <param name="differentKey">Whether the replicas have different keys rather than limits.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -167,6 +174,7 @@ public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTest
     }
 
     /// <summary>Fails closed when the shared store cannot be reached.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task UnavailableSharedStoreReturnsServiceUnavailable()
     {
@@ -180,6 +188,7 @@ public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTest
     }
 
     /// <summary>Documents shared protection responses on routes without a named policy.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SharedProtectionResponsesAreDocumented()
     {

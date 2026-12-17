@@ -11,11 +11,15 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Identity.Infrastructure.Persistence.Organizations.Sso;
 
 /// <summary>Starts transactions for organization-scoped SSO setup.</summary>
+/// <param name="db">The database context.</param>
+/// <param name="timeProvider">The clock used for ticket and audit timestamps.</param>
 internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvider) : ISsoSetupStore
 {
+    /// <inheritdoc />
     public async Task<ISsoSetupTransaction> BeginAsync(CancellationToken cancellationToken) =>
         new SsoSetupTransaction(db, await db.Database.BeginTransactionAsync(cancellationToken), timeProvider);
 
+    /// <inheritdoc />
     public async Task<DateTimeOffset> TrackIssuedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
@@ -23,10 +27,17 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
         var createdAt = await DatabaseUtcNowAsync(db, cancellationToken);
         db.Add(new OrganizationSsoTicket
         {
-            Id = ticket.Id, OrganizationId = ticket.OrganizationId, ActorUserId = ticket.ActorUserId,
-            ProfileId = ticket.ProfileId, KeyVersion = ticket.Ticket.KeyVersion, Nonce = ticket.Ticket.Nonce,
-            Ciphertext = ticket.Ticket.Ciphertext, Tag = ticket.Ticket.Tag, CreatedAt = createdAt,
-            RevocationRequiredAt = now, LastRevocationAttemptAt = now
+            Id = ticket.Id,
+            OrganizationId = ticket.OrganizationId,
+            ActorUserId = ticket.ActorUserId,
+            ProfileId = ticket.ProfileId,
+            KeyVersion = ticket.Ticket.KeyVersion,
+            Nonce = ticket.Ticket.Nonce,
+            Ciphertext = ticket.Ticket.Ciphertext,
+            Tag = ticket.Ticket.Tag,
+            CreatedAt = createdAt,
+            RevocationRequiredAt = now,
+            LastRevocationAttemptAt = now
         });
         await db.SaveChangesAsync(cancellationToken);
         var cleared = await db.Set<OrganizationSsoConnection>()
@@ -39,6 +50,7 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
         return now;
     }
 
+    /// <inheritdoc />
     public async Task QueueUnreturnedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken)
     {
         db.ChangeTracker.Clear();
@@ -53,9 +65,16 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
             var createdAt = await DatabaseUtcNowAsync(db, cancellationToken);
             db.Add(new OrganizationSsoTicket
             {
-                Id = ticket.Id, OrganizationId = ticket.OrganizationId, ActorUserId = ticket.ActorUserId,
-                ProfileId = ticket.ProfileId, KeyVersion = ticket.Ticket.KeyVersion, Nonce = ticket.Ticket.Nonce,
-                Ciphertext = ticket.Ticket.Ciphertext, Tag = ticket.Ticket.Tag, CreatedAt = createdAt, RevocationRequiredAt = now
+                Id = ticket.Id,
+                OrganizationId = ticket.OrganizationId,
+                ActorUserId = ticket.ActorUserId,
+                ProfileId = ticket.ProfileId,
+                KeyVersion = ticket.Ticket.KeyVersion,
+                Nonce = ticket.Ticket.Nonce,
+                Ciphertext = ticket.Ticket.Ciphertext,
+                Tag = ticket.Ticket.Tag,
+                CreatedAt = createdAt,
+                RevocationRequiredAt = now
             });
             await db.SaveChangesAsync(cancellationToken);
         }
@@ -66,6 +85,7 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
         db.ChangeTracker.Clear();
     }
 
+    /// <inheritdoc />
     public async Task ClearRejectedIssuanceAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken)
     {
         var cleared = await db.Set<OrganizationSsoConnection>()
@@ -75,6 +95,7 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
             throw new InvalidOperationException("The rejected setup ticket issuance fence is unavailable.");
     }
 
+    /// <inheritdoc />
     public Task DeleteExpiredTicketsAsync(int maximumCount, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maximumCount, 1);
@@ -83,10 +104,15 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
             $"EXEC dbo.usp_DeleteExpiredSsoTickets @MaximumCount={maximumCount};", cancellationToken);
     }
 
+    /// <summary>Reads the database server's current UTC time.</summary>
+    /// <param name="db">The identity database context.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The database server's current UTC time.</returns>
     internal static Task<DateTimeOffset> DatabaseUtcNowAsync(IdentityDbContext db, CancellationToken cancellationToken) =>
         db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]")
             .SingleAsync(cancellationToken);
 
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StoredSsoTicket>> FindUnrevokedTicketsAsync(Guid organizationId, CancellationToken cancellationToken) =>
         await db.Set<OrganizationSsoTicket>().AsNoTracking()
             .Where(x => x.OrganizationId == organizationId && x.RevocationRequestedAt == null)
@@ -95,6 +121,7 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
                 new ProtectedSsoTicket(x.KeyVersion, x.Nonce, x.Ciphertext, x.Tag)))
             .ToListAsync(cancellationToken);
 
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StoredSsoTicket>> FindRevocationCandidatesAsync(int limit, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
@@ -133,6 +160,7 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
                    select permission.Id).Any()));
     }
 
+    /// <inheritdoc />
     public async Task<bool> ClaimRevocationAttemptAsync(Guid ticketId, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
@@ -142,6 +170,7 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
                 .SetProperty(x => x.LastRevocationAttemptAt, now), cancellationToken) == 1;
     }
 
+    /// <inheritdoc />
     public async Task MarkRevocationRequestedAsync(Guid ticketId, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
@@ -154,12 +183,17 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
     }
 }
 
+/// <summary>Stores an SSO setup mutation within a database transaction.</summary>
+/// <param name="db">The identity database context.</param>
+/// <param name="transaction">The transaction owned by this instance.</param>
+/// <param name="timeProvider">The clock used for audit records.</param>
 internal sealed class SsoSetupTransaction(IdentityDbContext db, IDbContextTransaction transaction, TimeProvider timeProvider)
     : ISsoSetupTransaction
 {
     private OrganizationSsoConnection? binding;
     private bool reserved;
 
+    /// <inheritdoc />
     public async Task<SsoSetupActor?> FindActorAsync(string issuer, string subject, Guid organizationId, CancellationToken cancellationToken)
     {
         var actor = await LockedTenantActor.FindAsync(db, issuer, subject, organizationId, cancellationToken);
@@ -172,6 +206,7 @@ internal sealed class SsoSetupTransaction(IdentityDbContext db, IDbContextTransa
         return new SsoSetupActor(actor.UserId, actor.Permissions, state.Id, state.MembershipVersion, state.OrganizationVersion);
     }
 
+    /// <inheritdoc />
     public async Task<SsoSetupBinding> GetOrReserveAsync(Guid organizationId, CancellationToken cancellationToken)
     {
         binding = await db.Set<OrganizationSsoConnection>().SingleOrDefaultAsync(x => x.OrganizationId == organizationId, cancellationToken);
@@ -189,11 +224,13 @@ internal sealed class SsoSetupTransaction(IdentityDbContext db, IDbContextTransa
         return new SsoSetupBinding(binding.ConnectionName, binding.ConnectionId, binding.Status, binding.Version, binding.IssuanceOperationId);
     }
 
+    /// <inheritdoc />
     public Task<SsoSetupBinding?> FindBindingAsync(Guid organizationId, CancellationToken cancellationToken) =>
         db.Set<OrganizationSsoConnection>().AsNoTracking().Where(x => x.OrganizationId == organizationId)
             .Select(x => new SsoSetupBinding(x.ConnectionName, x.ConnectionId, x.Status, x.Version, x.IssuanceOperationId))
             .SingleOrDefaultAsync(cancellationToken);
 
+    /// <inheritdoc />
     public async Task CommitReservationAsync(Guid organizationId, Guid actorUserId, string correlationId,
         CancellationToken cancellationToken)
     {
@@ -207,6 +244,7 @@ internal sealed class SsoSetupTransaction(IdentityDbContext db, IDbContextTransa
         db.ChangeTracker.Clear();
     }
 
+    /// <inheritdoc />
     public async Task<bool> CompleteAsync(Guid organizationId, Guid actorUserId, string? connectionId, Guid ticketId,
         DateTimeOffset lease, string correlationId, CancellationToken cancellationToken)
     {
@@ -231,6 +269,7 @@ internal sealed class SsoSetupTransaction(IdentityDbContext db, IDbContextTransa
         return true;
     }
 
+    /// <inheritdoc />
     public async Task CommitIssuanceAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken)
     {
         if (binding is null || binding.OrganizationId != organizationId || binding.IssuanceOperationId is not null)
@@ -242,10 +281,12 @@ internal sealed class SsoSetupTransaction(IdentityDbContext db, IDbContextTransa
         db.ChangeTracker.Clear();
     }
 
+    /// <inheritdoc />
     public Task ActivateAsync(Guid organizationId, Guid actorUserId, string connectionId, string correlationId,
         CancellationToken cancellationToken) =>
         SetStatusAsync(organizationId, actorUserId, "active", connectionId, correlationId, cancellationToken);
 
+    /// <inheritdoc />
     public Task DisableAsync(Guid organizationId, Guid actorUserId, string correlationId, CancellationToken cancellationToken) =>
         SetStatusAsync(organizationId, actorUserId, "disabled", null, correlationId, cancellationToken);
 
@@ -272,5 +313,6 @@ internal sealed class SsoSetupTransaction(IdentityDbContext db, IDbContextTransa
         await transaction.CommitAsync(cancellationToken);
     }
 
+    /// <inheritdoc />
     public ValueTask DisposeAsync() => transaction.DisposeAsync();
 }

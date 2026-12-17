@@ -4,18 +4,27 @@ using System.Net.Http.Json;
 
 namespace Identity.Infrastructure.Email;
 
+/// <summary>Sends templated messages using the SendGrid API.</summary>
 internal sealed class SendGridTransport : IDisposable
 {
     private static readonly HttpRequestOptionsKey<bool> SensitiveRequestKey = new("Identity.SensitiveRequest");
     private readonly SendGridSettings settings;
     private readonly HttpClient client;
 
+    /// <summary>Creates a transport with the supplied settings and HTTP handler.</summary>
+    /// <param name="settings">The SendGrid settings.</param>
+    /// <param name="handler">The HTTP handler owned by the transport.</param>
     public SendGridTransport(SendGridSettings settings, HttpMessageHandler handler)
     {
         this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
         client = new HttpClient(handler, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(10) };
     }
 
+    /// <summary>Submits a templated message to SendGrid.</summary>
+    /// <param name="recipientEmail">The recipient email address.</param>
+    /// <param name="templateData">The dynamic template data.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     public async Task SendAsync(string recipientEmail, object templateData, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.sendgrid.com/v3/mail/send")
@@ -47,10 +56,15 @@ internal sealed class SendGridTransport : IDisposable
         }
     }
 
+    /// <inheritdoc />
     public void Dispose() => client.Dispose();
 }
 
+/// <summary>Indicates that a SendGrid delivery attempt failed.</summary>
+/// <param name="message">The sanitized failure description.</param>
+/// <param name="retryable">Whether the delivery may be retried.</param>
 internal sealed class SendGridDeliveryException(string message, bool retryable) : Exception(message)
 {
+    /// <summary>Gets whether the delivery may be retried.</summary>
     public bool Retryable { get; } = retryable;
 }

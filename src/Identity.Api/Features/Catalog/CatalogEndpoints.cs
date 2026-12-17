@@ -1,9 +1,9 @@
+using Identity.Api.Features.Users;
 using Identity.Api.Hosting;
 using Identity.Api.Http;
 using Identity.Api.Security;
 using Identity.Application.Features.Catalog;
 using Identity.Application.Features.Users.Deletion;
-using Identity.Api.Features.Users;
 using Identity.Contracts.V1.Catalog;
 using Identity.Infrastructure.Persistence.Operations;
 using Microsoft.AspNetCore.Authentication.JwtBearer;

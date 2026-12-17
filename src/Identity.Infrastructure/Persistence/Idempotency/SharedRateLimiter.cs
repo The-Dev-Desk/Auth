@@ -6,8 +6,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Identity.Infrastructure.Persistence.Idempotency;
 
+/// <summary>Reserves shared request limits using the identity database.</summary>
+/// <param name="db">The identity database context.</param>
 internal sealed class SharedRateLimiter(IdentityDbContext db) : ISharedRateLimiter
 {
+    /// <inheritdoc />
     public async Task<SharedRateLimitResult> TryAcquireAsync(byte policy, byte[] keyFingerprint, byte[] sourceHash,
         byte[]? subjectHash, int anonymousLimit, int authenticatedLimit, int globalLimit, CancellationToken cancellationToken)
     {

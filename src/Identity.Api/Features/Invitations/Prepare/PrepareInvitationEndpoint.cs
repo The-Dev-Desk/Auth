@@ -29,6 +29,6 @@ internal static class PrepareInvitationEndpoint
             InvitationAccountStatus.Accepted => "accepted",
             _ => throw new InvalidOperationException("Unknown invitation account status.")
         };
-        return Results.Ok(new PrepareInvitationResponse(result.Email, status, result.SsoConnection));
+        return Results.Ok(new PrepareInvitationResponse(result.Email, status, result.SsoConnection, result.OrganizationName));
     }
 }

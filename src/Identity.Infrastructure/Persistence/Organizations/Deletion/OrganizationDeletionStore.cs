@@ -81,7 +81,8 @@ internal sealed class OrganizationDeletionStore(IdentityDbContext db, TimeProvid
             _ => throw new ArgumentOutOfRangeException(nameof(mode))
         };
         var command = new SqlCommand(procedure, connection,
-            (SqlTransaction?)db.Database.CurrentTransaction?.GetDbTransaction()) { CommandType = CommandType.StoredProcedure };
+            (SqlTransaction?)db.Database.CurrentTransaction?.GetDbTransaction())
+        { CommandType = CommandType.StoredProcedure };
         if (mode != 2)
         {
             command.Parameters.Add("@OrganizationId", SqlDbType.UniqueIdentifier).Value = organizationId;

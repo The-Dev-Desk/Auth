@@ -10,6 +10,7 @@ public sealed class OnboardingServiceTests
     private static readonly IdentityProfile Profile = new("https://issuer.example.invalid/", "subject", "user@example.invalid", true, "Test User");
 
     /// <summary>Checks unverified or mismatched identities are rejected before store access.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task UnverifiedEmailAndMismatchedIdentityNeverReachTheStore()
     {
@@ -22,6 +23,7 @@ public sealed class OnboardingServiceTests
     }
 
     /// <summary>Checks invalid request inputs and malformed verified profiles are rejected.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task InvalidInputAndMalformedVerifiedProfileAreRejected()
     {
@@ -36,6 +38,7 @@ public sealed class OnboardingServiceTests
     }
 
     /// <summary>Checks a valid onboarding request passes a trimmed organization name to the store.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ValidRequestPassesTrimmedNameToStore()
     {
@@ -49,6 +52,9 @@ public sealed class OnboardingServiceTests
     }
 
     /// <summary>Requires an invitation before an enterprise identity can create an application user.</summary>
+    /// <param name="connection">The identity provider connection.</param>
+    /// <param name="allowed">Whether the connection may onboard without an invitation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("customer-connection", false)]
     [InlineData(null, false)]

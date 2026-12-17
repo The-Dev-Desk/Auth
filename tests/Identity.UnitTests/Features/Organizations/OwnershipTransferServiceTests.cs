@@ -13,6 +13,7 @@ public sealed class OwnershipTransferServiceTests
     private static readonly string[] TransferWithoutMutationCalls = ["begin", "actor", "state", "target", "dispose"];
 
     /// <summary>Checks null input is rejected before opening a transaction.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task NullInputIsRejectedBeforeOpeningTransaction()
     {
@@ -65,6 +66,7 @@ public sealed class OwnershipTransferServiceTests
     }
 
     /// <summary>Checks successful transfer uses locked state and returns the persisted version.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SuccessfulTransferCoordinatesLockedStateAndReturnsStoredVersion()
     {
@@ -86,6 +88,7 @@ public sealed class OwnershipTransferServiceTests
     /// <param name="scenario">The rejection scenario.</param>
     /// <param name="expected">The expected transfer status.</param>
     /// <param name="calls">The comma-separated expected operation order.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("inaccessible", OwnershipTransferStatus.Inaccessible, "begin,actor,dispose")]
     [InlineData("forbidden", OwnershipTransferStatus.Forbidden, "begin,actor,state,dispose")]
@@ -119,6 +122,7 @@ public sealed class OwnershipTransferServiceTests
 
     /// <summary>Checks version overflow is rejected before mutation.</summary>
     /// <param name="version">The version field to overflow.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("organization")]
     [InlineData("owner")]
@@ -141,6 +145,7 @@ public sealed class OwnershipTransferServiceTests
     }
 
     /// <summary>Checks persistence failure propagates and disposes the transaction.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task PersistenceFailureIsSurfacedAndTransactionIsDisposed()
     {

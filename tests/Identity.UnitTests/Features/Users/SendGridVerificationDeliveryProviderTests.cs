@@ -10,6 +10,7 @@ namespace Identity.UnitTests.Features.Users;
 public sealed class SendGridVerificationDeliveryProviderTests
 {
     /// <summary>Checks the verification link is passed to the template without tracking.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SendsVerificationTemplateWithoutTracking()
     {
@@ -30,6 +31,7 @@ public sealed class SendGridVerificationDeliveryProviderTests
     }
 
     /// <summary>Checks provider errors are sanitized and unsafe URLs are rejected.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsUnsafeLinksAndSanitizesProviderFailure()
     {

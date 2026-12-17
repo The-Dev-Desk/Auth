@@ -12,6 +12,8 @@ public sealed class Auth0IdentityDeletionTests
     private const string Issuer = "https://identity.example.invalid/";
 
     /// <summary>Checks deletion targets only the encoded subject and accepts an already missing user.</summary>
+    /// <param name="status">The simulated deletion response status.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(HttpStatusCode.NoContent)]
     [InlineData(HttpStatusCode.NotFound)]
@@ -38,6 +40,9 @@ public sealed class Auth0IdentityDeletionTests
     }
 
     /// <summary>Checks untrusted identifiers are rejected before any outgoing request.</summary>
+    /// <param name="issuer">The identity provider issuer.</param>
+    /// <param name="subject">The provider-issued subject.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("https://other.example.invalid/", "subject")]
     [InlineData("https://identity.example.invalid", "subject")]
@@ -59,6 +64,8 @@ public sealed class Auth0IdentityDeletionTests
     }
 
     /// <summary>Checks provider failures are sanitized and unexpected successful statuses do not imply deletion.</summary>
+    /// <param name="status">The simulated deletion response status.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(HttpStatusCode.OK)]
     [InlineData(HttpStatusCode.Accepted)]
@@ -80,6 +87,9 @@ public sealed class Auth0IdentityDeletionTests
     }
 
     /// <summary>Checks token failures cannot be mistaken for an already deleted user.</summary>
+    /// <param name="status">The simulated management token response status.</param>
+    /// <param name="content">The token response body.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(HttpStatusCode.NotFound, "private provider details")]
     [InlineData(HttpStatusCode.OK, "invalid json")]
@@ -97,6 +107,7 @@ public sealed class Auth0IdentityDeletionTests
     }
 
     /// <summary>Checks an unauthorized response invalidates the cached management token for the next attempt.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task UnauthorizedInvalidatesTokenWithoutRetryingDeletion()
     {
@@ -121,6 +132,9 @@ public sealed class Auth0IdentityDeletionTests
     }
 
     /// <summary>Checks transport failures and timeouts are surfaced for token and deletion requests.</summary>
+    /// <param name="tokenRequest">Whether the failure occurs during the token request.</param>
+    /// <param name="timeout">Whether to simulate a timeout rather than a transport error.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]
@@ -142,6 +156,7 @@ public sealed class Auth0IdentityDeletionTests
     }
 
     /// <summary>Checks caller cancellation remains cancellation rather than a provider timeout.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task PropagatesCallerCancellation()
     {
@@ -171,6 +186,7 @@ public sealed class Auth0IdentityDeletionTests
     {
         public int Calls { get; private set; }
 
+        /// <inheritdoc />
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;

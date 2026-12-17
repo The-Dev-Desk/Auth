@@ -16,6 +16,7 @@ public sealed class KeyVaultInvitationEncryptionKeyProviderTests
     private static readonly Uri VaultUri = new("https://example.vault.azure.net/");
 
     /// <summary>Checks active and versioned keys return independent owned buffers.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RetrievesActiveAndVersionedOwnedKeyBuffers()
     {
@@ -33,6 +34,7 @@ public sealed class KeyVaultInvitationEncryptionKeyProviderTests
     }
 
     /// <summary>Checks invalid, disabled, expired, premature, and mismatched secrets are rejected.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsInvalidDisabledAndWrongVersionSecrets()
     {
@@ -67,6 +69,7 @@ public sealed class KeyVaultInvitationEncryptionKeyProviderTests
     }
 
     /// <summary>Checks vault failures do not expose response details.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReportsKeyVaultFailureWithoutExposingResponseDetails()
     {
@@ -115,6 +118,7 @@ public sealed class KeyVaultInvitationEncryptionKeyProviderTests
     }
 
     /// <summary>Checks AES-256 key length enforcement and sanitized vault failures.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task InvitationKeyProviderEnforcesAes256AndSanitizesVaultErrors()
     {

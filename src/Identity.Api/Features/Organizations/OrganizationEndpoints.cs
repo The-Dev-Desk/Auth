@@ -46,8 +46,16 @@ internal static class OrganizationEndpoints
         if (!RequestValidation.IsValidOrganizationName(request.OrganizationName))
             return ApiProblems.Create(400, "invalid-organization-name", "Invalid organization name");
 
-        var result = await service.CreateAsync(TenantHttp.Issuer(context), TenantHttp.Subject(context),
-            request.OrganizationName, key!, TenantHttp.Correlation(context), cancellationToken);
+        OrganizationCreationResult result;
+        try
+        {
+            result = await service.CreateAsync(TenantHttp.Issuer(context), TenantHttp.Subject(context),
+                request.OrganizationName, key!, TenantHttp.Correlation(context), cancellationToken);
+        }
+        catch (OrganizationCreationAttemptException)
+        {
+            return ApiProblems.Create(409, "organization-attempt-closed", "Organization creation attempt unavailable");
+        }
 
         if (result.Status == OrganizationCreationStatus.Inaccessible)
             return ApiProblems.Inaccessible();

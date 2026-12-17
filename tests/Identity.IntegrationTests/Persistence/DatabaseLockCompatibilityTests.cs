@@ -17,6 +17,7 @@ public sealed class DatabaseLockCompatibilityTests(DatabaseFixture fixture)
 {
     /// <summary>Both core mutation entry points acquire legacy and renamed transaction locks.</summary>
     /// <param name="useProcedure">Whether to use the database procedure instead of the application lock.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -34,6 +35,7 @@ public sealed class DatabaseLockCompatibilityTests(DatabaseFixture fixture)
     }
 
     /// <summary>Provider checkpoints acquire both issuer-specific transaction locks.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ProviderCheckpointAcquiresBothLocks()
     {

@@ -18,6 +18,7 @@ namespace Identity.IntegrationTests.Features.Onboarding;
 public sealed class DatabaseOnboardingTests(DatabaseFixture fixture)
 {
     /// <summary>Verifies registration persists one atomic result and detects conflicting retries.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RegistrationIsAtomicAndIdempotent()
     {
@@ -37,6 +38,7 @@ public sealed class DatabaseOnboardingTests(DatabaseFixture fixture)
     }
 
     /// <summary>A disabled identity cannot replay onboarding after its access was blocked.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DisabledIdentityCannotReplayOnboarding()
     {
@@ -50,6 +52,7 @@ public sealed class DatabaseOnboardingTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies concurrent retries replay safely and distinct keys cannot duplicate an identity.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentRetriesReplayAndDistinctKeysCannotDuplicateIdentity()
     {
@@ -68,6 +71,7 @@ public sealed class DatabaseOnboardingTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies an audit write failure rolls back registration entities and idempotency state.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task AuditWriteFailureRollsBackCoreEntitiesAndIdempotency()
     {
@@ -81,6 +85,7 @@ public sealed class DatabaseOnboardingTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies additional organization creation requires the registered identity and supports idempotent retries.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task AdditionalOrganizationsAreAuthorizedAndIdempotent()
     {
@@ -105,6 +110,141 @@ public sealed class DatabaseOnboardingTests(DatabaseFixture fixture)
         Assert.Equal(2, await db.Set<AuditRecord>().CountAsync(x => x.OrganizationId == organizationId));
     }
 
+    /// <summary>Recovers an initial creation across devices and fences stale requests after acknowledgement.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Fact]
+    public async Task RecoverableOnboardingIsPrincipalBoundAndSurvivesConcurrentRetries()
+    {
+        var profile = Profile();
+        async Task<OrganizationCreationAttempt> Start(string name)
+        {
+            await using var db = fixture.CreateContext();
+            return (await new OrganizationCreationAttemptStore(db, TimeProvider.System)
+                .StartAsync(profile.Issuer, profile.Subject, name, CancellationToken.None)).Attempt;
+        }
+
+        var attempts = await Task.WhenAll(Start("First"), Start("Another"));
+        Assert.Equal(attempts[0], attempts[1]);
+        var attempt = attempts[0];
+        Assert.True(attempt.Onboarding);
+        var results = await Task.WhenAll(Create(profile, attempt.OrganizationName, attempt.Key),
+            Create(profile, attempt.OrganizationName, attempt.Key));
+        Assert.Equal(results[0], results[1]);
+
+        await using var db = fixture.CreateContext();
+        var store = new OrganizationCreationAttemptStore(db, TimeProvider.System);
+        Assert.Equal(results[0].OrganizationId, (await store.FindAsync(profile.Issuer, profile.Subject, CancellationToken.None))!.OrganizationId);
+        Assert.Null(await store.FindAsync(profile.Issuer, Guid.NewGuid().ToString(), CancellationToken.None));
+        await Assert.ThrowsAsync<OrganizationCreationAttemptException>(() =>
+            store.CloseAsync(profile.Issuer, profile.Subject, attempt.Key, false, CancellationToken.None));
+        Assert.True(await store.CloseAsync(profile.Issuer, profile.Subject, attempt.Key, true, CancellationToken.None));
+        Assert.True(await store.CloseAsync(profile.Issuer, profile.Subject, attempt.Key, true, CancellationToken.None));
+        await Assert.ThrowsAsync<OrganizationCreationAttemptException>(() => Create(profile, attempt.OrganizationName, attempt.Key));
+        var second = (await store.StartAsync(profile.Issuer, profile.Subject, attempt.OrganizationName, CancellationToken.None)).Attempt;
+        Assert.False(second.Onboarding);
+        Assert.NotEqual(attempt.Key, second.Key);
+    }
+
+    /// <summary>Recovers additional creation and rejects cancelled, expired, or modified attempts.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Fact]
+    public async Task RecoverableAdditionalCreationSupportsCancellationAndExpiry()
+    {
+        var profile = Profile();
+        await Create(profile, "First", "initial");
+        await using var db = fixture.CreateContext();
+        var attempts = new OrganizationCreationAttemptStore(db, TimeProvider.System);
+        var first = (await attempts.StartAsync(profile.Issuer, profile.Subject, "Second", CancellationToken.None)).Attempt;
+        Assert.False(first.Onboarding);
+
+        async Task<OrganizationCreationResult> CreateAdditional(string name, string key)
+        {
+            await using var context = fixture.CreateContext();
+            return await new OrganizationCreationStore(context, TimeProvider.System)
+                .CreateAsync(profile.Issuer, profile.Subject, name, key, "test", CancellationToken.None);
+        }
+
+        await Assert.ThrowsAsync<OrganizationCreationAttemptException>(() => CreateAdditional("Changed", first.Key));
+        var created = await Task.WhenAll(CreateAdditional("Second", first.Key), CreateAdditional("Second", first.Key));
+        Assert.Equal(created[0].Organization, created[1].Organization);
+        Assert.Equal(created[0].Organization!.OrganizationId,
+            (await attempts.FindAsync(profile.Issuer, profile.Subject, CancellationToken.None))!.OrganizationId);
+        var receipt = await db.IdempotencyRecords.AsNoTracking().SingleAsync(x =>
+            x.PrincipalHash == IdempotencyHash.ForPrincipal(profile.Issuer, profile.Subject) &&
+            x.Operation == "organizations.create.v1" && x.Key == first.Key);
+        Assert.Equal(first.ExpiresAt, receipt.ExpiresAt);
+        await using var laterDb = fixture.CreateContext();
+        var afterOneDay = await new OrganizationCreationStore(laterDb, new FixedClock(DateTimeOffset.UtcNow.AddHours(25)))
+            .CreateAsync(profile.Issuer, profile.Subject, "Second", first.Key, "test", CancellationToken.None);
+        Assert.Equal(created[0].Organization, afterOneDay.Organization);
+        Assert.Equal(OrganizationCreationStatus.Replayed, afterOneDay.Status);
+        Assert.True(await attempts.CloseAsync(profile.Issuer, profile.Subject, first.Key, true, CancellationToken.None));
+
+        var cancelled = (await attempts.StartAsync(profile.Issuer, profile.Subject, "Second", CancellationToken.None)).Attempt;
+        Assert.True(await attempts.CloseAsync(profile.Issuer, profile.Subject, cancelled.Key, false, CancellationToken.None));
+        await Assert.ThrowsAsync<OrganizationCreationAttemptException>(() => CreateAdditional("Second", cancelled.Key));
+        var expired = (await attempts.StartAsync(profile.Issuer, profile.Subject, "Expired", CancellationToken.None)).Attempt;
+        await db.IdempotencyRecords.Where(x => x.Key == expired.Key).ExecuteUpdateAsync(
+            update => update.SetProperty(x => x.ExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
+        await Assert.ThrowsAsync<OrganizationCreationAttemptException>(() => CreateAdditional("Expired", expired.Key));
+    }
+
+    /// <summary>Serializes cancellation with creation so a discarded attempt cannot create an organization later.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Fact]
+    public async Task CancellationAndCreationCannotBothSucceed()
+    {
+        var profile = Profile();
+        await Create(profile, "First", "initial");
+        await using var db = fixture.CreateContext();
+        var attempt = (await new OrganizationCreationAttemptStore(db, TimeProvider.System)
+            .StartAsync(profile.Issuer, profile.Subject, "Race", CancellationToken.None)).Attempt;
+
+        async Task Cancel()
+        {
+            await using var context = fixture.CreateContext();
+            Assert.True(await new OrganizationCreationAttemptStore(context, TimeProvider.System)
+                .CloseAsync(profile.Issuer, profile.Subject, attempt.Key, false, CancellationToken.None));
+        }
+
+        async Task CreateAdditional()
+        {
+            await using var context = fixture.CreateContext();
+            var result = await new OrganizationCreationStore(context, TimeProvider.System)
+                .CreateAsync(profile.Issuer, profile.Subject, "Race", attempt.Key, "test", CancellationToken.None);
+            Assert.Equal(OrganizationCreationStatus.Created, result.Status);
+        }
+
+        var outcomes = await Task.WhenAll(Record.ExceptionAsync(Cancel), Record.ExceptionAsync(CreateAdditional));
+        Assert.Single(outcomes, exception => exception is null);
+        Assert.Single(outcomes, exception => exception is OrganizationCreationAttemptException);
+    }
+
+    /// <summary>Confirms the existing restricted API database role can coordinate attempts and creation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Fact]
+    public async Task RestrictedApiRoleCanUseRecoverableCreation()
+    {
+        var profile = Profile();
+        await using var db = fixture.CreateContext();
+        await db.Database.OpenConnectionAsync();
+        await db.Database.ExecuteSqlRawAsync("EXECUTE AS USER = 'identity_api_test'");
+        try
+        {
+            var attempts = new OrganizationCreationAttemptStore(db, TimeProvider.System);
+            var attempt = (await attempts.StartAsync(profile.Issuer, profile.Subject, "Restricted", CancellationToken.None)).Attempt;
+            var created = await new OnboardingStore(db, TimeProvider.System)
+                .CreateAsync(profile, "Restricted", attempt.Key, "test", CancellationToken.None);
+            Assert.Equal(created.OrganizationId, (await attempts.FindAsync(profile.Issuer, profile.Subject, CancellationToken.None))!.OrganizationId);
+            Assert.True(await attempts.CloseAsync(profile.Issuer, profile.Subject, attempt.Key, true, CancellationToken.None));
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync("REVERT");
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
     private async Task<OnboardingResult> Create(IdentityProfile profile, string name, string key, string correlationId = "test")
     {
         await using var db = fixture.CreateContext();
@@ -112,4 +252,10 @@ public sealed class DatabaseOnboardingTests(DatabaseFixture fixture)
     }
 
     private static IdentityProfile Profile() => new("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "Test User");
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        /// <inheritdoc />
+        public override DateTimeOffset GetUtcNow() => now;
+    }
 }

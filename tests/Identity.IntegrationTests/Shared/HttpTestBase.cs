@@ -5,11 +5,11 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using Identity.Api;
 using Identity.Api.Hosting;
+using Identity.Application.Features.Invitations.Accept;
 using Identity.Application.Features.Invitations.Delivery;
 using Identity.Application.Features.Invitations.Prepare;
-using Identity.Application.Features.Invitations.Accept;
-using Identity.Application.Features.Organizations.Sso;
 using Identity.Application.Features.Invitations.Secrets;
+using Identity.Application.Features.Organizations.Sso;
 using Identity.Application.Identity;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Security;
@@ -140,6 +140,7 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
 
     private sealed class FakeEnterpriseConnectionDomains : IEnterpriseConnectionDomains
     {
+        /// <inheritdoc />
         public Task<bool> IsEmailDomainAllowedAsync(InvitationConnection connection, string email, CancellationToken cancellationToken) =>
             Task.FromResult(email.EndsWith("@example.invalid", StringComparison.OrdinalIgnoreCase));
     }
@@ -318,6 +319,7 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
 
     private sealed class FakeInvitationAccountLookup : IInvitationAccountLookup
     {
+        /// <inheritdoc />
         public Task<InvitationAccountStatus> FindAsync(string email, CancellationToken cancellationToken) =>
             Task.FromResult(InvitationAccountStatus.Unknown);
     }

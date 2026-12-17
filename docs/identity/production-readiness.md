@@ -106,8 +106,16 @@ pointer to protected evidence in the appropriate private operations records.
   administrators, operators, and users exercising delegated administrative
   permissions. Test missing and stale assurance and account recovery.
 - [ ] Verify signup, email verification, sign-in, and invitation acceptance
-  with real provider integrations and authorized test accounts. Confirm the
-  invited address matches the verified identity.
+  with real provider integrations and authorized test accounts. Confirm
+  unverified identities cannot onboard, the invited address matches the
+  verified identity, invalid invitations cannot grant access, and retries do
+  not create duplicate organizations or memberships. A changed onboarding
+  request using the same idempotency key must conflict.
+- [ ] Decide whether provider identities created outside the application
+  workflows are acceptable. Auth0 Universal Login signup is not currently
+  restricted to a validated creation or invitation intent. If strict
+  provider-side enforcement is required, validate an approach for every
+  enabled connection and the deployed Auth0 plan before release.
 - [ ] Configure the API, ticket client, SendGrid sender and active verification
   template, key access, and matching SPA build for each environment. Test
   resend, another tab, different accounts, expired sessions, reused, expired

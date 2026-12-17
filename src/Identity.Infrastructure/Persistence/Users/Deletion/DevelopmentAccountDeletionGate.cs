@@ -21,6 +21,10 @@ public sealed class DevelopmentAccountDeletionGate : IDevelopmentAccountDeletion
     private WorkerLease? owned;
 
     /// <summary>Creates a default-inactive gate tied to the active enrollment and verified runtime.</summary>
+    /// <param name="issuer">The identity provider issuer.</param>
+    /// <param name="runtime">The verified development deletion runtime.</param>
+    /// <param name="enrollment">The active deletion enrollment.</param>
+    /// <param name="clock">The optional clock used for lease expiry.</param>
     public DevelopmentAccountDeletionGate(DevelopmentDeletionRuntime runtime, DevelopmentDeletionEnrollment enrollment, string issuer,
         TimeProvider? clock = null)
     {
@@ -43,6 +47,8 @@ public sealed class DevelopmentAccountDeletionGate : IDevelopmentAccountDeletion
     /// <inheritdoc />
     public CancellationToken RevocationToken => revoked.Token;
 
+    /// <summary>Acquires the exclusive account deletion recovery worker lease.</summary>
+    /// <returns>The acquired lease, which must be disposed by the owner.</returns>
     internal WorkerLease AcquireWorkerLease()
     {
         if (OperatingSystem.IsMacOS())
@@ -79,6 +85,7 @@ public sealed class DevelopmentAccountDeletionGate : IDevelopmentAccountDeletion
         }
     }
 
+    /// <summary>Renews the currently owned recovery worker lease.</summary>
     internal void RenewWorkerLease()
     {
         using var probe = OpenProbe();
@@ -137,14 +144,30 @@ public sealed class DevelopmentAccountDeletionGate : IDevelopmentAccountDeletion
     private static bool IsSharingViolation(IOException exception) => (exception.HResult & 0xffff) is 11 or 32 or 33;
     private static bool IsLockViolation(IOException exception) => (exception.HResult & 0xffff) is 11 or 33;
 
+    /// <summary>Maintains an exclusive, renewable recovery worker lease.</summary>
+    /// <param name="stream">The stream used to write the lease record.</param>
+    /// <param name="marker">The stream holding the exclusive marker lock.</param>
+    /// <param name="path">The lease path.</param>
+    /// <param name="server">The guarded database server.</param>
+    /// <param name="database">The guarded database name.</param>
+    /// <param name="issuer">The identity provider issuer.</param>
+    /// <param name="clock">The lease clock.</param>
     internal sealed class WorkerLease(FileStream stream, FileStream marker, string path, string server, string database, string issuer, TimeProvider clock) : IDisposable
     {
         private DateTimeOffset expiry;
         private int disposed;
+        /// <summary>Gets whether the lease remains active and unexpired.</summary>
         internal bool IsLive => Volatile.Read(ref disposed) == 0 && expiry > clock.GetUtcNow() && expiry <= clock.GetUtcNow() + LeaseLifetime;
+
+        /// <summary>Checks whether the lease targets the expected database and issuer.</summary>
+        /// <param name="expectedServer">The expected database server.</param>
+        /// <param name="expectedDatabase">The expected database name.</param>
+        /// <param name="expectedIssuer">The expected identity provider issuer.</param>
+        /// <returns>Whether all three values match.</returns>
         internal bool Matches(string expectedServer, string expectedDatabase, string expectedIssuer) =>
             server == expectedServer && database == expectedDatabase && issuer == expectedIssuer;
 
+        /// <summary>Extends and persists the lease expiration.</summary>
         internal void Renew()
         {
             if (Volatile.Read(ref disposed) != 0) throw new ObjectDisposedException(nameof(WorkerLease));
@@ -156,6 +179,7 @@ public sealed class DevelopmentAccountDeletionGate : IDevelopmentAccountDeletion
             stream.Flush(true);
         }
 
+        /// <inheritdoc />
         public void Dispose()
         {
             if (Interlocked.Exchange(ref disposed, 1) != 0)

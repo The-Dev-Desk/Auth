@@ -21,6 +21,7 @@ namespace Identity.IntegrationTests.Features.Memberships;
 public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
     /// <summary>Verifies chronological audit paging and rejects invalid continuation records.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task AuditCanPageFromNewestAndRejectInvalidCursors()
     {
@@ -55,6 +56,7 @@ public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(
     }
 
     /// <summary>Verifies membership mutations enforce tenant scope, permissions, and optimistic concurrency.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MembershipMutationsRequireTenantPermissionAndVersionAndCannotCrossTenants()
     {
@@ -123,6 +125,7 @@ public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(
     }
 
     /// <summary>Verifies removal requires user-delete permission and administrator MFA while managers may change allowed roles.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MembershipRemovalRequiresUserDeleteWhileManagersCanChangeRoles()
     {
@@ -170,6 +173,7 @@ public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(
     }
 
     /// <summary>Verifies removing the last membership revokes tenant access while preserving the user's identity.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RemovingLastMembershipPreservesIdentityAndRevokesTenantAccess()
     {

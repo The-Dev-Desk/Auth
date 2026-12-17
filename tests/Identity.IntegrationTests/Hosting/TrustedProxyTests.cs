@@ -10,6 +10,7 @@ namespace Identity.IntegrationTests.Hosting;
 public sealed class TrustedProxyTests
 {
     /// <summary>Verifies only configured proxy networks can supply matching forwarded address and scheme chains.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task OnlyConfiguredNetworksCanSupplySymmetricForwardedHeaders()
     {
@@ -49,6 +50,7 @@ public sealed class TrustedProxyTests
     }
 
     /// <summary>Verifies trusted forwarded client addresses partition the anonymous request quota.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task TrustedForwardedClientAddressPartitionsTheExistingAnonymousRateLimit()
     {

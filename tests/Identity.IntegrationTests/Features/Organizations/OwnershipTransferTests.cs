@@ -19,6 +19,7 @@ namespace Identity.IntegrationTests.Features.Organizations;
 public sealed class OwnershipTransferTests(DatabaseFixture fixture)
 {
     /// <summary>Verifies authorized versioned transfers update owner roles and audit atomically.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task TransferChecksAuthorizationAndVersionThenUpdatesRolesAndAuditAtomically()
     {
@@ -53,6 +54,7 @@ public sealed class OwnershipTransferTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies only one concurrent ownership transfer succeeds.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentTransfersCannotBothSucceed()
     {
@@ -76,6 +78,7 @@ public sealed class OwnershipTransferTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies the transfer result reports the version actually stored after database triggers run.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task TransferReturnsVersionActuallyStoredAfterProcedure()
     {
@@ -115,6 +118,7 @@ public sealed class OwnershipTransferTests(DatabaseFixture fixture)
 
     /// <summary>Verifies a version overflow rejects the transfer without changing ownership or memberships.</summary>
     /// <param name="overflowingVersion">The owner, target, or organization version to set to its maximum value.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("owner")]
     [InlineData("target")]
@@ -151,6 +155,7 @@ public sealed class OwnershipTransferTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies failure after the procedure and version read rolls back the complete transfer.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task FailureAfterProcedureAndVersionReadRollsBackTransfer()
     {
@@ -179,6 +184,7 @@ public sealed class OwnershipTransferTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies audit write rejection rolls back ownership, membership roles, and versions.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task FailureToWriteAuditRollsBackTransfer()
     {

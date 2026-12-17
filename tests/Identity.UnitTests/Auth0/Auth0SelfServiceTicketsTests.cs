@@ -15,6 +15,7 @@ public sealed class Auth0SelfServiceTicketsTests
     private const string Issuer = "https://identity.example.invalid/";
 
     /// <summary>Checks the ticket's client, domain verification, and lifetime.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CreatesShortLivedTicketForOnlyTheSpecifiedClient()
     {
@@ -48,6 +49,7 @@ public sealed class Auth0SelfServiceTicketsTests
     }
 
     /// <summary>A follow-up ticket can resume verification without provisioning or unrelated clients.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CreatesFollowUpTicketForExistingConnection()
     {
@@ -74,6 +76,9 @@ public sealed class Auth0SelfServiceTicketsTests
     }
 
     /// <summary>Finds only the exact reserved OIDC connection.</summary>
+    /// <param name="response">The provider's connection discovery JSON.</param>
+    /// <param name="expected">The expected connection identifier, if found.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("[]", null)]
     [InlineData("""[{"id":"con_customer","name":"identity-customer","strategy":"oidc"}]""", "con_customer")]
@@ -92,6 +97,8 @@ public sealed class Auth0SelfServiceTicketsTests
     }
 
     /// <summary>Rejects unexpected, duplicate, or unrelated provider connections.</summary>
+    /// <param name="response">The invalid connection discovery response.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("""[{"id":"con_customer","name":"other","strategy":"oidc"}]""")]
     [InlineData("""[{"id":"con_customer","name":"identity-customer","strategy":"auth0"}]""")]
@@ -108,6 +115,8 @@ public sealed class Auth0SelfServiceTicketsTests
     }
 
     /// <summary>Checks that untrusted or malformed ticket URLs are rejected.</summary>
+    /// <param name="response">The invalid ticket response.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("""{"ticket":"https://attacker.example.invalid/setup"}""")]
     [InlineData("""{"ticket":"http://identity.example.invalid/setup"}""")]
@@ -131,6 +140,7 @@ public sealed class Auth0SelfServiceTicketsTests
     }
 
     /// <summary>Requests revocation without exposing the ticket identifier in diagnostics.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RevokesTicketUsingItsUrlIdentifier()
     {
@@ -149,6 +159,8 @@ public sealed class Auth0SelfServiceTicketsTests
     }
 
     /// <summary>Revocation is acknowledged only by the documented asynchronous response.</summary>
+    /// <param name="status">The simulated revocation response status.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(HttpStatusCode.OK)]
     [InlineData(HttpStatusCode.Forbidden)]
@@ -166,6 +178,7 @@ public sealed class Auth0SelfServiceTicketsTests
     }
 
     /// <summary>Never sends a ticket identifier from an untrusted URL to the provider.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsRevocationOfUntrustedTicket()
     {
@@ -176,6 +189,9 @@ public sealed class Auth0SelfServiceTicketsTests
     }
 
     /// <summary>Checks that provider errors retain the status but not private details.</summary>
+    /// <param name="status">The simulated provider response status.</param>
+    /// <param name="failure">The expected sanitized failure category.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(HttpStatusCode.BadRequest, SsoProviderFailure.Rejected)]
     [InlineData(HttpStatusCode.Forbidden, SsoProviderFailure.Rejected)]
@@ -195,6 +211,10 @@ public sealed class Auth0SelfServiceTicketsTests
     }
 
     /// <summary>Checks invalid identifiers are rejected before making a request.</summary>
+    /// <param name="profile">The self-service profile identifier under test.</param>
+    /// <param name="connection">The identity provider connection.</param>
+    /// <param name="client">The client identifier under test.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("../bad", "identity-abc", "browser123")]
     [InlineData("ssp_test", "bad--name", "browser123")]
@@ -209,6 +229,9 @@ public sealed class Auth0SelfServiceTicketsTests
     }
 
     /// <summary>Accepts only exact domains returned for the bound OIDC connection.</summary>
+    /// <param name="email">The email address.</param>
+    /// <param name="allowed">Whether the email domain should be allowed.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("user@example.test", true)]
     [InlineData("user@EXAMPLE.TEST", true)]
@@ -231,6 +254,8 @@ public sealed class Auth0SelfServiceTicketsTests
     }
 
     /// <summary>Fails closed when provider connection metadata is inconsistent or unavailable.</summary>
+    /// <param name="response">The inconsistent provider connection metadata.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("""{"id":"con_other","name":"customer","strategy":"oidc","options":{"domain_aliases":["example.test"]}}""")]
     [InlineData("""{"id":"con_customer","name":"other","strategy":"oidc","options":{"domain_aliases":["example.test"]}}""")]
@@ -247,6 +272,7 @@ public sealed class Auth0SelfServiceTicketsTests
     }
 
     /// <summary>A removed provider domain is no longer accepted on the next request.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RechecksDomainsInsteadOfCachingRevokedAliases()
     {
@@ -258,7 +284,10 @@ public sealed class Auth0SelfServiceTicketsTests
             var domains = ++calls == 1 ? new[] { "example.test" } : [];
             return Task.FromResult(Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
             {
-                id = "con_customer", name = "customer", strategy = "oidc", options = new { domain_aliases = domains }
+                id = "con_customer",
+                name = "customer",
+                strategy = "oidc",
+                options = new { domain_aliases = domains }
             })));
         });
         using var provider = new Auth0SelfServiceTickets(new Auth0Settings(Issuer, "client", "secret"), handler);
@@ -268,6 +297,10 @@ public sealed class Auth0SelfServiceTicketsTests
     }
 
     /// <summary>Activation requires verified domains and only the configured client.</summary>
+    /// <param name="aliases">The provider's domain aliases JSON.</param>
+    /// <param name="clients">The provider's enabled clients JSON.</param>
+    /// <param name="expected">Whether the connection should be ready.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("""["example.test"]""", """{"clients":[{"client_id":"browser123"}]}""", true)]
     [InlineData("[]", """{"clients":[{"client_id":"browser123"}]}""", false)]
@@ -298,6 +331,7 @@ public sealed class Auth0SelfServiceTicketsTests
 
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
+        /// <inheritdoc />
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request);
     }
 }

@@ -30,6 +30,7 @@ namespace Identity.IntegrationTests.Features.Users;
 public sealed class DevelopmentAccountDeletionEndpointTests
 {
     /// <summary>No route or capability is exposed when the trusted gate is unavailable.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DisabledGateOmitsRouteAndCapability()
     {
@@ -41,6 +42,7 @@ public sealed class DevelopmentAccountDeletionEndpointTests
     }
 
     /// <summary>A healthy-looking gate never exposes account deletion outside Development.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ProductionOmitsRouteEvenWithGate()
     {
@@ -52,6 +54,7 @@ public sealed class DevelopmentAccountDeletionEndpointTests
     }
 
     /// <summary>A guarded API exposes the capability only while the retry worker is active.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RetryWorkerCanBecomeAvailableAfterApiStartup()
     {
@@ -69,6 +72,7 @@ public sealed class DevelopmentAccountDeletionEndpointTests
     }
 
     /// <summary>Strong MFA, ownership, queue outcome, and worker loss all fail closed.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MfaOwnerQueueAndGateDetermineResponse()
     {
@@ -147,6 +151,7 @@ public sealed class DevelopmentAccountDeletionEndpointTests
         public bool Fail { get; set; }
         public int Calls { get; private set; }
         public Action? OnEnqueue { get; set; }
+        /// <inheritdoc />
         public Task<AccountDeletionPreparationStatus> EnqueueAsync(Guid userId, string issuer, string subject, string correlationId,
             CancellationToken cancellationToken)
         {
@@ -159,13 +164,15 @@ public sealed class DevelopmentAccountDeletionEndpointTests
 
     private sealed class UserStore : ICurrentUserStore
     {
+        /// <inheritdoc />
         public Task<CurrentUserDetails?> FindAsync(string issuer, string subject, CancellationToken cancellationToken) =>
-            Task.FromResult<CurrentUserDetails?>(new(Guid.NewGuid(), "test@example.invalid"));
+            Task.FromResult<CurrentUserDetails?>(new(Guid.NewGuid(), "test@example.invalid", false));
 
         /// <inheritdoc />
         public Task<CurrentUserOrganizationDetails?> FindOrganizationAsync(string issuer, string subject, Guid organizationId,
             CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        /// <inheritdoc />
         public Task<TenantPage<CurrentUserOrganizationDetails>?> FindOrganizationsAsync(string issuer, string subject, Guid? after,
             int pageSize, CancellationToken cancellationToken) => throw new NotSupportedException();
 
@@ -177,6 +184,7 @@ public sealed class DevelopmentAccountDeletionEndpointTests
     private sealed class TestAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
+        /// <inheritdoc />
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
             var claims = new List<Claim>

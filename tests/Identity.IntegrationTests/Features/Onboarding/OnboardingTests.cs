@@ -13,6 +13,7 @@ namespace Identity.IntegrationTests.Features.Onboarding;
 public sealed class OnboardingTests(DatabaseFixture fixture) : IClassFixture<DatabaseFixture>
 {
     /// <summary>Verifies onboarding and retries persist one atomic registration and audit history.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task OnboardingPersistsAndReplaysOneAtomicRegistration()
     {
@@ -37,6 +38,7 @@ public sealed class OnboardingTests(DatabaseFixture fixture) : IClassFixture<Dat
     }
 
     /// <summary>Verifies concurrent retries return the same registration without duplicate audit entries.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentRetriesReturnTheSameRegistration()
     {
@@ -52,6 +54,7 @@ public sealed class OnboardingTests(DatabaseFixture fixture) : IClassFixture<Dat
     }
 
     /// <summary>Verifies concurrent requests with different keys cannot register an identity twice.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentDistinctKeysCannotRegisterTheSameIdentityTwice()
     {
@@ -67,6 +70,7 @@ public sealed class OnboardingTests(DatabaseFixture fixture) : IClassFixture<Dat
     }
 
     /// <summary>Verifies an audit rejection rolls back the identity, organization, and idempotency record.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task AuditFailureRollsBackIdentityAndIdempotencyRecord()
     {
@@ -93,6 +97,7 @@ public sealed class OnboardingTests(DatabaseFixture fixture) : IClassFixture<Dat
     }
 
     /// <summary>Verifies equal emails from different trusted issuers do not link local accounts.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DistinctIssuersDoNotLinkAccountsByEmail()
     {
@@ -105,6 +110,7 @@ public sealed class OnboardingTests(DatabaseFixture fixture) : IClassFixture<Dat
     }
 
     /// <summary>Verifies audit records reject updates, deletion, and runtime truncation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task AuditRecordsRejectUpdateDeleteAndTruncate()
     {

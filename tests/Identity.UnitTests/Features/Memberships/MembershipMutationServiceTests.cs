@@ -16,6 +16,7 @@ public sealed class MembershipMutationServiceTests
     private static readonly string[] RoleChangeWithoutMutationCalls = ["begin", "actor", "membership", "role-permissions", "dispose"];
 
     /// <summary>Checks null inputs are rejected before opening a transaction.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task NullInputsAreRejectedBeforeOpeningTransaction()
     {
@@ -27,6 +28,7 @@ public sealed class MembershipMutationServiceTests
 
     /// <summary>Checks both mutation services reject invalid shared inputs before store access.</summary>
     /// <param name="field">The input field to invalidate.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("issuer")]
     [InlineData("subject")]
@@ -53,6 +55,7 @@ public sealed class MembershipMutationServiceTests
     }
 
     /// <summary>Checks role validation takes precedence over version validation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RoleValidationPrecedesVersionValidation()
     {
@@ -67,6 +70,7 @@ public sealed class MembershipMutationServiceTests
     /// <param name="scenario">The rejection scenario.</param>
     /// <param name="expected">The expected removal status.</param>
     /// <param name="calls">The comma-separated expected operation order.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("inaccessible", MembershipRemovalStatus.Inaccessible, "begin,actor,dispose")]
     [InlineData("forbidden", MembershipRemovalStatus.Forbidden, "begin,actor,dispose")]
@@ -94,6 +98,7 @@ public sealed class MembershipMutationServiceTests
     }
 
     /// <summary>Checks removal uses locked state, propagates cancellation, and disposes the transaction.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RemovalUsesLockedDomainStateAndDisposesTransaction()
     {
@@ -112,6 +117,7 @@ public sealed class MembershipMutationServiceTests
     /// <param name="scenario">The role change scenario.</param>
     /// <param name="expected">The expected role change status.</param>
     /// <param name="calls">The comma-separated expected operation order.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("inaccessible", MembershipRoleChangeStatus.Inaccessible, "begin,actor,dispose")]
     [InlineData("forbidden", MembershipRoleChangeStatus.Forbidden, "begin,actor,dispose")]
@@ -147,6 +153,7 @@ public sealed class MembershipMutationServiceTests
     }
 
     /// <summary>Checks role changes use current grants and locked membership state.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RoleChangeUsesCurrentGrantsAndLockedState()
     {
@@ -163,6 +170,7 @@ public sealed class MembershipMutationServiceTests
     }
 
     /// <summary>Checks version overflow prevents role mutation and disposes the transaction.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RoleVersionOverflowDoesNotMutate()
     {
@@ -177,6 +185,7 @@ public sealed class MembershipMutationServiceTests
     }
 
     /// <summary>Checks persistence failure propagates and disposes the transaction.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MutationFailureIsSurfacedAndTransactionIsDisposed()
     {

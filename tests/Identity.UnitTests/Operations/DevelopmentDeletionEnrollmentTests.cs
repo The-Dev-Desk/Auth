@@ -1,7 +1,7 @@
-using Identity.Infrastructure.Persistence.Operations;
 using System.Diagnostics;
-using System.Text;
 using System.Runtime.Versioning;
+using System.Text;
+using Identity.Infrastructure.Persistence.Operations;
 using Xunit;
 
 namespace Identity.UnitTests.Operations;
@@ -58,6 +58,7 @@ public sealed class DevelopmentDeletionEnrollmentTests
     }
 
     /// <summary>A crashed process releases host and worker-style byte-range locks.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     [SupportedOSPlatform("windows")]
     public async Task ProcessExitReleasesEnrollmentLock()

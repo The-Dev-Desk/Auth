@@ -15,6 +15,7 @@ public sealed class Auth0ProviderLogSourceTests
 
     /// <summary>Checks unsafe request URLs are rejected before HTTP, even with a cached token.</summary>
     /// <param name="url">The unsafe checkpoint URL.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("https://evil.example.invalid/api/v2/logs?from=next&take=100")]
     [InlineData("https://identity.example.invalid:444/api/v2/logs?from=next&take=100")]
@@ -45,6 +46,7 @@ public sealed class Auth0ProviderLogSourceTests
     /// <summary>Checks known and unknown provider event types are classified without being dropped.</summary>
     /// <param name="type">The provider event type.</param>
     /// <param name="expected">The expected event kind.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("s", ProviderLogEventKind.LoginSucceeded)]
     [InlineData("scoa", ProviderLogEventKind.LoginSucceeded)]
@@ -104,6 +106,7 @@ public sealed class Auth0ProviderLogSourceTests
     }
 
     /// <summary>Checks token reuse and refresh following an unauthorized log response.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReusesManagementTokenAndRefreshesAfterUnauthorizedResponse()
     {
@@ -131,6 +134,7 @@ public sealed class Auth0ProviderLogSourceTests
     }
 
     /// <summary>Checks the validated checkpoint is requested and only minimal event fields are returned.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task UsesValidatedCheckpointAndReturnsOnlyMinimalEvents()
     {
@@ -158,6 +162,7 @@ public sealed class Auth0ProviderLogSourceTests
 
     /// <summary>Checks unsafe next links are rejected without exposing their contents.</summary>
     /// <param name="link">The unsafe next-link URL.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("https://evil.example.invalid/api/v2/logs?from=next&take=100")]
     [InlineData("http://identity.example.invalid/api/v2/logs?from=next&take=100")]
@@ -190,6 +195,7 @@ public sealed class Auth0ProviderLogSourceTests
     }
 
     /// <summary>Checks missing links and nonadvancing nonempty pages fail closed.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MissingLinkAndNonAdvancingNonemptyPagesFailClosed()
     {
@@ -213,6 +219,7 @@ public sealed class Auth0ProviderLogSourceTests
 
     /// <summary>Checks equivalent cursor encodings cannot disguise an unchanged nonempty page.</summary>
     /// <param name="next">The equivalent next-link URL.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("https://identity.example.invalid/api/v2/logs?take=100&from=start")]
     [InlineData("https://identity.example.invalid/api/v2/logs?from=start&take=50")]
@@ -242,6 +249,7 @@ public sealed class Auth0ProviderLogSourceTests
     }
 
     /// <summary>Checks provider error responses do not leak private response content.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ProviderFailuresAreSanitized()
     {
@@ -255,6 +263,7 @@ public sealed class Auth0ProviderLogSourceTests
     }
 
     /// <summary>Checks malformed management tokens produce sanitized provider failures and are not cached.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MalformedManagementTokenIsReportedAsProviderFailure()
     {
@@ -267,6 +276,7 @@ public sealed class Auth0ProviderLogSourceTests
     }
 
     /// <summary>Checks empty pages may retain their checkpoint but duplicate next links fail.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task EmptyPageMayKeepTheSameCheckpointButDuplicateNextLinksAreRejected()
     {

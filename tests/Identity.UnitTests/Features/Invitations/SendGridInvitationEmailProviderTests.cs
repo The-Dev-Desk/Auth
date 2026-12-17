@@ -12,6 +12,7 @@ public sealed class SendGridInvitationEmailProviderTests
     private const string TemplateId = "d-f43daeeaef504760851f727007e0b5d0";
 
     /// <summary>Checks dynamic template delivery disables tracking and marks the request sensitive.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SendsDynamicTemplateWithTrackingDisabledAndMarksRequestSensitive()
     {
@@ -50,6 +51,7 @@ public sealed class SendGridInvitationEmailProviderTests
     /// <summary>Checks provider errors are classified for retry and sanitized.</summary>
     /// <param name="status">The provider HTTP status.</param>
     /// <param name="retryable">Whether the error should be retried.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(HttpStatusCode.BadRequest, false)]
     [InlineData(HttpStatusCode.Redirect, false)]
@@ -68,6 +70,7 @@ public sealed class SendGridInvitationEmailProviderTests
     }
 
     /// <summary>Checks unsafe inputs are rejected and network errors do not leak details.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsUnsafeInputAndReportsNetworkErrorsWithoutLeakingDetails()
     {

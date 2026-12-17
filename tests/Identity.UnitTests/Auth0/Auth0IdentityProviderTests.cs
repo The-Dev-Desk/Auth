@@ -1,8 +1,8 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using Identity.Application.Identity;
 using Identity.Application.Features.Invitations.Prepare;
+using Identity.Application.Identity;
 using Identity.Auth0;
 using Xunit;
 
@@ -14,6 +14,9 @@ public sealed class Auth0IdentityProviderTests
     private const string Issuer = "https://identity.example.invalid/";
 
     /// <summary>Checks that account detection is scoped to the configured connection.</summary>
+    /// <param name="users">The provider's users-by-email response JSON.</param>
+    /// <param name="expected">The expected invitation account status.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("[]", InvitationAccountStatus.New)]
     [InlineData("""[{"email":"member@example.test","identities":[{"connection":"other"}]}]""", InvitationAccountStatus.New)]
@@ -37,6 +40,7 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Checks that malformed responses fail instead of treating an account as new.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task InvitationAccountLookupRejectsMalformedResults()
     {
@@ -50,6 +54,8 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Checks that verification jobs contain only the trusted subject and sanitize errors.</summary>
+    /// <param name="status">The simulated provider response status.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(HttpStatusCode.Created)]
     [InlineData(HttpStatusCode.OK)]
@@ -82,6 +88,7 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Checks that configured verification jobs use the environment's application.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task VerificationJobUsesConfiguredApplication()
     {
@@ -102,6 +109,7 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Checks ticket creation uses the authenticated subject and configured return URL.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task VerificationTicketUsesTrustedIdentityAndReturnUrl()
     {
@@ -127,6 +135,8 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Checks that malformed or untrusted ticket URLs fail closed.</summary>
+    /// <param name="response">The malformed or untrusted provider response.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("""{"ticket":"https://attacker.example.invalid/verify"}""")]
     [InlineData("""{"ticket":"http://identity.example.invalid/verify"}""")]
@@ -145,6 +155,7 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Checks invalid ticket inputs do not reach the provider.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task VerificationTicketRejectsInvalidInputs()
     {
@@ -161,6 +172,7 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Allows a canonical ticket host when requests use a custom domain.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task VerificationTicketAllowsCanonicalManagementHost()
     {
@@ -177,6 +189,8 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Checks ticket provider failures do not expose response details.</summary>
+    /// <param name="status">The simulated provider response status.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(HttpStatusCode.OK)]
     [InlineData(HttpStatusCode.Unauthorized)]
@@ -196,6 +210,7 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Checks token reuse and invalidation after an unauthorized profile response.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReusesManagementTokenAndInvalidatesItAfterUnauthorizedResponse()
     {
@@ -220,6 +235,7 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Checks management credentials, protected requests, and verified profile mapping.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task FetchesManagementTokenAndVerifiedProfileWithoutFollowingClientClaims()
     {
@@ -249,6 +265,9 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Uses the provider connection only when the identity is unambiguously unlinked.</summary>
+    /// <param name="identities">The provider's identities JSON.</param>
+    /// <param name="expected">The expected connection name, if unambiguous.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("""[{"connection":"customer-connection"}]""", "customer-connection")]
     [InlineData("""[{"connection":"database"},{"connection":"customer-connection"}]""", null)]
@@ -266,6 +285,7 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Uses the canonical tenant audience while calling both endpoints through the custom issuer.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CustomDomainUsesCanonicalManagementAudience()
     {
@@ -291,6 +311,7 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Checks missing verification defaults to false and display name falls back to email.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MissingVerificationFailsClosedAndNameFallbackIsExplicit()
     {
@@ -305,6 +326,7 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Checks mismatched identities are rejected without exposing provider details.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsUnexpectedIdentityAndDoesNotExposeProviderResponse()
     {
@@ -319,6 +341,7 @@ public sealed class Auth0IdentityProviderTests
     }
 
     /// <summary>Checks issuer and subject validation and sanitized provider errors.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsIssuerMismatchUnsafeSubjectAndProviderFailures()
     {

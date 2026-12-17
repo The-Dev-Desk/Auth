@@ -1,8 +1,8 @@
 using Identity.Application.Features.Users.Deletion;
 using Identity.Application.Identity;
 using Identity.Auth0;
-using Identity.Infrastructure.Persistence.Users.Deletion;
 using Identity.Infrastructure.Persistence.Operations;
+using Identity.Infrastructure.Persistence.Users.Deletion;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -10,8 +10,15 @@ using Microsoft.Extensions.Logging;
 
 namespace Identity.Worker;
 
+/// <summary>Configures the guarded development account-deletion worker.</summary>
 internal static class DevelopmentAccountDeletionWorkerHosting
 {
+    /// <summary>Registers the worker when the development deletion guard is enrolled.</summary>
+    /// <param name="builder">The host application builder.</param>
+    /// <param name="enrollment">The current deletion enrollment.</param>
+    /// <param name="runtime">The verified deletion runtime, if available.</param>
+    /// <param name="cancellationToken">A token for cancelling configuration.</param>
+    /// <returns>Whether the worker was configured.</returns>
     internal static async Task<bool> ConfigureAsync(HostApplicationBuilder builder, DevelopmentDeletionEnrollment enrollment,
         DevelopmentDeletionRuntime? runtime, CancellationToken cancellationToken)
     {
@@ -43,6 +50,11 @@ internal static class DevelopmentAccountDeletionWorkerHosting
         return true;
     }
 
+    /// <summary>Creates a retry worker for the configured deletion provider.</summary>
+    /// <param name="services">The worker service provider.</param>
+    /// <param name="gate">The guarded deletion gate.</param>
+    /// <param name="configuredProvider">The required Auth0 deletion provider.</param>
+    /// <returns>The configured retry worker.</returns>
     internal static DevelopmentAccountDeletionRetryWorker Create(IServiceProvider services, DevelopmentAccountDeletionGate gate, Auth0IdentityProvider configuredProvider)
     {
         if (!ReferenceEquals(services.GetRequiredService<IIdentityDeletionProvider>(), configuredProvider))

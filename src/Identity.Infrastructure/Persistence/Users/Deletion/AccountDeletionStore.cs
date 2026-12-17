@@ -15,11 +15,24 @@ internal sealed class AccountDeletionStore(IdentityDbContext db)
 {
     /// <summary>Blocks an eligible user and records the caller's stable operation identifier atomically.</summary>
     /// <remarks>This is not safe to invoke until external journal and restore coordination are integrated.</remarks>
+    /// <param name="issuer">The identity provider issuer.</param>
+    /// <param name="subject">The provider-issued subject.</param>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="correlationId">The audit correlation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The account deletion preparation result.</returns>
     public Task<AccountDeletionPreparation> PrepareAsync(string issuer, string subject, Guid operationId,
         string correlationId, CancellationToken cancellationToken) =>
         PrepareCoreAsync(issuer, subject, null, operationId, correlationId, cancellationToken);
 
     /// <summary>Atomically verifies the provider identity belongs to the expected user before blocking.</summary>
+    /// <param name="issuer">The identity provider issuer.</param>
+    /// <param name="subject">The provider-issued subject.</param>
+    /// <param name="userId">The user identifier.</param>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="correlationId">The audit correlation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The account deletion preparation result.</returns>
     public Task<AccountDeletionPreparation> PrepareForUserAsync(string issuer, string subject, Guid userId,
         Guid operationId, string correlationId, CancellationToken cancellationToken)
     {
@@ -63,10 +76,20 @@ internal sealed class AccountDeletionStore(IdentityDbContext db)
     }
 
     /// <summary>Idempotently removes memberships and anonymizes the blocked user profile.</summary>
+    /// <param name="userId">The user identifier.</param>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="correlationId">The audit correlation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     public Task CompleteAsync(Guid userId, Guid operationId, string correlationId, CancellationToken cancellationToken) =>
         CompleteCoreAsync(userId, operationId, correlationId, false, cancellationToken);
 
     /// <summary>Finalizes only if the complete provider-identity snapshot remains unchanged.</summary>
+    /// <param name="userId">The user identifier.</param>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="correlationId">The audit correlation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     public Task CompleteCheckedAsync(Guid userId, Guid operationId, string correlationId, CancellationToken cancellationToken) =>
         CompleteCoreAsync(userId, operationId, correlationId, true, cancellationToken);
 
@@ -90,6 +113,8 @@ internal sealed class AccountDeletionStore(IdentityDbContext db)
 
     /// <summary>Reads all requests and their linked provider identities for an isolated recovery worker.</summary>
     /// <remarks>Provider identifiers are sensitive. Do not log them or return them from an API.</remarks>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The account deletion requests.</returns>
     public async Task<IReadOnlyList<AccountDeletionRequest>> ListRequestsAsync(CancellationToken cancellationToken)
     {
         EnsureIndependent();
@@ -97,7 +122,8 @@ internal sealed class AccountDeletionStore(IdentityDbContext db)
         try
         {
             await using var command = new SqlCommand("dbo.usp_ListAccountDeletionRequests",
-                (SqlConnection)db.Database.GetDbConnection()) { CommandType = CommandType.StoredProcedure };
+                (SqlConnection)db.Database.GetDbConnection())
+            { CommandType = CommandType.StoredProcedure };
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             var requests = new List<AccountDeletionRequest>();
             while (await reader.ReadAsync(cancellationToken))
@@ -120,6 +146,10 @@ internal sealed class AccountDeletionStore(IdentityDbContext db)
     }
 
     /// <summary>Checks whether the matching request is absent, blocked, or fully finalized.</summary>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="userId">The user identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The account deletion verification result.</returns>
     public async Task<AccountDeletionVerification> VerifyAsync(Guid operationId, Guid userId, CancellationToken cancellationToken)
     {
         if (operationId == Guid.Empty || userId == Guid.Empty)
@@ -129,7 +159,8 @@ internal sealed class AccountDeletionStore(IdentityDbContext db)
         try
         {
             await using var command = new SqlCommand("dbo.usp_VerifyAccountDeletion",
-                (SqlConnection)db.Database.GetDbConnection()) { CommandType = CommandType.StoredProcedure };
+                (SqlConnection)db.Database.GetDbConnection())
+            { CommandType = CommandType.StoredProcedure };
             command.Parameters.Add("@OperationId", SqlDbType.UniqueIdentifier).Value = operationId;
             command.Parameters.Add("@UserId", SqlDbType.UniqueIdentifier).Value = userId;
             var result = (int)(await command.ExecuteScalarAsync(cancellationToken))!;
@@ -161,6 +192,8 @@ internal sealed class AccountDeletionStore(IdentityDbContext db)
     }
 
     /// <summary>A sensitive provider identity retained for account deletion recovery.</summary>
+    /// <param name="issuer">The identity provider issuer.</param>
+    /// <param name="subject">The provider-issued subject.</param>
     internal sealed class AccountDeletionIdentity(string issuer, string subject)
     {
         /// <summary>Gets the provider issuer.</summary>
@@ -170,6 +203,9 @@ internal sealed class AccountDeletionStore(IdentityDbContext db)
     }
 
     /// <summary>A deletion request and all of its retained provider identities.</summary>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="userId">The user identifier.</param>
+    /// <param name="completed">Whether local finalization completed.</param>
     internal sealed class AccountDeletionRequest(Guid operationId, Guid userId, bool completed)
     {
         private readonly List<AccountDeletionIdentity> identities = [];
@@ -181,6 +217,8 @@ internal sealed class AccountDeletionStore(IdentityDbContext db)
         public bool Completed { get; } = completed;
         /// <summary>Gets all linked provider identities.</summary>
         public IReadOnlyList<AccountDeletionIdentity> Identities => identities;
+        /// <summary>Adds a linked provider identity to the request.</summary>
+        /// <param name="identity">The linked identity.</param>
         internal void AddIdentity(AccountDeletionIdentity identity) => identities.Add(identity);
     }
 

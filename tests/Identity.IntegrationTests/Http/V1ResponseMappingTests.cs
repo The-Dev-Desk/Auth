@@ -47,8 +47,8 @@ public sealed class V1ResponseMappingTests
             new CreatedOrganization(organization, membership, 9).ToResponse());
         AssertJson(new { id = organization, name = "Organization", version = 9L },
             new OrganizationDetails(organization, "Organization", 9).ToResponse());
-        AssertJson(new { id = user, email = "user@example.invalid" },
-            new CurrentUserDetails(user, "user@example.invalid").ToResponse());
+        AssertJson(new { id = user, email = "user@example.invalid", ownsOrganization = false },
+            new CurrentUserDetails(user, "user@example.invalid", false).ToResponse());
         AssertJson(new { id = organization, name = "Organization", membershipId = membership, role = "Owner" },
             new CurrentUserOrganizationDetails(organization, "Organization", membership, "Owner").ToResponse());
         AssertJson(new { id = user, email = "user@example.invalid", status = "active", version = 4L },

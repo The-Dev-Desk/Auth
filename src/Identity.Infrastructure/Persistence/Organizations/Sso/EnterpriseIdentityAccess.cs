@@ -7,11 +7,14 @@ using Microsoft.EntityFrameworkCore;
 namespace Identity.Infrastructure.Persistence.Organizations.Sso;
 
 /// <summary>Reads active enterprise access from application-owned membership bindings.</summary>
+/// <param name="db">The database context.</param>
 internal sealed class EnterpriseIdentityAccess(IdentityDbContext db) : IEnterpriseIdentityAccess
 {
+    /// <inheritdoc />
     public Task<bool> IsRegisteredAsync(string issuer, string subject, CancellationToken cancellationToken) =>
         db.Set<ExternalIdentity>().AsNoTracking().AnyAsync(x => x.Issuer == issuer && x.Subject == subject, cancellationToken);
 
+    /// <inheritdoc />
     public Task<InvitationConnection?> FindActiveConnectionAsync(string issuer, string subject, string connectionName,
         CancellationToken cancellationToken) =>
         (from identity in db.Set<ExternalIdentity>().AsNoTracking()

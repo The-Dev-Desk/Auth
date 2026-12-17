@@ -13,6 +13,10 @@ namespace Identity.Infrastructure.Persistence.Users.Deletion;
 public sealed class DevelopmentAccountDeletionConnections
 {
     /// <summary>Creates settings for the three dedicated SQL roles and an existing external journal.</summary>
+    /// <param name="mutation">The account mutation connection string.</param>
+    /// <param name="accountRecovery">The account recovery connection string.</param>
+    /// <param name="organizationRecovery">The organization recovery connection string.</param>
+    /// <param name="journalPath">The absolute path of the existing external journal.</param>
     public DevelopmentAccountDeletionConnections(string mutation, string accountRecovery, string organizationRecovery, string journalPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(mutation);
@@ -26,12 +30,22 @@ public sealed class DevelopmentAccountDeletionConnections
         JournalPath = Path.GetFullPath(journalPath);
     }
 
+    /// <summary>Gets the account mutation connection string.</summary>
     internal string Mutation { get; }
+
+    /// <summary>Gets the account recovery connection string.</summary>
     internal string AccountRecovery { get; }
+
+    /// <summary>Gets the organization recovery connection string.</summary>
     internal string OrganizationRecovery { get; }
+
+    /// <summary>Gets the external deletion journal path.</summary>
     internal string JournalPath { get; }
 
     /// <summary>Verifies the mutation principal targets the guarded database and can execute its required procedures.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="runtime">The verified development deletion runtime.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     public async Task VerifyMutationTargetAsync(DevelopmentDeletionRuntime runtime, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(runtime);
@@ -57,6 +71,10 @@ public sealed class DevelopmentAccountDeletionConnections
 public static class DevelopmentAccountDeletionRegistration
 {
     /// <summary>Registers only the guarded request queue; it cannot perform provider deletion.</summary>
+    /// <param name="services">The service collection to configure.</param>
+    /// <param name="environment">The host environment, which must be Development.</param>
+    /// <param name="connections">The dedicated database and journal settings.</param>
+    /// <returns>The service collection.</returns>
     public static IServiceCollection AddDevelopmentAccountDeletionQueue(this IServiceCollection services,
         IHostEnvironment environment, DevelopmentAccountDeletionConnections connections)
     {
@@ -69,6 +87,10 @@ public static class DevelopmentAccountDeletionRegistration
 
     /// <summary>Registers scoped queue and recovery operations for an explicitly guarded Development host.</summary>
     /// <remarks>The caller must separately register a trustworthy gate and provider; this method does not register either.</remarks>
+    /// <param name="services">The service collection to configure.</param>
+    /// <param name="environment">The host environment, which must be Development.</param>
+    /// <param name="connections">The dedicated database and journal settings.</param>
+    /// <returns>The service collection.</returns>
     public static IServiceCollection AddDevelopmentAccountDeletionPersistence(this IServiceCollection services,
         IHostEnvironment environment, DevelopmentAccountDeletionConnections connections)
     {
@@ -93,6 +115,7 @@ public static class DevelopmentAccountDeletionRegistration
     }
 }
 
+/// <summary>Coordinates guarded account deletion requests and recovery batches.</summary>
 internal sealed class DevelopmentAccountDeletionRuntime : IDevelopmentAccountDeletionQueue, IDevelopmentAccountDeletionRecovery, IAsyncDisposable
 {
     private readonly IdentityDbContext mutation;
@@ -101,6 +124,10 @@ internal sealed class DevelopmentAccountDeletionRuntime : IDevelopmentAccountDel
     private readonly IDevelopmentAccountDeletionGate gate;
     private readonly AccountDeletionCoordinator coordinator;
 
+    /// <summary>Creates the guarded deletion runtime.</summary>
+    /// <param name="connections">The dedicated database and journal settings.</param>
+    /// <param name="gate">The deletion and recovery guard.</param>
+    /// <param name="provider">The identity deletion provider, when available.</param>
     public DevelopmentAccountDeletionRuntime(DevelopmentAccountDeletionConnections connections,
         IDevelopmentAccountDeletionGate gate, IIdentityDeletionProvider? provider)
     {
@@ -111,6 +138,7 @@ internal sealed class DevelopmentAccountDeletionRuntime : IDevelopmentAccountDel
         coordinator = new AccountDeletionCoordinator(mutation, accountRecovery, organizationRecovery, provider, connections.JournalPath);
     }
 
+    /// <inheritdoc />
     public async Task<AccountDeletionPreparationStatus> EnqueueAsync(Guid userId, string issuer, string subject,
         string correlationId, CancellationToken cancellationToken)
     {
@@ -121,6 +149,7 @@ internal sealed class DevelopmentAccountDeletionRuntime : IDevelopmentAccountDel
         return result.Status;
     }
 
+    /// <inheritdoc />
     public async Task<DevelopmentAccountDeletionBatch> ProcessBatchAsync(Guid? afterOperationId, int limit,
         TimeSpan perRequestTimeout, CancellationToken cancellationToken)
     {
@@ -145,6 +174,7 @@ internal sealed class DevelopmentAccountDeletionRuntime : IDevelopmentAccountDel
         return new DevelopmentAccountDeletionBatch(attempted, failed, cursor);
     }
 
+    /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
         await mutation.DisposeAsync();

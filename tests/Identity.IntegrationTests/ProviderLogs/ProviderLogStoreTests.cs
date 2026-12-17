@@ -25,6 +25,7 @@ public sealed class ProviderLogStoreTests(DatabaseFixture fixture) : IClassFixtu
     private static string Url(string id) => $"{Issuer}api/v2/logs?from={id}&take=100";
 
     /// <summary>Requires provider-log registration to supply an explicit URL validator.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ProviderLogRegistrationRequiresAnExplicitValidator()
     {
@@ -47,6 +48,7 @@ public sealed class ProviderLogStoreTests(DatabaseFixture fixture) : IClassFixtu
     }
 
     /// <summary>Uses the injected validator for initial, persisted, and committed checkpoint URLs.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task StoreUsesInjectedValidatorForInitialStoredAndCommittedUrls()
     {
@@ -77,6 +79,7 @@ public sealed class ProviderLogStoreTests(DatabaseFixture fixture) : IClassFixtu
     }
 
     /// <summary>Sanitizes invalid persisted checkpoints and recovers them from a known receipt through operator replay.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task InvalidPersistedCheckpointIsSanitizedAndCanBeReplayedFromKnownReceipt()
     {
@@ -111,6 +114,7 @@ public sealed class ProviderLogStoreTests(DatabaseFixture fixture) : IClassFixtu
     }
 
     /// <summary>Rejects filtered, nonadvancing, or invalid-event pages without persisting checkpoint or receipt changes.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsFilteredOrNonAdvancingPagesWithoutChangingCheckpointOrReceipts()
     {
@@ -138,6 +142,7 @@ public sealed class ProviderLogStoreTests(DatabaseFixture fixture) : IClassFixtu
     }
 
     /// <summary>Commits checkpoint, receipts, and login audits atomically while rejecting stale pages.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CheckpointReceiptsAndLoginAuditCommitAtomicallyAndFenceStalePages()
     {
@@ -188,6 +193,7 @@ public sealed class ProviderLogStoreTests(DatabaseFixture fixture) : IClassFixtu
     }
 
     /// <summary>Preserves ordinal identity matching and issuer isolation across batched lookups and duplicate events.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task BatchedLookupsPreserveOrdinalIdentifiersIssuerIsolationAndFirstDuplicate()
     {
@@ -248,6 +254,7 @@ public sealed class ProviderLogStoreTests(DatabaseFixture fixture) : IClassFixtu
     }
 
     /// <summary>Requires a known replay anchor, fences stale workers, and records replay audits without duplicates.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task OperatorReplayRequiresKnownAnchorAndVersionFencesWorkersWithoutDuplicatingAudits()
     {
@@ -324,6 +331,7 @@ public sealed class ProviderLogStoreTests(DatabaseFixture fixture) : IClassFixtu
     }
 
     /// <summary>Counts distinct receipts only for the selected issuer and audits reconciliation reads.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReconciliationCountsOnlyDistinctReceiptsForTheSpecifiedIssuerAndAuditsTheRead()
     {

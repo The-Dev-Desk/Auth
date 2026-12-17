@@ -89,13 +89,13 @@ local SPA. A failed or ambiguous result offers a path back to the app rather
 than claiming success.
 
 In the default Auth0-managed flow, invitations are kept in the original tab's session storage. If verification
-opens in that tab, the app continues the invitation automatically. If it opens
+opens in that tab, the app resumes the invitation. If it opens
 in another tab, return to the invitation tab and select **I’ve verified my
 email**, or reopen the invitation email. The verification redirect cannot
 reliably identify an invitation in another tab or device; it does not exchange
 cross-tab notifications or invitation secrets. **Sign in with another account**
 on the invitation page preserves the invitation while switching accounts.
-After a successful acceptance, the app opens the organizations list.
+After a successful acceptance, the app opens the invited organization.
 The optional managed verification flow
 can carry the invitation securely to the verification window, prefill sign-in,
 and switch an unrelated signed-in account. It requires coordinated API, SPA,
@@ -108,14 +108,15 @@ request and must not be logged by intermediaries. Hosted contextual messages are
 customization is described in the [Auth0 guide](../docs/identity/auth0.md).
 
 When a validated invitation names a different account from the signed-in user,
-the SPA starts Auth0 logout, retains the invitation in that tab, and signals
+the SPA offers an account switch. If selected, it starts Auth0 logout, retains
+the invitation in that tab, and signals
 other app tabs on the same origin, browser profile and browsing mode. Those tabs
 end their local UI session and require interactive sign-in. This signal contains
 no invitation secret or email; suspended tabs notice it when they resume.
 Auth0 logout can affect other applications sharing its SSO session and does not
 instantly revoke already-issued access tokens. If browser storage is unavailable,
 the SPA reports the limitation. When preparation fails, an unauthenticated user
-gets a choice and an authenticated user can switch accounts manually if needed.
+gets a choice; an authenticated user must retry preparation before acceptance.
 
 ## Invitations
 
@@ -130,10 +131,17 @@ URL immediately, retains it in tab-scoped session storage across Auth0
 redirects, and clears it after acceptance or sign-out. No analytics or
 third-party scripts should be added to the acceptance page.
 The invited user must sign in or register with the address that received the
-invitation; the SPA submits acceptance automatically when the account is
-verified, and the API checks the invitation secret and current verified provider
-email before granting membership. If acceptance fails, the invitation is retained
-for recovery.
+invitation. After verification, the user confirms acceptance; the API checks
+the invitation secret and current verified provider email before granting
+membership. If acceptance fails, the invitation is retained for recovery.
+
+The marketing site can link to `/create-organization` on the SPA origin. The
+route continues through Universal Login and uses the existing onboarding or
+organization-creation API according to whether the account is registered.
+The portal offers an additional creation shortcut to existing Owners. The
+marketing site is a public entry point, not an authorization boundary: an
+authenticated member can open the same creation route directly. A role in an
+existing organization does not control creation of an independent organization.
 
 The invitation form uses the authenticated `/v1/capabilities` response to
 check whether invitation routes are enabled. Deploy or restart the updated API
@@ -244,13 +252,19 @@ manager, not in frontend build arguments or source control. CI tests with
 example values; the development release uses separately configured public
 environment variables. See [deployment automation](../docs/identity/operations.md#deployment-automation).
 
-The frontend retains an idempotency key and the original payload in tab-scoped
-session storage when creation is uncertain, and reuses them for the same
-request. After 23 hours it refuses to retry that request automatically: inspect
-the organization or invitation in the API first before starting a new request.
-After reconciling, close the browser tab to remove this retry state if you need
-to begin the same request again. Do not assume a network error means a creation
-failed.
+Organization setup uses a server-persisted attempt associated with the signed-in
+provider identity. For 30 days, returning on another tab or device offers the
+same unfinished setup or the organization created by a lost response. Review a
+completed setup before starting another, or discard an unfinished one. The
+server fences late requests after closure; it does not deduplicate separate
+legacy clients that bypass the attempt protocol. After 30 days, check active
+and archived organizations before starting again. Do not assume a network
+error means creation failed. Deploy the updated API before the SPA.
+
+For requests started by an older SPA version, the original tab can still retry
+its saved key and payload for 23 hours; cross-device attempt recovery does not
+apply retroactively. Inspect organizations before replacing an older or expired
+request.
 
 ## Checks
 

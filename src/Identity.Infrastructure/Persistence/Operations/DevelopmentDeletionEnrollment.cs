@@ -23,8 +23,11 @@ public sealed class DevelopmentDeletionEnrollment : IDisposable
 
     /// <summary>Gets the fixed journal location.</summary>
     public string JournalPath { get; }
+
     /// <summary>Whether this active handle excludes every other enrolled host.</summary>
     public bool HasExclusiveHostLock => exclusive && !disposed;
+
+    /// <summary>Gets whether the enrollment handle is still active.</summary>
     internal bool IsActive => !disposed;
 
     /// <summary>Acquires the enrollment lock and checks enrollment for this host.</summary>
@@ -41,8 +44,16 @@ public sealed class DevelopmentDeletionEnrollment : IDisposable
     /// <param name="isDevelopment">Whether the command environment is Development.</param>
     public static void Initialize(bool isDevelopment) => Initialize(Root(), isDevelopment);
 
+    /// <summary>Opens a host enrollment at the specified root.</summary>
+    /// <param name="root">The enrollment directory.</param>
+    /// <param name="isDevelopment">Whether the host environment is Development.</param>
+    /// <returns>The enrollment handle.</returns>
     internal static DevelopmentDeletionEnrollment OpenHost(string root, bool isDevelopment) => Open(root, isDevelopment, false);
 
+    /// <summary>Opens an exclusive host enrollment at the specified root.</summary>
+    /// <param name="root">The enrollment directory.</param>
+    /// <param name="isDevelopment">Whether the host environment is Development.</param>
+    /// <returns>The exclusive enrollment handle.</returns>
     internal static DevelopmentDeletionEnrollment OpenExclusiveHost(string root, bool isDevelopment) => Open(root, isDevelopment, true);
 
     private static DevelopmentDeletionEnrollment Open(string root, bool isDevelopment, bool exclusive)
@@ -82,6 +93,9 @@ public sealed class DevelopmentDeletionEnrollment : IDisposable
         }
     }
 
+    /// <summary>Initializes enrollment and its journal at the specified root.</summary>
+    /// <param name="root">The enrollment directory.</param>
+    /// <param name="isDevelopment">Whether the command environment is Development.</param>
     internal static void Initialize(string root, bool isDevelopment)
     {
         if (!isDevelopment)

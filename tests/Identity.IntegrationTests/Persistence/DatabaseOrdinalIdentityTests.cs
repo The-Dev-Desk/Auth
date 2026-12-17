@@ -14,6 +14,7 @@ public sealed class DatabaseOrdinalIdentityTests(DatabaseFixture fixture)
     private static readonly int[] DuplicateKeyErrorNumbers = [2601, 2627];
 
     /// <summary>Preserves case, trailing spaces, and UTF-8 length distinctions for external identity subjects.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ExternalIdentityComparisonPreservesCaseSpacesAndUtf8Length()
     {
@@ -48,6 +49,7 @@ public sealed class DatabaseOrdinalIdentityTests(DatabaseFixture fixture)
     }
 
     /// <summary>Preserves ordinal distinctions for provider event receipts and idempotency keys.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ProviderReceiptsAndIdempotencyKeysRetainOrdinalComparisons()
     {

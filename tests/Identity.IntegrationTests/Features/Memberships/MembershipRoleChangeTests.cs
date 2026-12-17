@@ -17,6 +17,7 @@ namespace Identity.IntegrationTests.Features.Memberships;
 public sealed class MembershipRoleChangeTests(DatabaseFixture fixture)
 {
     /// <summary>Verifies role changes enforce permission subsets, owner protection, and version checks.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RoleChangesEnforceCurrentPermissionSubsetAndProtectOwnership()
     {
@@ -46,6 +47,7 @@ public sealed class MembershipRoleChangeTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies role delegation evaluates current database grants rather than seeded defaults.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RoleDelegationUsesPersistedGrantsRatherThanSeedDefaults()
     {
@@ -76,6 +78,7 @@ public sealed class MembershipRoleChangeTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies a failure after the role-change procedure rolls back membership and audit changes.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task FailureAfterRoleChangeProcedureRollsBackMembershipAndAudit()
     {

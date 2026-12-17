@@ -35,6 +35,7 @@ public sealed class InvitationAcceptanceTests
     }
 
     /// <summary>Checks invalid tokens and invalid identity profiles are rejected before store access.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task InvalidTokensAndUnverifiedOrMismatchedProfilesNeverReachTheStore()
     {
@@ -54,6 +55,7 @@ public sealed class InvitationAcceptanceTests
     }
 
     /// <summary>Checks a token matching the stored hash completes acceptance.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ValidTokenIsComparedWithTheStoredHashBeforeAcceptance()
     {
@@ -70,6 +72,11 @@ public sealed class InvitationAcceptanceTests
     }
 
     /// <summary>Rejects an enterprise identity from a different organization before changing membership.</summary>
+    /// <param name="connection">The identity provider connection.</param>
+    /// <param name="mapped">The invitation organization's bound connection, if any.</param>
+    /// <param name="domainAllowed">Whether the email domain is allowed for the connection.</param>
+    /// <param name="allowed">Whether invitation acceptance should succeed.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("customer-a", "customer-a", true, true)]
     [InlineData("customer-a", "customer-a", false, false)]
@@ -96,6 +103,7 @@ public sealed class InvitationAcceptanceTests
     /// <summary>Checks acceptance outcomes and disposal across locked invitation and identity states.</summary>
     /// <param name="scenario">The fake invitation or identity state to exercise.</param>
     /// <param name="expected">The expected acceptance status.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("wrong-hash", InvitationAcceptanceStatus.InvalidOrExpired)]
     [InlineData("wrong-email", InvitationAcceptanceStatus.InvalidOrExpired)]
@@ -134,12 +142,14 @@ public sealed class InvitationAcceptanceTests
 
     private sealed class ConnectionLookup(string? connection) : IInvitationConnectionLookup
     {
+        /// <inheritdoc />
         public Task<InvitationConnection?> FindAsync(Guid organizationId, CancellationToken cancellationToken) =>
             Task.FromResult(connection is null ? null : new InvitationConnection("con_customer", connection));
     }
 
     private sealed class Domains(bool allowed) : IEnterpriseConnectionDomains
     {
+        /// <inheritdoc />
         public Task<bool> IsEmailDomainAllowedAsync(InvitationConnection connection, string email, CancellationToken cancellationToken) =>
             Task.FromResult(allowed);
     }

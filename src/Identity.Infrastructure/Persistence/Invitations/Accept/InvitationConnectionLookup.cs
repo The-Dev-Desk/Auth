@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Identity.Infrastructure.Persistence.Invitations.Accept;
 
 /// <summary>Reads an organization's active enterprise connection in the acceptance transaction.</summary>
+/// <param name="db">The database context.</param>
 internal sealed class InvitationConnectionLookup(IdentityDbContext db) : IInvitationConnectionLookup
 {
     /// <inheritdoc />

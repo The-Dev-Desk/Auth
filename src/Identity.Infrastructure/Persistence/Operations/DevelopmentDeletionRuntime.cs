@@ -194,7 +194,8 @@ public sealed class DevelopmentDeletionRuntime
         try
         {
             await using var command = new SqlCommand("dbo.usp_ListOrganizationDeletionCandidates",
-                (SqlConnection)db.Database.GetDbConnection()) { CommandType = CommandType.StoredProcedure };
+                (SqlConnection)db.Database.GetDbConnection())
+            { CommandType = CommandType.StoredProcedure };
             command.Parameters.Add("@Now", SqlDbType.DateTimeOffset).Value = now;
             command.Parameters.Add("@Limit", SqlDbType.Int).Value = limit;
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);

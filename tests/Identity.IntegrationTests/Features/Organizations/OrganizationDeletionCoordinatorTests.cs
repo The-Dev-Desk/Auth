@@ -14,6 +14,7 @@ namespace Identity.IntegrationTests.Features.Organizations;
 public sealed class OrganizationDeletionCoordinatorTests(DatabaseFixture fixture)
 {
     /// <summary>Commits the journal only after the organization and marker are atomically persisted.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DeletesAndVerifiesCommittedOperation()
     {
@@ -49,6 +50,7 @@ public sealed class OrganizationDeletionCoordinatorTests(DatabaseFixture fixture
     }
 
     /// <summary>Resolves an uncertain commit only from a matching durable database marker.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task PendingCommitIsReconciledOnlyWithMatchingMarker()
     {
@@ -77,6 +79,7 @@ public sealed class OrganizationDeletionCoordinatorTests(DatabaseFixture fixture
     }
 
     /// <summary>Rolls back the purge and leaves an unresolved intent when marker insertion fails.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MarkerFailureRollsBackPurgeWithoutCancellingIntent()
     {
@@ -110,6 +113,7 @@ public sealed class OrganizationDeletionCoordinatorTests(DatabaseFixture fixture
     }
 
     /// <summary>Rejects missing, inconsistent, and unsupported journal states without deleting data.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReconciliationFailsClosedForRestoredOrUnverifiableState()
     {
@@ -135,6 +139,7 @@ public sealed class OrganizationDeletionCoordinatorTests(DatabaseFixture fixture
     }
 
     /// <summary>Does not write an intent under ambient transactions or pre-cancelled requests.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsAmbientTransactionsAndPreCancellation()
     {
@@ -160,6 +165,7 @@ public sealed class OrganizationDeletionCoordinatorTests(DatabaseFixture fixture
     }
 
     /// <summary>Keeps the intent pending when cancellation occurs after the intent was flushed.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CancellationAfterIntentNeverCancelsJournal()
     {
@@ -182,6 +188,7 @@ public sealed class OrganizationDeletionCoordinatorTests(DatabaseFixture fixture
 
     /// <summary>Cancels a confirmed no-op without blocking verification or future deletions.</summary>
     /// <param name="scenario">The reason the archived selection is no longer eligible.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("early")]
     [InlineData("stale")]
@@ -227,6 +234,7 @@ public sealed class OrganizationDeletionCoordinatorTests(DatabaseFixture fixture
     }
 
     /// <summary>Refuses journal kinds it cannot verify and incomplete journal contents.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task UnsupportedOrCorruptJournalBlocksVerification()
     {
@@ -245,6 +253,7 @@ public sealed class OrganizationDeletionCoordinatorTests(DatabaseFixture fixture
     }
 
     /// <summary>Blocks on a conflicting marker and on an exclusive coordinator lock.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConflictingMarkerAndConcurrentCoordinatorFailClosed()
     {
@@ -298,6 +307,7 @@ public sealed class OrganizationDeletionCoordinatorTests(DatabaseFixture fixture
 
     private sealed class CancellingTimeProvider(CancellationTokenSource cancellation) : TimeProvider
     {
+        /// <inheritdoc />
         public override DateTimeOffset GetUtcNow()
         {
             cancellation.Cancel();

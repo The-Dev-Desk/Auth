@@ -15,10 +15,13 @@ using AccountDeletionVerification = Identity.Infrastructure.Persistence.Users.De
 namespace Identity.IntegrationTests.Features.Users;
 
 /// <summary>Exercises the unregistered account-deletion primitive using disposable SQL Server.</summary>
+/// <param name="fixture">The test fixture.</param>
 [Collection(DatabaseCollection.Name)]
 public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
 {
     /// <summary>Rejects both active and archived owners without blocking or recording a request.</summary>
+    /// <param name="archived">Whether the owner's organization is archived.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -37,6 +40,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
     }
 
     /// <summary>Rejects missing identities and ambient transactions without creating a marker.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MissingIdentityAndAmbientTransactionDoNotPrepare()
     {
@@ -53,6 +57,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
     }
 
     /// <summary>Upgrades an existing database and refuses to discard a recorded request on downgrade.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MigrationPreservesDataAndRefusesUnsafeDowngrade()
     {
@@ -83,6 +88,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
     }
 
     /// <summary>Preserves completed deletion recovery and email reuse across the name-removal upgrade.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task NameRemovalPreservesCompletedDeletionRecovery()
     {
@@ -124,6 +130,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
     }
 
     /// <summary>Preserves the blocked identity and immutable audits while removing memberships and profile data.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task PreparationAndCompletionAreIdempotentAndKeepTombstone()
     {
@@ -137,9 +144,15 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
         db.AuditRecords.Add(audit);
         var invitation = new Invitation
         {
-            Id = Guid.NewGuid(), OrganizationId = organization, Email = "member@example.invalid",
-            NormalizedEmail = "MEMBER@EXAMPLE.INVALID", RoleCode = "User", CreatedByUserId = user,
-            AcceptedByUserId = user, Status = "accepted", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1),
+            Id = Guid.NewGuid(),
+            OrganizationId = organization,
+            Email = "member@example.invalid",
+            NormalizedEmail = "MEMBER@EXAMPLE.INVALID",
+            RoleCode = "User",
+            CreatedByUserId = user,
+            AcceptedByUserId = user,
+            Status = "accepted",
+            ExpiresAt = DateTimeOffset.UtcNow.AddDays(1),
             TokenHash = new byte[32]
         };
         db.Invitations.Add(invitation);
@@ -173,6 +186,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
     }
 
     /// <summary>Enumerates every linked identity and verifies absent, blocked, completed and conflicting requests.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RecoveryReadsReturnIdentitiesAndVerifiedState()
     {
@@ -203,6 +217,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
     }
 
     /// <summary>Upgrades existing requests and refuses to discard identity evidence on downgrade.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RecoveryReadMigrationPreservesRequests()
     {
@@ -238,6 +253,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
     }
 
     /// <summary>Fails closed for missing identity links or corrupted completed state, including listing all requests.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RecoveryReadsRejectMissingIdentityAndCorruptState()
     {
@@ -246,7 +262,10 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
         var (user, issuer, subject) = await SeedMemberAsync(db, organization);
         db.ExternalIdentities.Add(new ExternalIdentity
         {
-            Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = $"other-{Guid.NewGuid():N}"
+            Id = Guid.NewGuid(),
+            UserId = user,
+            Issuer = issuer,
+            Subject = $"other-{Guid.NewGuid():N}"
         });
         await db.SaveChangesAsync();
         var store = new AccountDeletionStore(db);
@@ -279,7 +298,10 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
         }
         var extra = new ExternalIdentity
         {
-            Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = $"unexpected-{Guid.NewGuid():N}"
+            Id = Guid.NewGuid(),
+            UserId = user,
+            Issuer = issuer,
+            Subject = $"unexpected-{Guid.NewGuid():N}"
         };
         db.ExternalIdentities.Add(extra);
         await db.SaveChangesAsync();
@@ -321,6 +343,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
     }
 
     /// <summary>Restricts recovery reads to a separate role that cannot mutate or read underlying tables directly.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RecoveryRoleCanOnlyExecuteReadOperations()
     {
@@ -357,6 +380,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
     }
 
     /// <summary>A finalization failure rolls back profile, membership, marker and audit changes.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task FailedCompletionRollsBackAndCanRetry()
     {
@@ -385,6 +409,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
     }
 
     /// <summary>Serializes ownership transfer with preparation and checks ownership after taking the core lock.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task OwnershipTransferWinsBeforeWaitingPreparation()
     {
@@ -410,6 +435,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
     }
 
     /// <summary>Rolls back the block when request marker insertion fails, and permits the same operation to retry.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task FailedMarkerRollsBackBlockAndCanRetry()
     {
@@ -436,6 +462,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
     }
 
     /// <summary>Only the dedicated, unassigned role can execute the primitive; it cannot modify tables directly.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ExecutionRequiresDedicatedRole()
     {

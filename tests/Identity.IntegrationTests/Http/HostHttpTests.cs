@@ -27,6 +27,7 @@ namespace Identity.IntegrationTests.Http;
 public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
     /// <summary>Allows a trusted human without MFA while retaining tenant isolation and authentication.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task OptionalMfaAllowsOnboardingAndTenantAccessWithoutBypassingAuthorization()
     {
@@ -63,6 +64,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             "* /alive",
             "* /health",
             "DELETE /v1/memberships/{membershipId:guid}",
+            "DELETE /v1/organization-creation-attempt/{key}",
             "GET /openapi/{documentName}.json",
             "GET /v1/audit-records",
             "GET /v1/capabilities",
@@ -72,6 +74,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             "GET /v1/me/organizations",
             "GET /v1/me/organizations/{organizationId:guid}",
             "GET /v1/memberships",
+            "GET /v1/organization-creation-attempt/",
             "GET /v1/organizations/{organizationId:guid}",
             "GET /v1/permissions",
             "GET /v1/roles",
@@ -86,6 +89,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             "POST /v1/invitations/{invitationId:guid}/revoke",
             "POST /v1/me/verification-email",
             "POST /v1/onboarding/organizations",
+            "POST /v1/organization-creation-attempt/",
             "POST /v1/organizations",
             "POST /v1/organizations/{organizationId:guid}/archive",
             "POST /v1/organizations/{organizationId:guid}/ownership-transfers",
@@ -93,6 +97,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
         ];
 
     /// <summary>Applies consistent organization-name and problem-response validation across onboarding and organization endpoints.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task OrganizationNameValidationAndProblemsAreConsistentAcrossEndpoints()
     {
@@ -143,6 +148,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
     }
 
     /// <summary>Rejects invalid tokens and insecure requests before invoking the identity provider.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task InvalidTokensAndInsecureRequestsCannotReachProvider()
     {
@@ -201,6 +207,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
     }
 
     /// <summary>Partitions mutation rate limits by caller and keeps them independent from onboarding limits.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task TenantMutationLimitsArePartitionedAndIndependentOfOnboarding()
     {
@@ -258,6 +265,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
     }
 
     /// <summary>Leaves IAM routes unavailable when IAM is not configured.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task IamRoutesAreDisabledWithoutConfiguration()
     {
@@ -286,6 +294,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
     }
 
     /// <summary>Keeps platform routes unmapped even when IAM is enabled and a valid bearer token is supplied.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task PlatformRoutesRemainUnmappedEvenWithIamAndAValidBearer()
     {
@@ -315,6 +324,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
     }
 
     /// <summary>Returns not found for unavailable webhook routes.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task WebhookRoutesAreUnavailable()
     {
@@ -326,6 +336,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
     }
 
     /// <summary>Reports database outages as readiness failures while keeping liveness healthy.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DatabaseOutageFailsReadinessButNotLiveness()
     {
@@ -340,6 +351,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
     }
 
     /// <summary>Leaves API-key routes unavailable and rejects API-key credentials while accepting bearer authentication.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ApiKeyRoutesAreUnavailableAndApiKeyCredentialsAreRejected()
     {
@@ -371,6 +383,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
     }
 
     /// <summary>Requires verified MFA for tenant administration while allowing ordinary member reads without MFA.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task TenantAdministrationRequiresVerifiedMfaWithoutBlockingOrdinaryMemberReads()
     {

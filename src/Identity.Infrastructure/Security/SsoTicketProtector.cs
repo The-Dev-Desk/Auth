@@ -5,6 +5,7 @@ using Identity.Application.Features.Organizations.Sso;
 namespace Identity.Infrastructure.Security;
 
 /// <summary>Protects setup ticket URLs with a domain-separated AES-GCM envelope.</summary>
+/// <param name="keys">The provider of versioned encryption keys.</param>
 public sealed class SsoTicketProtector(IInvitationEncryptionKeyProvider keys) : ISsoTicketProtector
 {
     private static readonly byte[] Purpose = Encoding.ASCII.GetBytes("Identity.SsoSetupTicket.v1");
