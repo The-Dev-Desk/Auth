@@ -1,0 +1,34 @@
+.portal-intro {
+  border-bottom: 1px solid var(--md-default-fg-color--lightest);
+  margin-bottom: 2rem;
+  padding: 1rem 0 1.5rem;
+}
+
+.portal-intro > p:first-child {
+  color: var(--md-primary-fg-color);
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+}
+
+.portal-intro h1 {
+  color: var(--md-default-fg-color);
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  margin-bottom: 1rem;
+}
+
+.portal-intro p {
+  max-width: 46rem;
+}
+
+.grid.cards .md-button {
+  margin: 0.25rem 0.4rem 0.25rem 0;
+}
+
+@media screen and (max-width: 44.9375em) {
+  .portal-intro h1 {
+    font-size: 1.6rem;
+  }
+}

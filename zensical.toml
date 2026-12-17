@@ -1,0 +1,84 @@
+[project]
+site_name = "The Dev Desk"
+site_description = "Open-source developer resources from The Dev Desk"
+site_url = "https://docs.thedevdesk.com/"
+repo_url = "https://github.com/The-Dev-Desk/Identity/"
+repo_name = "The-Dev-Desk/Identity"
+edit_uri = "edit/main/docs/"
+extra_css = ["assets/portal.css"]
+nav = [
+  { "Home" = "index.md" },
+  { "Identity Platform" = [
+    "identity/index.md",
+    { "Getting started" = [
+      { "Local development" = "identity/local-development.md" },
+    ] },
+    { "Authentication" = [
+      { "Auth0" = "identity/auth0.md" },
+    ] },
+    { "Organization management" = [
+      { "Invitations" = "identity/invitations.md" },
+    ] },
+    { "API" = [
+      { "API usage" = "identity/api.md" },
+    ] },
+    { "Operations" = [
+      { "Operations and deployment" = "identity/operations.md" },
+      { "Production readiness" = "identity/production-readiness.md" },
+    ] },
+    { "Contributing" = [
+      { "Contribution guidelines" = "identity/contributing.md" },
+    ] },
+  ] },
+]
+
+[project.theme]
+variant = "classic"
+logo = "assets/mark.svg"
+favicon = "assets/mark.svg"
+font = false
+features = [
+  "navigation.tabs",
+  "navigation.indexes",
+  "navigation.top",
+  "search.highlight",
+  "search.suggest",
+  "content.code.copy",
+]
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "indigo"
+accent = "indigo"
+toggle.icon = "material/weather-night"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+scheme = "slate"
+primary = "indigo"
+accent = "light blue"
+toggle.icon = "material/weather-sunny"
+toggle.name = "Switch to light mode"
+
+[project.plugins.search]
+
+[project.plugins.redirects.redirect_maps]
+"api.md" = "identity/api.md"
+"auth0.md" = "identity/auth0.md"
+"contributing.md" = "identity/contributing.md"
+"invitations.md" = "identity/invitations.md"
+"local-development.md" = "identity/local-development.md"
+"operations.md" = "identity/operations.md"
+"production-readiness.md" = "identity/production-readiness.md"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+"pymdownx.details" = {}
+"pymdownx.highlight" = {}
+"pymdownx.superfences" = {}
+
+[project.validation]
+invalid_links = true
+invalid_link_anchors = true
