@@ -167,7 +167,7 @@ export function Organizations({ api, subject, email, emailVerified, verification
   if (onboardingLoading) return <TransitionLoading label={completingOnboarding ? 'Opening your organization' : 'Creating your organization'} />
   if (profile.isLoading) return <TransitionLoading label="Getting things ready" />
   if (profile.error && !unregistered) return <ErrorAlert error={profile.error} />
-  if (autoSelect && !search.search && organizations.data?.items.length === 1 && !organizations.data.nextCursor)
+  if (autoSelect && !search.search && !search.isDebouncing && !search.hasPrevious && organizations.data?.items.length === 1 && !organizations.data.nextCursor)
     return <Navigate to={`/organizations/${organizations.data.items[0].id}`} replace />
   if (waitingForVerification) return (
     <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>

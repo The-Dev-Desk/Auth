@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -67,6 +67,46 @@ it.each([
   </Routes>)
 
   expect(await screen.findByText(redirects ? 'Organization home' : 'First')).toBeTruthy()
+})
+
+it('keeps the final page of a multi-page organization list visible', async () => {
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path === '/me') return { id: 'user' } as T
+    if (path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null } as T
+    if (path.includes('cursor=next')) return { items: [{ id: 'last', name: 'Last', role: 'User' }], nextCursor: null } as T
+    return { items: [{ id: 'first', name: 'First', role: 'User' }], nextCursor: 'next' } as T
+  }
+  renderWithRouter(<Routes>
+    <Route path="/" element={<Organizations api={api} subject="user" emailVerified autoSelect />} />
+    <Route path="/organizations/:organizationId" element={<span>Organization home</span>} />
+  </Routes>)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Next organizations' }))
+  expect(await screen.findByText('Last')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Previous organizations' })).toBeTruthy()
+  expect(screen.queryByText('Organization home')).toBeNull()
+})
+
+it('does not auto-select stale results while a search is pending', async () => {
+  let resolveFirst: ((value: PageResult) => void) | undefined
+  type PageResult = { items: { id: string; name: string; role: string }[]; nextCursor: string | null }
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path === '/me') return { id: 'user' } as T
+    if (path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null } as T
+    if (path.includes('search=match')) return { items: [{ id: 'match', name: 'Matching', role: 'User' }], nextCursor: null } as T
+    return await new Promise<PageResult>((resolve) => { resolveFirst = resolve }) as T
+  }
+  renderWithRouter(<Routes>
+    <Route path="/" element={<Organizations api={api} subject="user" emailVerified autoSelect />} />
+    <Route path="/organizations/:organizationId" element={<span>Organization home</span>} />
+  </Routes>)
+
+  const search = await screen.findByRole('textbox', { name: 'Search organizations by name or ID' })
+  await waitFor(() => expect(resolveFirst).toBeDefined())
+  fireEvent.change(search, { target: { value: 'match' } })
+  await act(async () => { resolveFirst?.({ items: [{ id: 'one', name: 'First', role: 'User' }], nextCursor: null }) })
+  expect(await screen.findByText('Matching')).toBeTruthy()
+  expect(screen.queryByText('Organization home')).toBeNull()
 })
 
 it.each([
