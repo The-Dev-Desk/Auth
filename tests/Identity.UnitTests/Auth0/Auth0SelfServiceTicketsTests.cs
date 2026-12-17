@@ -18,12 +18,14 @@ public sealed class Auth0SelfServiceTicketsTests
     [Fact]
     public async Task CreatesShortLivedTicketForOnlyTheSpecifiedClient()
     {
+        var operationId = Guid.NewGuid();
         var handler = new Handler(async request =>
         {
             if (request.RequestUri!.AbsolutePath == "/oauth/token")
                 return Json(HttpStatusCode.OK, """{"access_token":"token","token_type":"Bearer"}""");
             Assert.Equal("/api/v2/self-service-profiles/ssp_test/sso-ticket", request.RequestUri.AbsolutePath);
             Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+            Assert.Equal(operationId.ToString("N"), Assert.Single(request.Headers.GetValues("X-Correlation-ID")));
             Assert.True(request.Options.TryGetValue(Auth0IdentityProvider.SensitiveRequestKey, out var sensitive) && sensitive);
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
             var root = body.RootElement;
@@ -40,7 +42,7 @@ public sealed class Auth0SelfServiceTicketsTests
         });
         using var provider = new Auth0SelfServiceTickets(new Auth0Settings(Issuer, "client", "secret"), handler);
 
-        var ticket = await provider.CreateAsync("ssp_test", "identity-abc", "browser123", CancellationToken.None);
+        var ticket = await provider.CreateAsync("ssp_test", "identity-abc", "browser123", operationId, CancellationToken.None);
 
         Assert.Equal("https://identity.example.invalid/self-service/connections-flow?ticket=example", ticket.AbsoluteUri);
     }
@@ -49,10 +51,12 @@ public sealed class Auth0SelfServiceTicketsTests
     [Fact]
     public async Task CreatesFollowUpTicketForExistingConnection()
     {
+        var operationId = Guid.NewGuid();
         var handler = new Handler(async request =>
         {
             if (request.RequestUri!.AbsolutePath == "/oauth/token")
                 return Json(HttpStatusCode.OK, """{"access_token":"token","token_type":"Bearer"}""");
+            Assert.Equal(operationId.ToString("N"), Assert.Single(request.Headers.GetValues("X-Correlation-ID")));
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
             var root = body.RootElement;
             Assert.Equal("con_customer", root.GetProperty("connection_id").GetString());
@@ -64,9 +68,9 @@ public sealed class Auth0SelfServiceTicketsTests
             return Json(HttpStatusCode.Created, """{"ticket":"https://identity.example.invalid/self-service/connections-flow?ticket=example"}""");
         });
         using var provider = new Auth0SelfServiceTickets(new Auth0Settings(Issuer, "client", "secret"), handler);
-        var ticket = await provider.CreateForExistingAsync("ssp_test", "con_customer", CancellationToken.None);
+        var ticket = await provider.CreateForExistingAsync("ssp_test", "con_customer", operationId, CancellationToken.None);
         Assert.Equal("identity.example.invalid", ticket.Host);
-        await Assert.ThrowsAsync<ArgumentException>(() => provider.CreateForExistingAsync("ssp_test", "../bad", CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => provider.CreateForExistingAsync("ssp_test", "../bad", operationId, CancellationToken.None));
     }
 
     /// <summary>Finds only the exact reserved OIDC connection.</summary>
@@ -123,7 +127,7 @@ public sealed class Auth0SelfServiceTicketsTests
         using var provider = new Auth0SelfServiceTickets(new Auth0Settings(Issuer, "client", "secret"), handler);
 
         await Assert.ThrowsAsync<IdentityProviderUnavailableException>(() =>
-            provider.CreateAsync("ssp_test", "identity-abc", "browser123", CancellationToken.None));
+            provider.CreateAsync("ssp_test", "identity-abc", "browser123", Guid.NewGuid(), CancellationToken.None));
     }
 
     /// <summary>Requests revocation without exposing the ticket identifier in diagnostics.</summary>
@@ -185,7 +189,7 @@ public sealed class Auth0SelfServiceTicketsTests
         using var provider = new Auth0SelfServiceTickets(new Auth0Settings(Issuer, "client", "secret"), handler);
 
         var error = await Assert.ThrowsAsync<SsoProviderException>(() =>
-            provider.CreateAsync("ssp_test", "identity-abc", "browser123", CancellationToken.None));
+            provider.CreateAsync("ssp_test", "identity-abc", "browser123", Guid.NewGuid(), CancellationToken.None));
         Assert.Equal(failure, error.Failure);
         Assert.DoesNotContain("private provider detail", error.Message);
     }
@@ -200,7 +204,8 @@ public sealed class Auth0SelfServiceTicketsTests
         using var provider = new Auth0SelfServiceTickets(new Auth0Settings(Issuer, "client", "secret"),
             new Handler(_ => throw new InvalidOperationException("Unexpected request")));
 
-        await Assert.ThrowsAsync<ArgumentException>(() => provider.CreateAsync(profile, connection, client, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => provider.CreateAsync(profile, connection, client, Guid.NewGuid(), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => provider.CreateAsync("ssp_test", "identity-abc", "browser123", Guid.Empty, CancellationToken.None));
     }
 
     /// <summary>Accepts only exact domains returned for the bound OIDC connection.</summary>

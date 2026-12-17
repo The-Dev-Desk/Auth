@@ -21,6 +21,6 @@ internal sealed class EnterpriseIdentityAccess(IdentityDbContext db) : IEnterpri
          join binding in db.Set<OrganizationSsoConnection>().AsNoTracking() on organization.Id equals binding.OrganizationId
          where identity.Issuer == issuer && identity.Subject == subject && user.Status == "active" &&
              membership.IsActive && organization.Status == "active" && binding.Status == "active" &&
-             binding.ConnectionName == connectionName && binding.ConnectionId != null
+             binding.ConnectionName == connectionName && binding.ConnectionId != null && binding.IssuanceOperationId == null
          select new InvitationConnection(binding.ConnectionId!, binding.ConnectionName)).SingleOrDefaultAsync(cancellationToken);
 }

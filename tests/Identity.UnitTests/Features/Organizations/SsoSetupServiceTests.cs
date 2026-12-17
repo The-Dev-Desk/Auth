@@ -246,8 +246,12 @@ public sealed class SsoSetupServiceTests
         public bool RevocationRecorded { get; private set; }
         public bool FailQueue { get; set; }
         public bool CompleteAllowed { get; set; } = true;
-        public Task<DateTimeOffset> TrackIssuedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken) =>
-            Task.FromResult(DateTimeOffset.UtcNow);
+        public Task<DateTimeOffset> TrackIssuedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken)
+        {
+            Assert.Equal(ticket.Id, Binding.IssuanceOperationId);
+            Binding = Binding with { IssuanceOperationId = null };
+            return Task.FromResult(DateTimeOffset.UtcNow);
+        }
         public Task DeleteExpiredTicketsAsync(int maximumCount, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task QueueUnreturnedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken)
         {
@@ -273,6 +277,11 @@ public sealed class SsoSetupServiceTests
         public Task CommitReservationAsync(Guid organizationId, Guid actorUserId, string correlationId, CancellationToken cancellationToken)
         {
             Reserved = true;
+            return Task.CompletedTask;
+        }
+        public Task CommitIssuanceAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken)
+        {
+            Binding = Binding with { Version = Binding.Version + 1, IssuanceOperationId = operationId };
             return Task.CompletedTask;
         }
         public Task<bool> CompleteAsync(Guid organizationId, Guid actorUserId, string? connectionId, Guid ticketId,
@@ -318,7 +327,7 @@ public sealed class SsoSetupServiceTests
             Assert.Equal("identity-test", connectionName);
             return Task.FromResult(FoundId);
         }
-        public Task<Uri> CreateAsync(string profileId, string connectionName, string enabledClientId, CancellationToken cancellationToken)
+        public Task<Uri> CreateAsync(string profileId, string connectionName, string enabledClientId, Guid operationId, CancellationToken cancellationToken)
         {
             Calls++;
             Assert.Equal("ssp_test", profileId);
@@ -326,7 +335,7 @@ public sealed class SsoSetupServiceTests
             BeforeReturn?.Invoke();
             return Task.FromResult(Ticket);
         }
-        public Task<Uri> CreateForExistingAsync(string profileId, string connectionId, CancellationToken cancellationToken)
+        public Task<Uri> CreateForExistingAsync(string profileId, string connectionId, Guid operationId, CancellationToken cancellationToken)
         {
             Calls++;
             Existing = true;

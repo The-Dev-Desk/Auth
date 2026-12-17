@@ -148,6 +148,14 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
 
         using var activeIdentity = await Get(client, "/v1/me", userToken);
         Assert.Equal(HttpStatusCode.OK, activeIdentity.StatusCode);
+        binding.IssuanceOperationId = Guid.NewGuid();
+        await db.SaveChangesAsync();
+        using var fencedIdentity = await Get(client, "/v1/me", userToken);
+        using var fencedRouting = await client.GetAsync($"/v1/sso/{owner.OrganizationId:D}");
+        Assert.Equal(HttpStatusCode.Forbidden, fencedIdentity.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, fencedRouting.StatusCode);
+        binding.IssuanceOperationId = null;
+        await db.SaveChangesAsync();
         using var registeredOtherClient = await Get(client, "/v1/me", Token(key, subject, clientId: "other-client"));
         Assert.Equal(HttpStatusCode.Forbidden, registeredOtherClient.StatusCode);
         identity.Connection = null;

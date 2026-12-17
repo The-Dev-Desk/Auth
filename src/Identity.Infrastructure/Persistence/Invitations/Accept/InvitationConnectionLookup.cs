@@ -13,6 +13,6 @@ internal sealed class InvitationConnectionLookup(IdentityDbContext db) : IInvita
         (from binding in db.Set<OrganizationSsoConnection>().AsNoTracking()
          join organization in db.Set<Organization>().AsNoTracking() on binding.OrganizationId equals organization.Id
          where binding.OrganizationId == organizationId && organization.Status == "active" &&
-             binding.Status == "active" && binding.ConnectionId != null
+             binding.Status == "active" && binding.ConnectionId != null && binding.IssuanceOperationId == null
          select new InvitationConnection(binding.ConnectionId!, binding.ConnectionName)).SingleOrDefaultAsync(cancellationToken);
 }
