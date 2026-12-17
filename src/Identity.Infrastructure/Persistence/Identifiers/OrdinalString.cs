@@ -22,6 +22,9 @@ internal static class OrdinalString
         return bytes;
     }
 
+    /// <summary>Decodes a terminated ordinal UTF-8 string.</summary>
+    /// <param name="value">The terminated byte representation.</param>
+    /// <returns>The decoded string.</returns>
     internal static string Decode(byte[] value)
     {
         if (value.Length == 0 || value[^1] != 1)

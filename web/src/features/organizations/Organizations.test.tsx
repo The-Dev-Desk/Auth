@@ -16,6 +16,20 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
+function withCreationAttempts(api: ApiRequest, onboarding: boolean): ApiRequest {
+  let attempt: { key: string; organizationName: string; onboarding: boolean; expiresAt: string; organizationId: string | null } | null = null
+  return async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => {
+    if (path === '/organization-creation-attempt') {
+      if (options?.method === 'POST') {
+        const body = options.body as { organizationName: string }
+        attempt = { key: 'organization-attempt.test', organizationName: body.organizationName, onboarding, expiresAt: '2099-01-01T00:00:00Z', organizationId: null }
+      }
+      return { attempt, started: true } as T
+    }
+    return await api<T>(path, options)
+  }
+}
+
 it('lists owned archived organizations and restores the selected version', async () => {
   const mockApi = vi.fn(async (path: string) => {
     if (path === '/me') return { id: 'user' }
@@ -138,7 +152,7 @@ it('shows full IDs when shortened IDs collide on the current page', async () => 
 
 it('has no detectable accessibility violations in the organization list and create dialog', async () => {
   const api: ApiRequest = async <T,>(path: string) => {
-    if (path === '/me') return { id: 'user' } as T
+    if (path === '/me') return { id: 'user', ownsOrganization: true } as T
     if (path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null } as T
     return { items: [{ id: '12345678-1234-1234-1234-123456789abc', name: 'Example', role: 'Owner' }], nextCursor: null } as T
   }
@@ -166,7 +180,7 @@ it('onboards an unregistered identity with an idempotency key', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><Organizations api={api} subject="test-subject" emailVerified /></MemoryRouter>
+      <MemoryRouter><Organizations api={withCreationAttempts(api, true)} subject="test-subject" emailVerified createRequested /></MemoryRouter>
     </QueryClientProvider>,
   )
   fireEvent.change(await screen.findByRole('textbox', { name: /Organization name/ }), { target: { value: 'Example' } })
@@ -197,7 +211,7 @@ it('does not fetch organization lists while completing onboarding and reloads th
   const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => await mockApi(path, options) as T
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={client}><MemoryRouter><Routes>
-    <Route path="/" element={<Organizations api={api} subject="test-subject" emailVerified verificationContinued />} />
+    <Route path="/" element={<Organizations api={withCreationAttempts(api, true)} subject="test-subject" emailVerified verificationContinued />} />
     <Route path="/organizations/:id" element={<Link to="/">All organizations</Link>} />
   </Routes></MemoryRouter></QueryClientProvider>)
 
@@ -218,7 +232,7 @@ it('does not fetch organization lists while completing onboarding and reloads th
 
 it('refreshes the organization list after an existing user creates an organization', async () => {
   const mockApi = vi.fn(async (path: string, _options?: Parameters<ApiRequest>[1]) => {
-    if (path === '/me') return { id: 'user' }
+    if (path === '/me') return { id: 'user', ownsOrganization: true }
     if (path === '/organizations') return { organizationId: 'new-org' }
     if (path.startsWith('/me/organizations') || path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null }
     throw new Error(`Unexpected request: ${path}`)
@@ -226,13 +240,13 @@ it('refreshes the organization list after an existing user creates an organizati
   const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => await mockApi(path, options) as T
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={client}><MemoryRouter><Routes>
-    <Route path="/" element={<Organizations api={api} subject="test-subject" emailVerified />} />
+    <Route path="/" element={<Organizations api={withCreationAttempts(api, false)} subject="test-subject" emailVerified />} />
     <Route path="/organizations/:id" element={<p>Organization created</p>} />
   </Routes></MemoryRouter></QueryClientProvider>)
 
-  expect(await screen.findByText("You don't have any available organizations.")).toBeTruthy()
+  expect(await screen.findByText(/You don't have any available organizations/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
-  fireEvent.change(screen.getByRole('textbox', { name: /Organization name/ }), { target: { value: 'Example' } })
+  fireEvent.change(await screen.findByRole('textbox', { name: /Organization name/ }), { target: { value: 'Example' } })
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create organization' }))
   expect(await screen.findByText('Organization created')).toBeTruthy()
   expect(mockApi.mock.calls.filter(([path]) => path.startsWith('/me/organizations?')).length).toBeGreaterThanOrEqual(2)
@@ -245,7 +259,7 @@ it('explains how to recover when onboarding finds a registered email', async () 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified /></MemoryRouter>
+      <MemoryRouter><Organizations api={withCreationAttempts(mockApi, true)} subject="test-subject" emailVerified createRequested /></MemoryRouter>
     </QueryClientProvider>,
   )
 
@@ -259,7 +273,7 @@ it('shows check-email guidance and resend instead of onboarding for an explicitl
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified={false} /></MemoryRouter>
+      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified={false} createRequested /></MemoryRouter>
     </QueryClientProvider>,
   )
 
@@ -275,7 +289,7 @@ it('allows onboarding when the email verification claim is missing', async () =>
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified={undefined} /></MemoryRouter>
+      <MemoryRouter><Organizations api={withCreationAttempts(mockApi, true)} subject="test-subject" emailVerified={undefined} createRequested /></MemoryRouter>
     </QueryClientProvider>,
   )
 
@@ -293,7 +307,7 @@ it('allows retrying onboarding after the provider verifies the email, without ch
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified /></MemoryRouter>
+      <MemoryRouter><Organizations api={withCreationAttempts(mockApi, true)} subject="test-subject" emailVerified createRequested /></MemoryRouter>
     </QueryClientProvider>,
   )
 
@@ -301,7 +315,7 @@ it('allows retrying onboarding after the provider verifies the email, without ch
   fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
   expect(await screen.findByText(/your email isn’t verified yet/i)).toBeTruthy()
   const firstRequest = mockApi.mock.calls[1][1]
-  fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Resume setup' }))
   await waitFor(() => expect(mockApi.mock.calls[2][1]).toEqual(firstRequest))
 })
 
@@ -312,7 +326,7 @@ it('does not treat a verification redirect as proof that the email is verified',
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><Organizations api={mockApi} subject="test-subject" emailVerified={false} verificationContinued /></MemoryRouter>
+      <MemoryRouter><Organizations api={withCreationAttempts(mockApi, true)} subject="test-subject" emailVerified={false} verificationContinued /></MemoryRouter>
     </QueryClientProvider>,
   )
 
@@ -327,7 +341,7 @@ it('keeps verification and first-organization setup accessible', async () => {
   const api = vi.fn().mockRejectedValue(new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found'))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const page = (verificationContinued: boolean) => <QueryClientProvider client={client}><MemoryRouter>
-    <Organizations api={api} subject="test-subject" emailVerified={false} verificationContinued={verificationContinued} />
+    <Organizations api={api} subject="test-subject" emailVerified={false} createRequested verificationContinued={verificationContinued} />
   </MemoryRouter></QueryClientProvider>
   const { baseElement, rerender } = render(page(false))
   await screen.findByRole('heading', { name: 'Verify your email' })

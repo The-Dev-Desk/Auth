@@ -8,9 +8,9 @@ using Identity.Contracts.V1.Catalog;
 using Identity.Contracts.V1.Invitations;
 using Identity.Contracts.V1.Pagination;
 using Identity.Domain;
+using Identity.Infrastructure.Persistence.Entities;
 using Identity.Infrastructure.Persistence.Invitations;
 using Identity.Infrastructure.Persistence.Invitations.Delivery;
-using Identity.Infrastructure.Persistence.Entities;
 using Identity.Infrastructure.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -25,6 +25,7 @@ namespace Identity.IntegrationTests.Features.Invitations;
 public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
     /// <summary>Checks that anonymous preparation discloses guidance only for a valid active invitation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task PreparationRequiresAnActiveInvitationSecret()
     {
@@ -38,10 +39,15 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
         await using var db = CreateContext();
         var invitation = new Invitation
         {
-            Id = id, OrganizationId = owner.OrganizationId, Email = "member@example.invalid",
-            NormalizedEmail = "MEMBER@EXAMPLE.INVALID", RoleCode = RoleCodes.User,
-            CreatedByUserId = owner.UserId, TokenHash = SHA256.HashData(secret),
-            Status = "pending", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1)
+            Id = id,
+            OrganizationId = owner.OrganizationId,
+            Email = "member@example.invalid",
+            NormalizedEmail = "MEMBER@EXAMPLE.INVALID",
+            RoleCode = RoleCodes.User,
+            CreatedByUserId = owner.UserId,
+            TokenHash = SHA256.HashData(secret),
+            Status = "pending",
+            ExpiresAt = DateTimeOffset.UtcNow.AddDays(1)
         };
         db.Add(invitation);
         await db.SaveChangesAsync();
@@ -53,7 +59,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
             new PrepareInvitationRequest { Token = InvitationToken.Encode(id, secret) });
         Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
         Assert.True(valid.Headers.CacheControl?.NoStore);
-        Assert.Equal(new PrepareInvitationResponse(invitation.Email, "unknown"),
+        Assert.Equal(new PrepareInvitationResponse(invitation.Email, "unknown", OrganizationName: "Prepare org"),
             await valid.Content.ReadFromJsonAsync<PrepareInvitationResponse>());
 
         invitation.Status = "accepted";
@@ -90,6 +96,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
     }
 
     /// <summary>Checks an SSO identity can accept only its mapped organization's invitation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SsoInvitationRequiresTheMappedConnection()
     {
@@ -104,14 +111,22 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
         await using var db = CreateContext();
         db.Add(new OrganizationSsoConnection
         {
-            OrganizationId = owner.OrganizationId, ConnectionName = "customer-connection",
-            ConnectionId = "con_customer", Status = "active"
+            OrganizationId = owner.OrganizationId,
+            ConnectionName = "customer-connection",
+            ConnectionId = "con_customer",
+            Status = "active"
         });
         db.Add(new Invitation
         {
-            Id = invitationId, OrganizationId = owner.OrganizationId, Email = "sso-member@example.invalid",
-            NormalizedEmail = "SSO-MEMBER@EXAMPLE.INVALID", RoleCode = RoleCodes.User, CreatedByUserId = owner.UserId,
-            TokenHash = SHA256.HashData(secret), Status = "pending", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1)
+            Id = invitationId,
+            OrganizationId = owner.OrganizationId,
+            Email = "sso-member@example.invalid",
+            NormalizedEmail = "SSO-MEMBER@EXAMPLE.INVALID",
+            RoleCode = RoleCodes.User,
+            CreatedByUserId = owner.UserId,
+            TokenHash = SHA256.HashData(secret),
+            Status = "pending",
+            ExpiresAt = DateTimeOffset.UtcNow.AddDays(1)
         });
         await db.SaveChangesAsync();
 
@@ -193,9 +208,15 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
         var unverifiedInvitationId = Guid.NewGuid();
         db.Add(new Invitation
         {
-            Id = unverifiedInvitationId, OrganizationId = owner.OrganizationId, Email = "member@outside.invalid",
-            NormalizedEmail = "MEMBER@OUTSIDE.INVALID", RoleCode = RoleCodes.User, CreatedByUserId = owner.UserId,
-            TokenHash = SHA256.HashData(unverifiedSecret), Status = "pending", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1)
+            Id = unverifiedInvitationId,
+            OrganizationId = owner.OrganizationId,
+            Email = "member@outside.invalid",
+            NormalizedEmail = "MEMBER@OUTSIDE.INVALID",
+            RoleCode = RoleCodes.User,
+            CreatedByUserId = owner.UserId,
+            TokenHash = SHA256.HashData(unverifiedSecret),
+            Status = "pending",
+            ExpiresAt = DateTimeOffset.UtcNow.AddDays(1)
         });
         await db.SaveChangesAsync();
         identity.Email = "member@outside.invalid";
@@ -209,6 +230,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
     }
 
     /// <summary>Verifies invitation filters respect status, effective expiry, and tenant boundaries.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task InvitationFiltersApplyBeforePagingAndRejectInvalidInput()
     {
@@ -264,6 +286,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
     }
 
     /// <summary>Retains an invitation when a different identity presents an already registered email.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task EmailConflictRetainsInvitationForOriginalIdentity()
     {
@@ -305,6 +328,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
     }
 
     /// <summary>Verifies tenant isolation, delivery, acceptance, replay, and non-disclosure of invitation tokens.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task InvitationHttpFlowIsTenantScopedAndDeliveredWithoutReturningToken()
     {
@@ -454,6 +478,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
     }
 
     /// <summary>Verifies invitation routes are unavailable when the feature is disabled.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task InvitationRoutesRemainDisabledUnlessExplicitlyEnabled()
     {
@@ -466,6 +491,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
 
     /// <summary>Verifies administrator invitation acceptance follows the configured MFA policy.</summary>
     /// <param name="mfaRequired">Whether the API requires MFA.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

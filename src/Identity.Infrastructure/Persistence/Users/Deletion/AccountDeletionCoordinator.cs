@@ -32,6 +32,13 @@ internal sealed class AccountDeletionCoordinator(
     private readonly OrganizationDeletionStore organizations = new(organizationReadDb, TimeProvider.System);
 
     /// <summary>Writes an intent and atomically checks the authenticated identity and blocks the requested user.</summary>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="userId">The user identifier.</param>
+    /// <param name="issuer">The identity provider issuer.</param>
+    /// <param name="subject">The provider-issued subject.</param>
+    /// <param name="correlationId">The audit correlation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The account deletion preparation result.</returns>
     public async Task<AccountDeletionPreparation> PrepareAsync(Guid operationId, Guid userId, string issuer, string subject,
         string correlationId, CancellationToken cancellationToken)
     {
@@ -65,6 +72,11 @@ internal sealed class AccountDeletionCoordinator(
     }
 
     /// <summary>Retries a durable request, finalizes only after every provider identity is deleted, and commits the journal last.</summary>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="userId">The user identifier.</param>
+    /// <param name="correlationId">The audit correlation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     public async Task RetryAsync(Guid operationId, Guid userId, string correlationId, CancellationToken cancellationToken)
     {
         ValidateIds(operationId, userId);
@@ -116,6 +128,10 @@ internal sealed class AccountDeletionCoordinator(
     }
 
     /// <summary>Returns a bounded page of proven pending account requests without exposing provider identities.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="afterOperationId">The last operation identifier from the previous page, if any.</param>
+    /// <param name="limit">The maximum number of items.</param>
+    /// <returns>The pending operation and user identifiers.</returns>
     public async Task<IReadOnlyList<(Guid OperationId, Guid UserId)>> ListPendingAsync(
         Guid? afterOperationId, int limit, CancellationToken cancellationToken)
     {

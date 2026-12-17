@@ -13,6 +13,7 @@ public sealed class CorsTests
     private const string AllowedOrigin = "https://console.example.invalid";
 
     /// <summary>Verifies CORS permits only configured origins, methods, and headers without browser credentials.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task AllowsOnlyConfiguredOriginAndExplicitRequestHeadersWithoutCredentials()
     {
@@ -33,6 +34,7 @@ public sealed class CorsTests
     }
 
     /// <summary>Verifies CORS applies only to IAM routes and insecure preflight requests are rejected.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task AppliesCorsOnlyToIamRoutesAndEnforcesHttpsBeforePreflight()
     {
@@ -55,6 +57,7 @@ public sealed class CorsTests
     }
 
     /// <summary>Verifies CORS is disabled when no origins are configured.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CorsIsDisabledWithoutConfiguredOrigins()
     {

@@ -17,6 +17,7 @@ namespace Identity.IntegrationTests.Features.Organizations;
 public sealed class OrganizationDeletionPersistenceTests(DatabaseFixture fixture)
 {
     /// <summary>Checks exact retention, legacy timestamps, stale versions, and the server-clock safeguard.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DeletionRequiresArchivedVersionAndFullRetention()
     {
@@ -50,6 +51,7 @@ public sealed class OrganizationDeletionPersistenceTests(DatabaseFixture fixture
     }
 
     /// <summary>Retains audit events and users, removes tenant-owned rows, and uses only the dedicated role.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RestrictedRoleDeletesTenantDataButPreservesAuditAndOtherMemberships()
     {
@@ -118,6 +120,7 @@ public sealed class OrganizationDeletionPersistenceTests(DatabaseFixture fixture
     }
 
     /// <summary>Backfills audit keys on upgrade and refuses a downgrade that would orphan retained history.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MigrationPreservesExistingAuditAndRefusesUnsafeDowngrade()
     {
@@ -155,6 +158,7 @@ public sealed class OrganizationDeletionPersistenceTests(DatabaseFixture fixture
     }
 
     /// <summary>Rolls back every deletion when a dependent-row operation fails.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task FailureRollsBackAllTenantChanges()
     {
@@ -183,6 +187,7 @@ public sealed class OrganizationDeletionPersistenceTests(DatabaseFixture fixture
     }
 
     /// <summary>Rejects caller-owned transactions so success always represents a durable commit.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CallerOwnedTransactionIsRejected()
     {
@@ -228,11 +233,29 @@ public sealed class OrganizationDeletionPersistenceTests(DatabaseFixture fixture
             """);
         var invitation = Guid.NewGuid();
         var expires = DateTimeOffset.UtcNow.AddDays(1);
-        db.Add(new Invitation { Id = invitation, OrganizationId = organization, Email = "invite@example.invalid",
-            NormalizedEmail = "INVITE@EXAMPLE.INVALID", RoleCode = RoleCodes.User, CreatedByUserId = owner,
-            TokenHash = new byte[32], Status = "pending", ExpiresAt = expires });
-        db.Add(new OutboxSecret { MessageId = Guid.NewGuid(), OrganizationId = organization, InvitationId = invitation,
-            KeyVersion = "test", Nonce = new byte[12], Ciphertext = new byte[32], Tag = new byte[16], ExpiresAt = expires });
+        db.Add(new Invitation
+        {
+            Id = invitation,
+            OrganizationId = organization,
+            Email = "invite@example.invalid",
+            NormalizedEmail = "INVITE@EXAMPLE.INVALID",
+            RoleCode = RoleCodes.User,
+            CreatedByUserId = owner,
+            TokenHash = new byte[32],
+            Status = "pending",
+            ExpiresAt = expires
+        });
+        db.Add(new OutboxSecret
+        {
+            MessageId = Guid.NewGuid(),
+            OrganizationId = organization,
+            InvitationId = invitation,
+            KeyVersion = "test",
+            Nonce = new byte[12],
+            Ciphertext = new byte[32],
+            Tag = new byte[16],
+            ExpiresAt = expires
+        });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         return (organization, owner, member);
@@ -241,6 +264,7 @@ public sealed class OrganizationDeletionPersistenceTests(DatabaseFixture fixture
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = now;
+        /// <inheritdoc />
         public override DateTimeOffset GetUtcNow() => Now;
     }
 }

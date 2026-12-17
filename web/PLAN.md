@@ -42,13 +42,13 @@ This plan is the agreed scope. Changes to the scope require approval before impl
   different-email recovery.
 - Invitees should go directly to the appropriate hosted sign-in or signup,
   with the invited email prefilled and contextual guidance. If account
-  detection is unavailable, offer both choices. After verification, the app
-  accepts the invitation and opens the organizations list.
+  detection is unavailable, offer both choices. After verification, the user
+  reviews and accepts the invitation before opening the organization.
 - Switching to the invited or verified account should notify other app tabs in
   the same browser profile and browsing mode without transferring invitation
   secrets.
 
-Automatic acceptance, the organizations-list destination, connection-scoped
+Explicit acceptance, the invited-organization destination, connection-scoped
 account detection, invitation email prefill, and invitation account switching
 are implemented. An opt-in managed verification flow carries encrypted
 handoff context and checks provider verification before continuing or switching

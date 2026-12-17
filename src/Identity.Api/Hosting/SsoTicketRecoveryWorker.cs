@@ -3,8 +3,11 @@ using Identity.Application.Features.Organizations.Sso;
 namespace Identity.Api.Hosting;
 
 /// <summary>Retries ticket revocation when its organization or issuing administrator loses access.</summary>
+/// <param name="logger">The logger.</param>
+/// <param name="scopes">The service scope factory.</param>
 internal sealed class SsoTicketRecoveryWorker(IServiceScopeFactory scopes, ILogger<SsoTicketRecoveryWorker> logger) : BackgroundService
 {
+    /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -25,6 +28,9 @@ internal sealed class SsoTicketRecoveryWorker(IServiceScopeFactory scopes, ILogg
         }
     }
 
+    /// <summary>Deletes expired tickets and attempts a bounded batch of revocations.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     internal async Task ProcessAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<StoredSsoTicket> candidates;

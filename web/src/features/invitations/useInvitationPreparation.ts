@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { getInvitation } from './invitationToken'
 
 type Preparation =
-  | { email: string; accountStatus: 'existing' | 'new' | 'unknown'; ssoConnection?: string }
+  | { email: string; accountStatus: 'existing' | 'new' | 'unknown'; ssoConnection?: string; organizationName?: string }
   | { email: null; accountStatus: 'accepted'; ssoConnection?: string }
 
 async function prepareInvitation(signal: AbortSignal): Promise<Preparation> {
@@ -43,9 +43,12 @@ async function prepareInvitation(signal: AbortSignal): Promise<Preparation> {
     if (typeof data.email !== 'string' ||
         (data.accountStatus !== 'existing' && data.accountStatus !== 'new' && data.accountStatus !== 'unknown'))
       throw new Error('preparation-unavailable')
+    if ('organizationName' in data && data.organizationName !== null && typeof data.organizationName !== 'string')
+      throw new Error('preparation-unavailable')
     return {
       email: data.email,
       accountStatus: data.accountStatus,
+      ...('organizationName' in data && typeof data.organizationName === 'string' ? { organizationName: data.organizationName } : {}),
       ...('ssoConnection' in data && typeof data.ssoConnection === 'string' ? { ssoConnection: data.ssoConnection } : {}),
     }
   } finally {

@@ -9,6 +9,7 @@ namespace Identity.Api.Features.Organizations;
 internal static class SsoLoginEndpoint
 {
     /// <summary>Maps the anonymous, rate-limited SSO routing endpoint.</summary>
+    /// <param name="app">The application on which to map the endpoint.</param>
     public static void MapSsoLogin(this WebApplication app) =>
         app.MapGet("/v1/sso/{organizationId:guid}", ResolveAsync)
             .RequireRateLimiting(IamHosting.OnboardingRateLimit)

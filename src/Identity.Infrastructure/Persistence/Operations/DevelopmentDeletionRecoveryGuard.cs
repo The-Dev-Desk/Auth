@@ -30,9 +30,15 @@ internal sealed class DevelopmentDeletionRecoveryGuard(
         await EnsureSafeLockedAsync(cancellationToken);
     }
 
+    /// <summary>Verifies deletion evidence while the journal lock is held.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     internal async Task EnsureSafeLockedAsync(CancellationToken cancellationToken) =>
         _ = await CheckLockedAsync(allowBlockedPending: false, cancellationToken);
 
+    /// <summary>Checks deletion evidence for an organization purge while the journal lock is held.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>Whether the purge may proceed without a blocked pending operation.</returns>
     internal Task<bool> IsOrganizationPurgeSafeLockedAsync(CancellationToken cancellationToken) =>
         CheckLockedAsync(allowBlockedPending: true, cancellationToken);
 
@@ -103,6 +109,10 @@ internal sealed class DevelopmentDeletionRecoveryGuard(
             throw new InvalidOperationException("A database deletion marker conflicts with the journal.");
     }
 
+    /// <summary>Reads the server and database identity from the supplied context.</summary>
+    /// <param name="db">The database context.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The server and database names.</returns>
     internal static async Task<(string Server, string Database)> DatabaseIdentityAsync(
         IdentityDbContext db, CancellationToken cancellationToken)
     {
@@ -111,7 +121,8 @@ internal sealed class DevelopmentDeletionRecoveryGuard(
         {
             await using var command = new SqlCommand(
                 "SELECT CONVERT(nvarchar(128), SERVERPROPERTY('ServerName')), DB_NAME();",
-                (SqlConnection)db.Database.GetDbConnection()) { CommandType = CommandType.Text };
+                (SqlConnection)db.Database.GetDbConnection())
+            { CommandType = CommandType.Text };
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             if (!await reader.ReadAsync(cancellationToken) || reader.IsDBNull(0) || reader.IsDBNull(1))
                 throw new InvalidOperationException("Unable to identify the deletion recovery database.");

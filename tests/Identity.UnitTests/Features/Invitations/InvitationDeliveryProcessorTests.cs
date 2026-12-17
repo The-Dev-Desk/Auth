@@ -13,6 +13,7 @@ public sealed class InvitationDeliveryProcessorTests
     private static LeasedInvitationDelivery Lease() => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "worker:lease", 1);
 
     /// <summary>Checks token delivery in the URI fragment and plaintext clearing after completion.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SendsTokenInFragmentAndClearsPlaintextAfterFencedCompletion()
     {
@@ -35,6 +36,7 @@ public sealed class InvitationDeliveryProcessorTests
     }
 
     /// <summary>Checks losing the lease before sending prevents email and clears plaintext.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RevocationOrLostLeaseBeforeSendPreventsEmailAndClearsToken()
     {
@@ -52,6 +54,7 @@ public sealed class InvitationDeliveryProcessorTests
     /// <param name="retryable">Whether the email error is retryable.</param>
     /// <param name="expected">The expected processing outcome.</param>
     /// <param name="permanent">Whether the stored failure is permanent.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(true, InvitationDeliveryOutcome.RetryScheduled, false)]
     [InlineData(false, InvitationDeliveryOutcome.DeadLettered, true)]
@@ -69,6 +72,7 @@ public sealed class InvitationDeliveryProcessorTests
     }
 
     /// <summary>Checks unavailable keys are retried and invalid secrets are dead-lettered.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task KeyAndAuthenticationFailuresHaveExplicitRetryBehavior()
     {
@@ -84,6 +88,7 @@ public sealed class InvitationDeliveryProcessorTests
     }
 
     /// <summary>Checks lost completion fences and validation of unsafe delivery base URLs.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReportsLostFenceAfterSendAndRejectsUnsafeBaseUrls()
     {

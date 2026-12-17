@@ -38,10 +38,19 @@ internal sealed class OrganizationDeletionCoordinator(IdentityDbContext db, Time
         await DeleteCoreAsync(operationId, organizationId, expectedVersion, allowBlockedPending: false, cancellationToken)
             == OrganizationPurgeResult.Deleted;
 
+    /// <summary>Attempts an eligible organization purge, allowing a deferred result.</summary>
+    /// <param name="operationId">The durable operation identifier.</param>
+    /// <param name="organizationId">The organization to purge.</param>
+    /// <param name="expectedVersion">The archived organization's observed version.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The purge result.</returns>
     internal Task<OrganizationPurgeResult> TryPurgeAsync(
         Guid operationId, Guid organizationId, long expectedVersion, CancellationToken cancellationToken) =>
         DeleteCoreAsync(operationId, organizationId, expectedVersion, allowBlockedPending: true, cancellationToken);
 
+    /// <summary>Checks journal and database evidence before purging.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>Whether a purge may proceed.</returns>
     internal async Task<bool> IsPurgeSafeAsync(CancellationToken cancellationToken)
     {
         EnsureIndependent();
@@ -146,9 +155,13 @@ internal sealed class OrganizationDeletionCoordinator(IdentityDbContext db, Time
 
 }
 
+/// <summary>Describes the outcome of an organization purge attempt.</summary>
 internal enum OrganizationPurgeResult
 {
+    /// <summary>The organization was deleted.</summary>
     Deleted,
+    /// <summary>The organization was not eligible for deletion.</summary>
     NotEligible,
+    /// <summary>The purge was deferred pending recovery.</summary>
     Deferred
 }

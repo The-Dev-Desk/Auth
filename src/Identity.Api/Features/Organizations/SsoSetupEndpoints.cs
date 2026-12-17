@@ -14,6 +14,7 @@ namespace Identity.Api.Features.Organizations;
 internal static class SsoSetupEndpoints
 {
     /// <summary>Maps the opt-in self-service ticket endpoint.</summary>
+    /// <param name="app">The application on which to map the endpoint.</param>
     public static void MapSsoSetup(this WebApplication app)
     {
         var group = app.MapGroup("/v1/organizations/{organizationId:guid}/sso")

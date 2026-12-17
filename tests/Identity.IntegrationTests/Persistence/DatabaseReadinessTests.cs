@@ -15,6 +15,7 @@ public sealed class DatabaseReadinessTests
     /// <summary>Maps connectivity success or failure to the corresponding health status.</summary>
     /// <param name="connected">Whether the database connectivity check succeeds.</param>
     /// <param name="expected">The expected health status.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(true, HealthStatus.Healthy)]
     [InlineData(false, HealthStatus.Unhealthy)]
@@ -41,6 +42,7 @@ public sealed class DatabaseReadinessTests
     }
 
     /// <summary>Maps connectivity timeouts to an unhealthy result without exposing diagnostic details.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReadinessMapsConnectivityTimeoutWithoutDiagnosticDetails()
     {
@@ -58,6 +60,7 @@ public sealed class DatabaseReadinessTests
     }
 
     /// <summary>Propagates unexpected connectivity failures and cancellation from the readiness check.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReadinessPropagatesUnexpectedFailureAndCancellation()
     {
@@ -79,6 +82,7 @@ public sealed class DatabaseReadinessTests
 
     /// <summary>Preserves the SQL provider's connectivity result and the caller's cancellation token.</summary>
     /// <param name="connected">The result returned by the database provider.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -97,6 +101,7 @@ public sealed class DatabaseReadinessTests
     }
 
     /// <summary>Converts SQL connection failures to false without returning diagnostic details.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SqlConnectivityConvertsSqlFailureToFalse()
     {
@@ -109,6 +114,7 @@ public sealed class DatabaseReadinessTests
     }
 
     /// <summary>Converts database connectivity timeouts to false without returning diagnostic details.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SqlConnectivityConvertsTimeoutToFalse()
     {
@@ -119,6 +125,7 @@ public sealed class DatabaseReadinessTests
     }
 
     /// <summary>Propagates unexpected SQL connectivity failures and cancellation instead of masking them.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SqlConnectivityPropagatesUnexpectedFailureAndCancellation()
     {
@@ -136,6 +143,7 @@ public sealed class DatabaseReadinessTests
     }
 
     /// <summary>Propagates cancellation that occurs while the provider connectivity check is in progress.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SqlConnectivityPropagatesCancellationDuringCheck()
     {

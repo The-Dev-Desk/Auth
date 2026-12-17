@@ -14,6 +14,7 @@ public sealed class DatabaseMonitorTests(DatabaseFixture fixture)
 {
     /// <summary>Rejects update and delete statements for each protected authorization catalog table.</summary>
     /// <param name="table">The catalog table whose mutation protection is checked.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("Roles")]
     [InlineData("Permissions")]
@@ -30,6 +31,7 @@ public sealed class DatabaseMonitorTests(DatabaseFixture fixture)
     }
 
     /// <summary>Detects disabled or modified audit triggers and rejects direct audit mutation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task AuditMonitorDetectsDisabledOrModifiedTriggerAndMutationIsRejected()
     {
@@ -53,6 +55,7 @@ public sealed class DatabaseMonitorTests(DatabaseFixture fixture)
     }
 
     /// <summary>Returns queue and provider-checkpoint health aggregates from the database.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task QueueAndCheckpointMonitorsReturnAggregates()
     {

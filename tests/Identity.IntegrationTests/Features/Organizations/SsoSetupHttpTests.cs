@@ -6,8 +6,8 @@ using Identity.Api.Hosting;
 using Identity.Application.Features.Invitations.Accept;
 using Identity.Application.Features.Organizations.Sso;
 using Identity.Application.Identity;
-using Identity.Contracts.V1.Organizations;
 using Identity.Contracts.V1.Memberships;
+using Identity.Contracts.V1.Organizations;
 using Identity.Domain;
 using Identity.Infrastructure.Persistence.Entities;
 using Identity.Infrastructure.Persistence.Organizations.Sso;
@@ -22,10 +22,12 @@ using CreateOrganizationResponse = Identity.Contracts.V1.Onboarding.CreateOrgani
 namespace Identity.IntegrationTests.Features.Organizations;
 
 /// <summary>Verifies tenant-scoped setup ticket issuance with real database transactions.</summary>
+/// <param name="fixture">The test fixture.</param>
 [Collection(DatabaseCollection.Name)]
 public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
     /// <summary>Only administrators can reserve and resume their own connection.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SetupRechecksAccessAndPersistsOneBinding()
     {
@@ -124,6 +126,8 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
     }
 
     /// <summary>A confirmed rate limit clears the matching fence and permits a retry.</summary>
+    /// <param name="active">Whether the connection is active before the issuance attempt.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -164,6 +168,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
     }
 
     /// <summary>A lost provider response leaves a durable fence that blocks retries and activation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task LostTicketResponseBlocksFurtherSetupAndActivation()
     {
@@ -239,6 +244,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
     }
 
     /// <summary>Concurrent setup cannot issue a second ticket while the first provider call is in progress.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentTicketIssuanceIsFenced()
     {
@@ -272,6 +278,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
     }
 
     /// <summary>Recovery revokes a tracked ticket after its issuer loses organization access.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RecoveryRevokesTicketWhenAdministratorLosesMembership()
     {
@@ -363,6 +370,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
     }
 
     /// <summary>A withheld ticket remains queued when immediate revocation fails and access is restored.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RecoveryRetriesUnreturnedTicketAfterAuthorizationRace()
     {
@@ -407,6 +415,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
     }
 
     /// <summary>Abandoned delivery leases are recovered, but stale recovery scans cannot claim delivered tickets.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RecoveryRespectsDeliveryLeasesAndRechecksCandidates()
     {
@@ -460,6 +469,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
     }
 
     /// <summary>A restored role does not authorize a ticket issued across the role changes.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SetupRejectsTicketWhenRoleChangesAndIsRestoredDuringProviderCall()
     {
@@ -476,8 +486,14 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
         var admin = (await adminResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
         var membershipId = Guid.NewGuid();
         await using var db = CreateContext();
-        db.Memberships.Add(new Membership { Id = membershipId, OrganizationId = owner.OrganizationId,
-            UserId = admin.UserId, RoleCode = RoleCodes.Admin, IsActive = true });
+        db.Memberships.Add(new Membership
+        {
+            Id = membershipId,
+            OrganizationId = owner.OrganizationId,
+            UserId = admin.UserId,
+            RoleCode = RoleCodes.Admin,
+            IsActive = true
+        });
         await db.SaveChangesAsync();
         provider.BeforeTicket = async () =>
         {
@@ -501,6 +517,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
     }
 
     /// <summary>A temporary role change still queues the original administrator's ticket for revocation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RoleChangeQueuesTicketEvenIfAdministratorIsRestored()
     {
@@ -517,8 +534,14 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
         var admin = (await adminResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
         var membershipId = Guid.NewGuid();
         await using var db = CreateContext();
-        db.Memberships.Add(new Membership { Id = membershipId, OrganizationId = owner.OrganizationId,
-            UserId = admin.UserId, RoleCode = RoleCodes.Admin, IsActive = true });
+        db.Memberships.Add(new Membership
+        {
+            Id = membershipId,
+            OrganizationId = owner.OrganizationId,
+            UserId = admin.UserId,
+            RoleCode = RoleCodes.Admin,
+            IsActive = true
+        });
         await db.SaveChangesAsync();
         using var setup = await Mutate(client, HttpMethod.Post, $"/v1/organizations/{owner.OrganizationId:D}/sso/setup",
             adminToken, owner.OrganizationId, null, null);
@@ -547,6 +570,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
     }
 
     /// <summary>Archiving queues ticket revocation even when the organization is immediately restored.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ArchiveQueuesTicketEvenIfOrganizationIsRestored()
     {
@@ -594,6 +618,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
     }
 
     /// <summary>Ownership transfers queue tickets for both changed roles.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task OwnershipTransferQueuesBothAdministratorsTickets()
     {
@@ -609,8 +634,14 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
         var owner = (await ownerResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
         var target = (await targetResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
         await using var db = CreateContext();
-        db.Memberships.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId,
-            UserId = target.UserId, RoleCode = RoleCodes.Admin, IsActive = true });
+        db.Memberships.Add(new Membership
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = owner.OrganizationId,
+            UserId = target.UserId,
+            RoleCode = RoleCodes.Admin,
+            IsActive = true
+        });
         await db.SaveChangesAsync();
         var path = $"/v1/organizations/{owner.OrganizationId:D}";
         using var ownerSetup = await Mutate(client, HttpMethod.Post, $"{path}/sso/setup",
@@ -629,6 +660,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
     }
 
     /// <summary>Cleanup removes only a bounded batch beyond the provider's maximum ticket and session lifetime.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CleanupRemovesOnlyExpiredTicketsInBoundedBatches()
     {
@@ -654,9 +686,14 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
         foreach (var id in oldIds.Append(recentId))
             db.Add(new OrganizationSsoTicket
             {
-                Id = id, OrganizationId = original.OrganizationId, ActorUserId = original.ActorUserId,
-                ProfileId = original.ProfileId, KeyVersion = original.KeyVersion, Nonce = original.Nonce,
-                Ciphertext = original.Ciphertext, Tag = original.Tag,
+                Id = id,
+                OrganizationId = original.OrganizationId,
+                ActorUserId = original.ActorUserId,
+                ProfileId = original.ProfileId,
+                KeyVersion = original.KeyVersion,
+                Nonce = original.Nonce,
+                Ciphertext = original.Ciphertext,
+                Tag = original.Tag,
                 CreatedAt = databaseNow.AddDays(-7).AddMinutes(id == recentId ? 1 : -1),
                 RevocationRequestedAt = id == oldIds[0] ? DateTimeOffset.UtcNow : null
             });
@@ -684,19 +721,23 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
         public Guid OperationId { get; private set; }
         public int Revocations { get; private set; }
         public Func<Task>? BeforeTicket { get; set; }
+        /// <inheritdoc />
         public Task<bool> IsReadyAsync(InvitationConnection connection, string clientId, CancellationToken cancellationToken) => Task.FromResult(Ready);
+        /// <inheritdoc />
         public Task<string?> FindConnectionIdAsync(string connectionName, CancellationToken cancellationToken)
         {
             Calls++;
             Name = connectionName;
             return Task.FromResult(FoundId);
         }
+        /// <inheritdoc />
         public async Task<Uri> CreateAsync(string profileId, string connectionName, string enabledClientId, Guid operationId, CancellationToken cancellationToken)
         {
             OperationId = operationId;
             if (BeforeTicket is not null) await BeforeTicket();
             return new Uri("https://identity.example.invalid/setup?ticket=secret");
         }
+        /// <inheritdoc />
         public async Task<Uri> CreateForExistingAsync(string profileId, string connectionId, Guid operationId, CancellationToken cancellationToken)
         {
             ExistingTicket = true;
@@ -704,6 +745,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
             if (BeforeTicket is not null) await BeforeTicket();
             return new Uri("https://identity.example.invalid/setup?ticket=secret");
         }
+        /// <inheritdoc />
         public Task RevokeAsync(string profileId, Uri ticket, CancellationToken cancellationToken)
         {
             if (FailRevocation) throw new IdentityProviderUnavailableException("revocation failed");

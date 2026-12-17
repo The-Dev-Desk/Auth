@@ -1,8 +1,8 @@
 using Identity.Application.Features.Invitations;
 using Identity.Application.Features.Invitations.Accept;
 using Identity.Application.Features.Invitations.Create;
-using Identity.Application.Features.Invitations.Revoke;
 using Identity.Application.Features.Invitations.Resend;
+using Identity.Application.Features.Invitations.Revoke;
 using Identity.Application.Features.Invitations.Secrets;
 using Identity.Application.Features.Memberships.Remove;
 using Identity.Application.Features.Onboarding;
@@ -13,8 +13,8 @@ using Identity.Infrastructure.Persistence.Entities;
 using Identity.Infrastructure.Persistence.Invitations;
 using Identity.Infrastructure.Persistence.Invitations.Accept;
 using Identity.Infrastructure.Persistence.Invitations.Create;
-using Identity.Infrastructure.Persistence.Invitations.Revoke;
 using Identity.Infrastructure.Persistence.Invitations.Resend;
+using Identity.Infrastructure.Persistence.Invitations.Revoke;
 using Identity.Infrastructure.Persistence.Memberships;
 using Identity.Infrastructure.Persistence.Onboarding;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +28,7 @@ namespace Identity.IntegrationTests.Features.Invitations;
 public sealed class DatabaseInvitationWorkflowTests(DatabaseFixture fixture)
 {
     /// <summary>Verifies resend rotates credentials, fences stale requests, and preserves idempotent replay.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ResendRotatesTokenAndEnforcesReplayAndCooldown()
     {
@@ -75,6 +76,7 @@ public sealed class DatabaseInvitationWorkflowTests(DatabaseFixture fixture)
     }
 
     /// <summary>Checks creation, acceptance, and revocation outcomes, replay behavior, and persisted effects.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CreationAcceptanceAndRevocationAreAtomicAndIdempotent()
     {

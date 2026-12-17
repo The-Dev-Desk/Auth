@@ -15,6 +15,7 @@ namespace Identity.IntegrationTests.Persistence;
 public sealed class SharedRateLimiterTests(DatabaseFixture fixture)
 {
     /// <summary>Ignores previous windows and removes buckets older than the preceding window.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReservationsUseCurrentWindowAndRemoveOlderBuckets()
     {
@@ -50,6 +51,7 @@ public sealed class SharedRateLimiterTests(DatabaseFixture fixture)
 public sealed class SharedRateLimitMigrationTests
 {
     /// <summary>Applies the migration and checks quota enforcement.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MigrationAndReservationsWorkOnCaseSensitiveServer()
     {

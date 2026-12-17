@@ -183,6 +183,7 @@ internal sealed class ProviderLogStore(IdentityDbContext db, TimeProvider timePr
     /// <summary>Acquires issuer-specific checkpoint locks in the current transaction.</summary>
     /// <param name="issuer">The checkpoint issuer.</param>
     /// <param name="cancellationToken">The token used to cancel lock acquisition.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     internal async Task LockCheckpointAsync(string issuer, CancellationToken cancellationToken)
     {
         var issuerHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(issuer)));

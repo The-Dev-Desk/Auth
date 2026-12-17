@@ -17,6 +17,7 @@ namespace Identity.IntegrationTests.Features.Memberships;
 public sealed class MembershipRemovalTests(DatabaseFixture fixture)
 {
     /// <summary>Verifies removal permissions, version checks, owner protection, and removal of a final membership.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RemovalEnforcesPermissionsVersionAndOwnerProtection()
     {
@@ -43,6 +44,7 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies transactional removal distinguishes manager and administrator user-delete grants.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RemovalRequiresUserDeleteForManagerAndAdminInTheTransaction()
     {
@@ -74,6 +76,7 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies removal rechecks persisted user-delete permission within its transaction.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RemovalRechecksCurrentUserDeleteGrantInTheTransaction()
     {
@@ -110,6 +113,7 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies concurrent removals can remove both memberships without deleting the user.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentRemovalsCanRemoveBothMemberships()
     {
@@ -131,6 +135,7 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies a failure after the removal procedure rolls back membership and audit changes.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task FailureAfterRemovalProcedureRollsBackMembershipAndAudit()
     {

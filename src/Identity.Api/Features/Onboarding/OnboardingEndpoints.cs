@@ -3,6 +3,7 @@ using Identity.Api.Http;
 using Identity.Api.Middleware;
 using Identity.Api.Security;
 using Identity.Application.Features.Onboarding;
+using Identity.Application.Features.Organizations.Create;
 using Identity.Application.Identity;
 using Identity.Contracts.V1.Onboarding;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -80,6 +81,10 @@ internal static class OnboardingEndpoints
         catch (IdempotencyConflictException)
         {
             return ApiProblems.Create(409, "idempotency-conflict", "Idempotency key conflict");
+        }
+        catch (OrganizationCreationAttemptException)
+        {
+            return ApiProblems.Create(409, "organization-attempt-closed", "Organization creation attempt unavailable");
         }
         catch (IdentityProviderUnavailableException)
         {

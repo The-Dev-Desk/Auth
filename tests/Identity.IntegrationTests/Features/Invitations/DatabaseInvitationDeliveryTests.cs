@@ -14,6 +14,7 @@ namespace Identity.IntegrationTests.Features.Invitations;
 public sealed class DatabaseInvitationDeliveryTests(DatabaseFixture fixture) : IClassFixture<DatabaseFixture>
 {
     /// <summary>Checks exclusive claims and lease fencing for delivery completion and retries.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ClaimsAreExclusiveAndLeasesFenceCompletionAndRetries()
     {

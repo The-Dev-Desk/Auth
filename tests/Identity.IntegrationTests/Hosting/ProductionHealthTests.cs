@@ -14,6 +14,7 @@ namespace Identity.IntegrationTests.Hosting;
 public sealed class ProductionHealthTests
 {
     /// <summary>Verifies probe and application routes remain isolated on their respective listener ports.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ProductionProbesAreRestrictedToManagementPortAndDoNotExposeApplicationRoutes()
     {
@@ -41,6 +42,7 @@ public sealed class ProductionHealthTests
     }
 
     /// <summary>Verifies database failure makes readiness unhealthy without failing liveness.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DatabaseOutageMakesProductionReadinessFailButNotLiveness()
     {
@@ -93,6 +95,7 @@ public sealed class ProductionHealthTests
     }
 
     /// <summary>Verifies production without IAM and a management port does not expose probe endpoints.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ProductionWithoutIamOrManagementPortDoesNotExposeHealthEndpoints()
     {

@@ -16,10 +16,12 @@ using Xunit;
 namespace Identity.IntegrationTests.Features.Onboarding;
 
 /// <summary>Exercises the application-managed verification HTTP flow.</summary>
+/// <param name="fixture">The test fixture.</param>
 [Collection(DatabaseCollection.Name)]
 public sealed class VerificationHandoffHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
     /// <summary>Checks authentication, confidential handoff, provider verification, and replay.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task HandoffRequiresAuthenticationToSendAndProviderVerificationToContinue()
     {
@@ -113,6 +115,7 @@ public sealed class VerificationHandoffHttpTests(DatabaseFixture fixture) : Http
         public Uri? Link { get; private set; }
         public string? Email { get; private set; }
         public int Calls { get; private set; }
+        /// <inheritdoc />
         public Task SendAsync(string email, Uri link, CancellationToken cancellationToken)
         {
             Calls++;
@@ -124,6 +127,7 @@ public sealed class VerificationHandoffHttpTests(DatabaseFixture fixture) : Http
 
     private sealed class Tickets : IVerificationTicketProvider
     {
+        /// <inheritdoc />
         public Task<Uri> CreateVerificationTicketAsync(string issuer, string subject, Uri resultUrl, int lifetimeSeconds,
             CancellationToken cancellationToken) => Task.FromResult(new Uri("https://identity.example.invalid/verify?ticket=secret"));
     }
@@ -131,8 +135,10 @@ public sealed class VerificationHandoffHttpTests(DatabaseFixture fixture) : Http
     private sealed class Keys : IInvitationEncryptionKeyProvider
     {
         private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
+        /// <inheritdoc />
         public Task<InvitationEncryptionKey> GetOwnedActiveKeyAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new InvitationEncryptionKey("0123456789abcdef0123456789abcdef", (byte[])key.Clone()));
+        /// <inheritdoc />
         public Task<byte[]> GetOwnedKeyAsync(string version, CancellationToken cancellationToken) =>
             Task.FromResult((byte[])key.Clone());
     }

@@ -1,8 +1,8 @@
 using Identity.Api.Features.Invitations.Accept;
 using Identity.Api.Features.Invitations.Create;
 using Identity.Api.Features.Invitations.Prepare;
-using Identity.Api.Features.Invitations.Revoke;
 using Identity.Api.Features.Invitations.Resend;
+using Identity.Api.Features.Invitations.Revoke;
 using Identity.Api.Hosting;
 using Identity.Api.Security;
 using Identity.Contracts.V1.Invitations;

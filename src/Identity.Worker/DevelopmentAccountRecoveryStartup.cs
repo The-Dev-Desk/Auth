@@ -12,6 +12,13 @@ namespace Identity.Worker;
 /// <summary>Runs account recovery without starting a listening or background host.</summary>
 internal static class DevelopmentAccountRecoveryStartup
 {
+    /// <summary>Recovers pending account deletions under an exclusive host lock.</summary>
+    /// <param name="builder">The host application builder.</param>
+    /// <param name="enrollment">The exclusive deletion enrollment.</param>
+    /// <param name="runtime">The verified deletion runtime.</param>
+    /// <param name="cancellationToken">A token for cancelling recovery.</param>
+    /// <param name="providerFactory">An optional identity deletion provider factory.</param>
+    /// <returns>A task representing the asynchronous recovery operation.</returns>
     public static async Task RecoverAsync(HostApplicationBuilder builder, DevelopmentDeletionEnrollment enrollment,
         DevelopmentDeletionRuntime runtime, CancellationToken cancellationToken,
         Func<IIdentityDeletionProvider>? providerFactory = null)

@@ -6,6 +6,13 @@ using Identity.Application.Identity;
 namespace Identity.Application.Features.Users.Verification;
 
 /// <summary>Issues and resolves protected verification handoffs.</summary>
+/// <param name="identities">The trusted identity profile provider.</param>
+/// <param name="tickets">The provider of verification tickets.</param>
+/// <param name="protector">The verification handoff credential protector.</param>
+/// <param name="delivery">The verification email delivery provider.</param>
+/// <param name="clock">The clock used for credential expiration.</param>
+/// <param name="settings">The verification return and email URLs.</param>
+/// <param name="invitations">The optional invitation preparation store.</param>
 public sealed class VerificationHandoffService(
     IIdentityProvider identities,
     IVerificationTicketProvider tickets,

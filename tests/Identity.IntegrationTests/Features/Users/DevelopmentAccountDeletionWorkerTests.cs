@@ -10,6 +10,8 @@ namespace Identity.IntegrationTests.Features.Users;
 public sealed class DevelopmentAccountDeletionWorkerTests
 {
     /// <summary>A failed retry or loss of host authorization stops the worker host.</summary>
+    /// <param name="failedBatch">Whether the recovery batch fails rather than authorization being revoked.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -41,6 +43,7 @@ public sealed class DevelopmentAccountDeletionWorkerTests
 
     private sealed class Recovery(bool fail) : IDevelopmentAccountDeletionRecovery
     {
+        /// <inheritdoc />
         public Task<DevelopmentAccountDeletionBatch> ProcessBatchAsync(Guid? afterOperationId, int limit,
             TimeSpan perRequestTimeout, CancellationToken cancellationToken) =>
             Task.FromResult(new DevelopmentAccountDeletionBatch(fail ? 1 : 0, fail ? 1 : 0, null));

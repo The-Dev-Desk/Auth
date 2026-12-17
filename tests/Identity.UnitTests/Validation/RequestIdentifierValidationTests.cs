@@ -25,6 +25,7 @@ public sealed class RequestIdentifierValidationTests
 
     /// <summary>Checks organization services preserve their validation errors for invalid names.</summary>
     /// <param name="name">The invalid organization name.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -52,6 +53,7 @@ public sealed class RequestIdentifierValidationTests
     }
 
     /// <summary>Checks correlation identifier rules at each application entry point.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CorrelationIdsAreValidatedAtEveryApplicationEntryPoint()
     {
@@ -88,6 +90,7 @@ public sealed class RequestIdentifierValidationTests
     }
 
     /// <summary>Checks idempotency key rules and service-specific validation messages.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task IdempotencyKeysRetainTheirRulesAndServiceSpecificMessages()
     {

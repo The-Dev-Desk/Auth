@@ -26,6 +26,7 @@ namespace Identity.IntegrationTests.Features.Invitations;
 public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFixture<DatabaseFixture>
 {
     /// <summary>Checks stored token protection, replay, conflicts, and duplicate pending invitations.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CreationStoresOnlyHashAndEncryptedDeliveryMaterialAndReplaysSafely()
     {
@@ -59,6 +60,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks replay and conflicting requests do not need a key, while new requests do.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task AuthorizedReplayDoesNotRequireTheEncryptionKey()
     {
@@ -84,6 +86,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks concurrent identical creation yields one invitation and one replay.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentCreationRechecksReplayAfterProtectingTheSecret()
     {
@@ -103,6 +106,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks permission changes during key retrieval are observed without holding database locks.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CreationRechecksPermissionsAfterKeyRetrievalWithoutHoldingDatabaseLocks()
     {
@@ -149,6 +153,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks failed creation auditing rolls back the invitation, delivery secret, and idempotency record.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CreationRollsBackInvitationAndDeliveryWhenAuditFails()
     {
@@ -176,6 +181,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks the database rejects moving an invitation delivery secret to another tenant.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DeliverySecretCannotBeMovedAcrossTenants()
     {
@@ -194,6 +200,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks expired invitation replacement is audited and rolls back if expiration auditing fails.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReplacingExpiredInvitationAuditsExpirationAndRollsBackWhenAuditFails()
     {
@@ -254,6 +261,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks invitation creation rejects cross-tenant access and privilege escalation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CreationRejectsCrossTenantAndPrivilegesTheActorDoesNotPossess()
     {
@@ -288,6 +296,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks verified invitation acceptance, concurrent replay, and creation of only the intended membership.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task VerifiedNewIdentityAcceptsOnceWithoutCreatingAnotherOrganization()
     {
@@ -324,6 +333,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks existing-identity acceptance and rollback when the acceptance audit fails.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ExistingIdentityAcceptsWithoutLinkingByEmailAndAuditFailureRollsBack()
     {
@@ -366,6 +376,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
 
     /// <summary>Checks inactive invitations cannot be accepted or create an external identity.</summary>
     /// <param name="state">The inactive state to exercise: expired or revoked.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("expired")]
     [InlineData("revoked")]
@@ -392,6 +403,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks matching email alone does not link an invitation to another external identity.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MatchingEmailDoesNotLinkAnUnrelatedIdentity()
     {
@@ -413,6 +425,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Serializes concurrent registration of different identities with the same verified email.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentOnboardingWithSameEmailCreatesOnlyOneIdentity()
     {
@@ -441,6 +454,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks concurrent invitation acceptance can be retried without duplicating an identity.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentInvitationsForOneNewIdentityCanBeRetriedWithoutDuplicateUsers()
     {
@@ -470,6 +484,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks revocation authorization, version preconditions, secret removal, and auditing.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RevocationRequiresTenantPermissionAndVersionAndRemovesDeliverySecret()
     {
@@ -512,6 +527,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks revoking an expired invitation leaves its state and delivery secret unchanged.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ExpiredInvitationIsNotRevokedAndItsDeliverySecretIsUnchanged()
     {
@@ -537,6 +553,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks concurrent acceptance and revocation produce one winning transition.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentRevocationAndAcceptanceHaveOneWinner()
     {
@@ -565,6 +582,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Checks audit failure rolls back revocation and preserves the delivery secret.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RevocationRollsBackWhenTheAuditWriteFails()
     {

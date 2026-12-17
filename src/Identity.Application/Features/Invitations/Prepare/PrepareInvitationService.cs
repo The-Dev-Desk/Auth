@@ -38,13 +38,13 @@ public sealed class PrepareInvitationService(IInvitationPreparationStore store, 
                     throw new InvalidOperationException("The invitation has no organization.");
                 var connection = await connectionPolicy.FindEnterpriseConnectionAsync(invitation.OrganizationId, cancellationToken);
                 if (connection is not null)
-                    return new PreparedInvitation(invitation.Email, InvitationAccountStatus.Unknown, connection);
+                    return new PreparedInvitation(invitation.Email, InvitationAccountStatus.Unknown, connection, invitation.OrganizationName);
             }
 
             var accountStatus = await lookup.FindAsync(invitation.Email, cancellationToken);
             if (accountStatus == InvitationAccountStatus.Accepted)
                 throw new InvalidOperationException("The account lookup returned an invalid status.");
-            return new PreparedInvitation(invitation.Email, accountStatus);
+            return new PreparedInvitation(invitation.Email, accountStatus, OrganizationName: invitation.OrganizationName);
         }
         finally
         {
@@ -57,4 +57,6 @@ public sealed class PrepareInvitationService(IInvitationPreparationStore store, 
 /// <param name="Email">The invited email.</param>
 /// <param name="AccountStatus">The account lookup result.</param>
 /// <param name="SsoConnection">The active enterprise connection, if available.</param>
-public sealed record PreparedInvitation(string? Email, InvitationAccountStatus AccountStatus, string? SsoConnection = null);
+/// <param name="OrganizationName">The name of the inviting organization for a pending invitation.</param>
+public sealed record PreparedInvitation(string? Email, InvitationAccountStatus AccountStatus, string? SsoConnection = null,
+    string? OrganizationName = null);

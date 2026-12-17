@@ -4,8 +4,15 @@ using Identity.Infrastructure.Persistence.Users.Deletion;
 
 namespace Identity.Api.Hosting;
 
+/// <summary>Registers the guarded development account-deletion services.</summary>
 internal static class DevelopmentAccountDeletionApiHosting
 {
+    /// <summary>Configures account deletion when the development guard is enrolled.</summary>
+    /// <param name="builder">The application builder.</param>
+    /// <param name="enrollment">The current deletion enrollment.</param>
+    /// <param name="runtime">The verified deletion runtime, if available.</param>
+    /// <param name="iamEnabled">Whether identity management is enabled.</param>
+    /// <returns>Whether account deletion was configured.</returns>
     internal static bool Configure(WebApplicationBuilder builder, DevelopmentDeletionEnrollment enrollment,
         DevelopmentDeletionRuntime? runtime, bool iamEnabled)
     {

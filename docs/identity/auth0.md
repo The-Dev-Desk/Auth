@@ -9,6 +9,40 @@
 3. Use an Auth0 client SDK and **Universal Login** with the authorization code flow and PKCE for public clients. Request an access token for the API Identifier. Use the **access token**, not an ID token, when calling Identity.
 4. Require verified email before onboarding or invitation acceptance. The backend retrieves the trusted profile from Auth0; client-submitted email or verification flags are not accepted. Configure delivery as described under [managed verification](#optional-managed-verification-handoff).
 
+### Registration boundary
+
+The SPA offers signup through organization creation or invitation entry points.
+This is not a provider-side restriction: Universal Login or Auth0 APIs may still
+create a provider identity outside those paths. The API creates an application
+user only while completing verified onboarding or accepting a valid invitation;
+an unused provider identity has no application membership. Do not equate
+hiding a signup button with enforcement.
+
+Auth0 documents blocking [pre-registration Actions](https://auth0.com/docs/customize/actions/explore-triggers/pre-user-registration)
+for database and passwordless connections. This trigger is not documented for
+social or enterprise connections. A [post-login Action](https://auth0.com/docs/customize/actions/explore-triggers/post-login)
+can deny access after authentication, but that is not a pre-creation control
+and does not establish that no provider identity was created.
+
+The pre-registration [event object](https://auth0.com/docs/actions/reference/pre-user-registration/pre-user-registration-event-object)
+does not document a validated application invitation or organization-creation
+intent. Browser-supplied state, login hints, and other parameters are not
+proof of authorization. An Action could consult a server-side eligibility
+service for supported connections, but that would need a secure, expiring,
+workflow-bound proof and fail-closed handling; an email address alone is not
+proof that the registrant holds an invitation. No such control is implemented
+or tested here. Auth0 also supports privileged user creation through its
+[Management API](https://auth0.com/docs/authenticate/connection-settings-best-practices);
+protect those credentials independently.
+
+Consequently, strict prevention of *all* out-of-workflow provider identities is
+not established for this design on Auth0 Free. Restrict enabled connections and
+management permissions appropriately, but do not disable self-service signup
+without replacing and testing both new-owner and invitation registration.
+Application organizations are independent of Auth0 Organizations; Auth0's
+[pricing](https://auth0.com/pricing) lists five Auth0 Organizations on Free,
+so do not create one for each application organization.
+
 ### Enterprise SSO is not yet supported
 
 Do not enable customer-managed enterprise connections for the Identity SPA

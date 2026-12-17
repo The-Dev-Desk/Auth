@@ -6,10 +6,20 @@ using Identity.Domain;
 namespace Identity.Application.Features.Organizations.Sso;
 
 /// <summary>Creates organization-scoped SSO setup tickets.</summary>
+/// <param name="store">The store for bindings and setup tickets.</param>
+/// <param name="provider">The identity provider's setup interface.</param>
+/// <param name="protector">The protector for stored ticket URLs.</param>
+/// <param name="revocation">The ticket revocation service.</param>
+/// <param name="settings">The self-service profile and client settings.</param>
 public sealed class SsoSetupService(ISsoSetupStore store, ISsoSetupProvider provider, ISsoTicketProtector protector,
     SsoTicketRevocationService revocation, SsoSetupSettings settings)
 {
     /// <summary>Reads the current organization binding after authorization.</summary>
+    /// <param name="issuer">The identity provider issuer.</param>
+    /// <param name="subject">The provider-issued subject.</param>
+    /// <param name="organizationId">The organization identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The current SSO setup result.</returns>
     public async Task<SsoSetupResult> GetAsync(string issuer, string subject, Guid organizationId, CancellationToken cancellationToken)
     {
         await using var transaction = await store.BeginAsync(cancellationToken);
@@ -31,6 +41,12 @@ public sealed class SsoSetupService(ISsoSetupStore store, ISsoSetupProvider prov
     }
 
     /// <summary>Starts or resumes setup after rechecking authorization under database locks.</summary>
+    /// <param name="issuer">The identity provider issuer.</param>
+    /// <param name="subject">The provider-issued subject.</param>
+    /// <param name="organizationId">The organization identifier.</param>
+    /// <param name="correlationId">The audit correlation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The setup ticket or a sanitized failure result.</returns>
     public async Task<SsoSetupResult> StartAsync(string issuer, string subject, Guid organizationId, string correlationId,
         CancellationToken cancellationToken)
     {
@@ -148,6 +164,12 @@ public sealed class SsoSetupService(ISsoSetupStore store, ISsoSetupProvider prov
     }
 
     /// <summary>Checks the provider and activates the same unchanged organization binding.</summary>
+    /// <param name="issuer">The identity provider issuer.</param>
+    /// <param name="subject">The provider-issued subject.</param>
+    /// <param name="organizationId">The organization identifier.</param>
+    /// <param name="correlationId">The audit correlation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The activation result.</returns>
     public async Task<SsoSetupResult> ActivateAsync(string issuer, string subject, Guid organizationId, string correlationId,
         CancellationToken cancellationToken)
     {
@@ -186,6 +208,12 @@ public sealed class SsoSetupService(ISsoSetupStore store, ISsoSetupProvider prov
     }
 
     /// <summary>Disables application access through the organization's connection.</summary>
+    /// <param name="issuer">The identity provider issuer.</param>
+    /// <param name="subject">The provider-issued subject.</param>
+    /// <param name="organizationId">The organization identifier.</param>
+    /// <param name="correlationId">The audit correlation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The disablement result.</returns>
     public async Task<SsoSetupResult> DisableAsync(string issuer, string subject, Guid organizationId, string correlationId,
         CancellationToken cancellationToken)
     {
@@ -208,25 +236,46 @@ public sealed class SsoSetupService(ISsoSetupStore store, ISsoSetupProvider prov
 }
 
 /// <summary>Configuration for the self-service setup flow.</summary>
+/// <param name="ProfileId">The provider's self-service profile identifier.</param>
+/// <param name="ClientId">The client to enable for the connection.</param>
 public sealed record SsoSetupSettings(string ProfileId, string ClientId);
 
 /// <summary>Identifies the existing or reserved connection for an organization.</summary>
+/// <param name="Name">The reserved provider connection name.</param>
+/// <param name="Id">The provider connection identifier, when known.</param>
+/// <param name="Status">The connection lifecycle status.</param>
+/// <param name="Version">The binding's concurrency version.</param>
+/// <param name="IssuanceOperationId">The active ticket issuance fence, if any.</param>
 public sealed record SsoSetupBinding(string Name, string? Id, string Status, long Version = 0, Guid? IssuanceOperationId = null);
 
 /// <summary>Identifies an administrator and the versioned authorization state used for setup.</summary>
+/// <param name="UserId">The user identifier.</param>
+/// <param name="Permissions">The actor's effective organization permissions.</param>
+/// <param name="MembershipId">The actor's membership identifier.</param>
+/// <param name="MembershipVersion">The observed membership version.</param>
+/// <param name="OrganizationVersion">The observed organization version.</param>
 public sealed record SsoSetupActor(Guid UserId, IReadOnlyList<string> Permissions, Guid MembershipId,
     long MembershipVersion, long OrganizationVersion)
 {
     /// <summary>Checks that no membership or organization mutation occurred during a provider request.</summary>
+    /// <param name="other">The actor snapshot to compare.</param>
+    /// <returns>Whether both actor snapshots have the same authorization version.</returns>
     public bool HasSameAuthorizationVersion(SsoSetupActor other) =>
         UserId == other.UserId && MembershipId == other.MembershipId &&
         MembershipVersion == other.MembershipVersion && OrganizationVersion == other.OrganizationVersion;
 }
 
 /// <summary>Identifies a protected ticket that has not had a revocation request acknowledged.</summary>
+/// <param name="OrganizationId">The organization identifier.</param>
+/// <param name="ActorUserId">The acting user identifier.</param>
+/// <param name="Id">The ticket record identifier.</param>
+/// <param name="ProfileId">The provider's self-service profile identifier.</param>
+/// <param name="Ticket">The encrypted ticket and authentication data.</param>
 public sealed record StoredSsoTicket(Guid Id, Guid OrganizationId, Guid ActorUserId, string ProfileId, ProtectedSsoTicket Ticket);
 
 /// <summary>Result of requesting a setup ticket.</summary>
+/// <param name="Status">The setup outcome.</param>
+/// <param name="Ticket">The setup URL, when a ticket was issued.</param>
 public sealed record SsoSetupResult(SsoSetupStatus Status, Uri? Ticket = null);
 
 /// <summary>Possible setup ticket outcomes.</summary>
@@ -262,6 +311,7 @@ public enum SsoProviderFailure
 }
 
 /// <summary>Indicates that the provider rejected a setup ticket request.</summary>
+/// <param name="failure">The sanitized provider failure category.</param>
 public sealed class SsoProviderException(SsoProviderFailure failure) : Exception("The identity provider rejected the setup request.")
 {
     /// <summary>Gets the sanitized provider failure category.</summary>
@@ -272,14 +322,36 @@ public sealed class SsoProviderException(SsoProviderFailure failure) : Exception
 public interface ISsoSetupProvider
 {
     /// <summary>Finds the provider identifier of a reserved connection.</summary>
+    /// <param name="connectionName">The connection name.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The provider connection identifier, or null if not found.</returns>
     Task<string?> FindConnectionIdAsync(string connectionName, CancellationToken cancellationToken);
     /// <summary>Creates a ticket for a new connection.</summary>
+    /// <param name="connectionName">The connection name.</param>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="profileId">The provider's self-service profile identifier.</param>
+    /// <param name="enabledClientId">The client to enable for the connection.</param>
+    /// <returns>The newly issued setup ticket URI.</returns>
     Task<Uri> CreateAsync(string profileId, string connectionName, string enabledClientId, Guid operationId, CancellationToken cancellationToken);
     /// <summary>Creates a ticket for an existing connection.</summary>
+    /// <param name="connectionId">The connection identifier.</param>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="profileId">The provider's self-service profile identifier.</param>
+    /// <returns>The setup ticket URI for the existing connection.</returns>
     Task<Uri> CreateForExistingAsync(string profileId, string connectionId, Guid operationId, CancellationToken cancellationToken);
     /// <summary>Requests asynchronous revocation of a setup ticket and any associated session.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="profileId">The provider's self-service profile identifier.</param>
+    /// <param name="ticket">The sensitive ticket URL to revoke.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     Task RevokeAsync(string profileId, Uri ticket, CancellationToken cancellationToken);
     /// <summary>Checks the connection's verified domains and enabled client.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="connection">The identity provider connection.</param>
+    /// <param name="clientId">The client that must be enabled for the connection.</param>
+    /// <returns>Whether the connection is ready for the specified client.</returns>
     Task<bool> IsReadyAsync(InvitationConnection connection, string clientId, CancellationToken cancellationToken);
 }
 
@@ -287,22 +359,49 @@ public interface ISsoSetupProvider
 public interface ISsoSetupStore
 {
     /// <summary>Begins a transaction.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The newly opened setup transaction.</returns>
     Task<ISsoSetupTransaction> BeginAsync(CancellationToken cancellationToken);
     /// <summary>Tracks a newly issued ticket with a temporary delivery lease.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="ticket">The encrypted ticket to track.</param>
+    /// <returns>The start of the ticket delivery lease.</returns>
     Task<DateTimeOffset> TrackIssuedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken);
     /// <summary>Durably queues an undelivered ticket for revocation.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="ticket">The encrypted ticket to queue for revocation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     Task QueueUnreturnedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken);
     /// <summary>Clears the matching issuance fence after a confirmed provider rejection.</summary>
+    /// <param name="organizationId">The organization identifier.</param>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     Task ClearRejectedIssuanceAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken);
     /// <summary>Removes a bounded batch of tickets beyond the provider's maximum usable lifetime.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="maximumCount">The maximum number of expired tickets to remove.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     Task DeleteExpiredTicketsAsync(int maximumCount, CancellationToken cancellationToken);
     /// <summary>Returns encrypted tickets that still require revocation.</summary>
+    /// <param name="organizationId">The organization identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The encrypted tickets that still require revocation.</returns>
     Task<IReadOnlyList<StoredSsoTicket>> FindUnrevokedTicketsAsync(Guid organizationId, CancellationToken cancellationToken);
     /// <summary>Returns tickets due for revocation after access loss or a prior revocation request.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="limit">The maximum number of items.</param>
+    /// <returns>The bounded list of tickets due for revocation.</returns>
     Task<IReadOnlyList<StoredSsoTicket>> FindRevocationCandidatesAsync(int limit, CancellationToken cancellationToken);
     /// <summary>Claims a ticket for a bounded recovery attempt.</summary>
+    /// <param name="ticketId">The ticket identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>Whether the ticket was claimed for a recovery attempt.</returns>
     Task<bool> ClaimRevocationAttemptAsync(Guid ticketId, CancellationToken cancellationToken);
     /// <summary>Records the latest provider acknowledgement of a revocation request.</summary>
+    /// <param name="ticketId">The ticket identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     Task MarkRevocationRequestedAsync(Guid ticketId, CancellationToken cancellationToken);
 }
 
@@ -310,20 +409,59 @@ public interface ISsoSetupStore
 public interface ISsoSetupTransaction : IAsyncDisposable
 {
     /// <summary>Locks and resolves the acting tenant member.</summary>
+    /// <param name="issuer">The identity provider issuer.</param>
+    /// <param name="subject">The provider-issued subject.</param>
+    /// <param name="organizationId">The organization identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The acting member, or null if inaccessible.</returns>
     Task<SsoSetupActor?> FindActorAsync(string issuer, string subject, Guid organizationId, CancellationToken cancellationToken);
     /// <summary>Gets or reserves the unique connection name.</summary>
+    /// <param name="organizationId">The organization identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The existing or reserved binding.</returns>
     Task<SsoSetupBinding> GetOrReserveAsync(Guid organizationId, CancellationToken cancellationToken);
     /// <summary>Reads the locked binding without creating one.</summary>
+    /// <param name="organizationId">The organization identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The locked binding, or null if none exists.</returns>
     Task<SsoSetupBinding?> FindBindingAsync(Guid organizationId, CancellationToken cancellationToken);
     /// <summary>Commits the reserved binding before calling the provider.</summary>
+    /// <param name="organizationId">The organization identifier.</param>
+    /// <param name="actorUserId">The acting user identifier.</param>
+    /// <param name="correlationId">The audit correlation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     Task CommitReservationAsync(Guid organizationId, Guid actorUserId, string correlationId, CancellationToken cancellationToken);
     /// <summary>Commits an issuance fence before contacting the provider.</summary>
+    /// <param name="organizationId">The organization identifier.</param>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     Task CommitIssuanceAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken);
     /// <summary>Persists the binding and audit event and commits the transaction.</summary>
+    /// <param name="organizationId">The organization identifier.</param>
+    /// <param name="actorUserId">The acting user identifier.</param>
+    /// <param name="connectionId">The connection identifier.</param>
+    /// <param name="ticketId">The ticket identifier.</param>
+    /// <param name="correlationId">The audit correlation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="lease">The ticket's delivery lease start time.</param>
+    /// <returns>Whether the binding and ticket were committed.</returns>
     Task<bool> CompleteAsync(Guid organizationId, Guid actorUserId, string? connectionId, Guid ticketId,
         DateTimeOffset lease, string correlationId, CancellationToken cancellationToken);
     /// <summary>Activates and audits a provider-verified binding.</summary>
+    /// <param name="organizationId">The organization identifier.</param>
+    /// <param name="actorUserId">The acting user identifier.</param>
+    /// <param name="connectionId">The connection identifier.</param>
+    /// <param name="correlationId">The audit correlation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     Task ActivateAsync(Guid organizationId, Guid actorUserId, string connectionId, string correlationId, CancellationToken cancellationToken);
     /// <summary>Disables and audits a binding.</summary>
+    /// <param name="organizationId">The organization identifier.</param>
+    /// <param name="actorUserId">The acting user identifier.</param>
+    /// <param name="correlationId">The audit correlation identifier.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     Task DisableAsync(Guid organizationId, Guid actorUserId, string correlationId, CancellationToken cancellationToken);
 }

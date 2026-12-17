@@ -1,8 +1,8 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Mail;
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Identity.Application.Features.Invitations.Accept;
@@ -25,6 +25,9 @@ public sealed class Auth0SelfServiceTickets : IEnterpriseConnectionDomains, ISso
     {
     }
 
+    /// <summary>Creates a ticket client with a supplied HTTP handler.</summary>
+    /// <param name="settings">The Auth0 tenant and dedicated client credentials.</param>
+    /// <param name="handler">The HTTP handler owned by the client.</param>
     internal Auth0SelfServiceTickets(Auth0Settings settings, HttpMessageHandler handler)
     {
         this.settings = settings;

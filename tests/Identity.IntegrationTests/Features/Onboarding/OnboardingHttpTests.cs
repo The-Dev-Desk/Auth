@@ -14,6 +14,7 @@ namespace Identity.IntegrationTests.Features.Onboarding;
 public sealed class OnboardingHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
     /// <summary>Verifies bearer-authenticated registration and replay use the trusted provider profile.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ValidBearerCreatesAndReplaysRegistrationWithoutTrustingClientProfile()
     {
@@ -47,7 +48,59 @@ public sealed class OnboardingHttpTests(DatabaseFixture fixture) : HttpTestBase(
         Assert.Equal(3, await db.AuditRecords.CountAsync(x => x.OrganizationId == created.OrganizationId));
     }
 
+    /// <summary>Verifies authenticated cross-device recovery and safe acknowledgement over HTTP.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Fact]
+    public async Task CreationAttemptCanBeRecoveredAndAcknowledged()
+    {
+        using var key = RSA.Create(2048);
+        using var factory = CreateFactory(key, new FakeIdentityProvider());
+        using var client = CreateClient(factory);
+        var token = Token(key, Guid.NewGuid().ToString("N"));
+        var otherToken = Token(key, Guid.NewGuid().ToString("N"));
+
+        async Task<HttpResponseMessage> Request(HttpMethod method, string path, string? bearer, object? body = null)
+        {
+            using var request = new HttpRequestMessage(method, path);
+            if (bearer is not null)
+                request.Headers.Authorization = new("Bearer", bearer);
+            if (body is not null)
+                request.Content = JsonContent.Create(body);
+            return await client.SendAsync(request);
+        }
+
+        const string path = "/v1/organization-creation-attempt";
+        using var anonymous = await Request(HttpMethod.Get, path, null);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        using var started = await Request(HttpMethod.Post, path, token, new { organizationName = "Recovery" });
+        Assert.Equal(HttpStatusCode.OK, started.StatusCode);
+        using var startJson = System.Text.Json.JsonDocument.Parse(await started.Content.ReadAsStringAsync());
+        Assert.True(startJson.RootElement.GetProperty("started").GetBoolean());
+        var attemptKey = startJson.RootElement.GetProperty("attempt").GetProperty("key").GetString()!;
+        using var concurrent = await Request(HttpMethod.Post, path, token, new { organizationName = "Other" });
+        using var concurrentJson = System.Text.Json.JsonDocument.Parse(await concurrent.Content.ReadAsStringAsync());
+        Assert.False(concurrentJson.RootElement.GetProperty("started").GetBoolean());
+        Assert.Equal(attemptKey, concurrentJson.RootElement.GetProperty("attempt").GetProperty("key").GetString());
+        using var other = await Request(HttpMethod.Get, path, otherToken);
+        using var otherJson = System.Text.Json.JsonDocument.Parse(await other.Content.ReadAsStringAsync());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, otherJson.RootElement.GetProperty("attempt").ValueKind);
+
+        using var created = await Send(client, token, attemptKey, "Recovery");
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var organization = await created.Content.ReadFromJsonAsync<CreateOrganizationResponse>();
+        using var recovered = await Request(HttpMethod.Get, path, token);
+        using var recoveredJson = System.Text.Json.JsonDocument.Parse(await recovered.Content.ReadAsStringAsync());
+        Assert.Equal(organization!.OrganizationId, recoveredJson.RootElement.GetProperty("attempt").GetProperty("organizationId").GetGuid());
+        using var stale = await Request(HttpMethod.Delete, $"{path}/{attemptKey}?completed=false", token);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        using var acknowledged = await Request(HttpMethod.Delete, $"{path}/{attemptKey}?completed=true", token);
+        Assert.Equal(HttpStatusCode.NoContent, acknowledged.StatusCode);
+        using var delayed = await Send(client, token, attemptKey, "Recovery");
+        Assert.Equal(HttpStatusCode.Conflict, delayed.StatusCode);
+    }
+
     /// <summary>Enterprise identities cannot create an initial account without an invitation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task EnterpriseIdentityRequiresInvitationForOnboarding()
     {
@@ -69,6 +122,7 @@ public sealed class OnboardingHttpTests(DatabaseFixture fixture) : HttpTestBase(
     }
 
     /// <summary>Rejects a different provider identity with an already registered email without linking it.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RegisteredEmailConflictDoesNotLinkAnotherIdentity()
     {
@@ -90,6 +144,7 @@ public sealed class OnboardingHttpTests(DatabaseFixture fixture) : HttpTestBase(
     }
 
     /// <summary>Rejects already-issued tokens after the linked account is disabled, including onboarding replay.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DisabledAccountCannotUseAnExistingToken()
     {
@@ -113,6 +168,7 @@ public sealed class OnboardingHttpTests(DatabaseFixture fixture) : HttpTestBase(
     }
 
     /// <summary>Verifies invalid requests and provider failures return non-disclosing problem details.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ValidationAndProviderFailuresReturnSafeProblemDetails()
     {
@@ -137,6 +193,7 @@ public sealed class OnboardingHttpTests(DatabaseFixture fixture) : HttpTestBase(
     }
 
     /// <summary>Allows retry with the same access token and idempotency key after provider-side verification.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RegistrationCanBeRetriedAfterProviderVerification()
     {
@@ -157,6 +214,7 @@ public sealed class OnboardingHttpTests(DatabaseFixture fixture) : HttpTestBase(
     }
 
     /// <summary>Verifies anonymous and authenticated onboarding requests have separate rate-limit quotas.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RateLimitsAnonymousAndAuthenticatedRequestsSeparately()
     {

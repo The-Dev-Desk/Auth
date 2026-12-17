@@ -13,10 +13,12 @@ using Verification = Identity.Infrastructure.Persistence.Users.Deletion.AccountD
 namespace Identity.IntegrationTests.Features.Users;
 
 /// <summary>Exercises the unscheduled, journal-backed account deletion coordinator using disposable SQL Server.</summary>
+/// <param name="fixture">The test fixture.</param>
 [Collection(DatabaseCollection.Name)]
 public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
 {
     /// <summary>The registered runtime checks the gate and only accepts a durable blocked request.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task GuardedRuntimeQueuesDurablyAndRequiresRecoveryAuthorization()
     {
@@ -53,6 +55,8 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
     }
 
     /// <summary>Rejects active and archived owners and a mismatched authenticated user without changing either account.</summary>
+    /// <param name="archived">Whether the owner's organization is archived.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -86,6 +90,8 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
     }
 
     /// <summary>Retries every linked provider identity after a partial failure and leaves the guard closed until local completion.</summary>
+    /// <param name="unavailable">Whether the provider reports unavailability instead of another failure.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -136,6 +142,7 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
     }
 
     /// <summary>A disconnected client leaves a durable block that a fresh processor can resume.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CancellationDuringProviderDeletionIsRetryable()
     {
@@ -168,6 +175,8 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
     }
 
     /// <summary>A bounded batch advances past failed requests and retries them after the cursor wraps.</summary>
+    /// <param name="unavailable">Whether the provider reports unavailability instead of another failure.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -207,6 +216,7 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
     }
 
     /// <summary>Unexpected provider failures propagate without finalizing the pending request.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RecoveryBatchDoesNotSwallowUnexpectedProviderFailure()
     {
@@ -230,6 +240,7 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
     }
 
     /// <summary>A per-request timeout is counted while leaving the operation retryable.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RecoveryBatchCountsPerRequestTimeout()
     {
@@ -252,6 +263,7 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
     }
 
     /// <summary>Concurrent requests reuse the same proven operation without leaving an orphaned intent.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentPreparationsReuseTheExistingOperation()
     {
@@ -284,6 +296,7 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
     }
 
     /// <summary>Contended journal access waits, respects cancellation, and succeeds after the lock is released.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ExistingSidecarLockIsRetriedAndCanBeCancelled()
     {
@@ -311,6 +324,7 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
     }
 
     /// <summary>Works with the separate least-privilege SQL roles without direct table access.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CoordinatorWorksWithDedicatedRoles()
     {
@@ -358,6 +372,7 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
     }
 
     /// <summary>Preserves an uncertain intent when marker insertion fails and fails closed if a marker cannot be proven.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task UncertainPrepareIsNeverCancelledOrReplayed()
     {
@@ -393,6 +408,7 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
     }
 
     /// <summary>A completed SQL transaction is reconciled after a crash before journal commit.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CompletedDatabaseStateCommitsPendingJournalOnRetry()
     {
@@ -418,6 +434,7 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
     }
 
     /// <summary>The preparation observes ownership transfer committed while it waits on the core lock.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task OwnershipRaceIsSerialized()
     {
@@ -449,6 +466,7 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
     }
 
     /// <summary>Rejects a database restored before the committed deletion without calling the provider.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RestoredDatabaseIsNeverReplayed()
     {
@@ -476,6 +494,7 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
     }
 
     /// <summary>Refuses to finalize when a provider identity changes while external deletion is in flight.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task IdentityChangeDuringProviderCallBlocksFinalization()
     {
@@ -565,6 +584,7 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
         public Func<Task>? OnDelete { get; set; }
         public Func<CancellationToken, Task>? OnDeleteWithCancellation { get; set; }
 
+        /// <inheritdoc />
         public async Task DeleteIdentityAsync(string issuer, string subject, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();

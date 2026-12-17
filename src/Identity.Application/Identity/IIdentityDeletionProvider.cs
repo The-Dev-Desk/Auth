@@ -8,5 +8,6 @@ public interface IIdentityDeletionProvider
     /// <param name="subject">The validated provider-issued subject.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <remarks>This operation does not guarantee session-wide revocation.</remarks>
+    /// <returns>A task representing the asynchronous operation.</returns>
     Task DeleteIdentityAsync(string issuer, string subject, CancellationToken cancellationToken);
 }

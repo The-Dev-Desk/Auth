@@ -3,6 +3,28 @@
 @organizationId = 00000000-0000-0000-0000-000000000001
 @invitationId = 00000000-0000-0000-0000-000000000002
 @userId = 00000000-0000-0000-0000-000000000003
+@attemptKey = replace-with-attempt-key
+
+### Find the current recoverable organization-creation attempt
+GET {{baseUrl}}/v1/organization-creation-attempt
+Authorization: Bearer {{accessToken}}
+
+### Start or retrieve an attempt; review it if started is false
+POST {{baseUrl}}/v1/organization-creation-attempt
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "organizationName": "Example organization"
+}
+
+### Acknowledge a completed attempt after reviewing the created organization
+DELETE {{baseUrl}}/v1/organization-creation-attempt/{{attemptKey}}?completed=true
+Authorization: Bearer {{accessToken}}
+
+### Cancel an unfinished attempt (returns 409 if it completed concurrently)
+DELETE {{baseUrl}}/v1/organization-creation-attempt/{{attemptKey}}?completed=false
+Authorization: Bearer {{accessToken}}
 
 ### Prepare an invitation (replace with a current invitation token; never log it)
 POST {{baseUrl}}/v1/invitations/prepare

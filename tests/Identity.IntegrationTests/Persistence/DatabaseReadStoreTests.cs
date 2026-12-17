@@ -19,6 +19,7 @@ namespace Identity.IntegrationTests.Persistence;
 public sealed class DatabaseReadStoreTests(DatabaseFixture fixture)
 {
     /// <summary>Verifies database-backed catalog, user, tenant, membership, invitation, and audit reads with paging and isolation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReadStoresUseDatabaseWithTenantIsolationAndPaging()
     {

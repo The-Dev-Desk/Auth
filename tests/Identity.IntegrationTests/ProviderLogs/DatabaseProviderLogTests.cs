@@ -17,6 +17,7 @@ namespace Identity.IntegrationTests.ProviderLogs;
 public sealed class DatabaseProviderLogTests(DatabaseFixture fixture)
 {
     /// <summary>Fences concurrent page commits and deduplicates receipts and login audit records.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CheckpointsFenceConcurrentPagesAndDeduplicateReceiptsAndAudit()
     {

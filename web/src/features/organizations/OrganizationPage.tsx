@@ -102,7 +102,7 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
   const submit = (event: FormEvent) => { event.preventDefault(); if (!selectedRole) return; setSent(false); invitation.mutate() }
   return (
     <Stack spacing={3}>
-      <Button component={Link} to="/" startIcon={<ArrowBack />} sx={{ alignSelf: 'flex-start', ml: -1 }}>All organizations</Button>
+      <Button component={Link} to={`/organizations/${organizationId}`} startIcon={<ArrowBack />} sx={{ alignSelf: 'flex-start', ml: -1 }}>Back to organization</Button>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ justifyContent: 'space-between', alignItems: { xs: 'flex-start', sm: 'center' } }}>
         <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
           <Typography component="h1" variant="h4" sx={{ overflowWrap: 'anywhere', fontSize: { xs: '1.75rem', sm: '2.125rem' } }}>{selected.name}</Typography>

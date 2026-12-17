@@ -8,6 +8,7 @@ namespace Identity.UnitTests.Features.Invitations;
 public sealed class InvitationCreationServiceTests
 {
     /// <summary>Checks valid input is normalized and the cancellation token reaches the store.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ValidRequestPassesCancellationToStore()
     {
@@ -98,6 +99,7 @@ public sealed class InvitationCreationServiceTests
     }
 
     /// <summary>Checks synchronous and asynchronous store failures retain their behavior.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task StoreFailuresPreserveSynchronousAndAsynchronousBehavior()
     {

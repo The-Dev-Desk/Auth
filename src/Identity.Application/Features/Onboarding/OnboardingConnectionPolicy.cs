@@ -8,6 +8,7 @@ public sealed class OnboardingConnectionPolicy(string databaseConnection)
 {
     /// <summary>Checks whether the profile can start uninvited onboarding.</summary>
     /// <param name="profile">The provider-validated profile.</param>
+    /// <returns>Whether the profile uses the trusted onboarding connection.</returns>
     public bool IsAllowed(IdentityProfile profile) =>
         !string.IsNullOrWhiteSpace(databaseConnection) &&
         string.Equals(profile.Connection, databaseConnection, StringComparison.Ordinal);

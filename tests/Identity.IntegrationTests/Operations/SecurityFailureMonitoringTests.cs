@@ -29,6 +29,7 @@ namespace Identity.IntegrationTests.Operations;
 public sealed class SecurityFailureMonitoringTests
 {
     /// <summary>Records fixed failure signals without logging request secrets or identity details.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RecordsOnlyFixedSanitizedSignalsForFailureResponses()
     {
@@ -122,6 +123,7 @@ public sealed class SecurityFailureMonitoringTests
 
     private sealed class FakeIdentityAccessStore : IIdentityAccessStore
     {
+        /// <inheritdoc />
         public Task<bool> IsBlockedAsync(string issuer, string subject, CancellationToken cancellationToken) =>
             Task.FromResult(false);
     }

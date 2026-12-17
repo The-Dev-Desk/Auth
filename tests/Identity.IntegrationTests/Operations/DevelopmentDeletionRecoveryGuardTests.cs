@@ -1,41 +1,40 @@
 extern alias worker;
-
-using Identity.Application.Features.Users.Deletion;
-using Identity.Application.Identity;
-using Identity.Auth0;
-using Identity.Application.Features.Catalog;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
 using Identity.Api.Features.Catalog;
 using Identity.Api.Features.Users;
 using Identity.Api.Hosting;
 using Identity.Api.Middleware;
+using Identity.Application.Features.Catalog;
 using Identity.Application.Features.Users.Current;
+using Identity.Application.Features.Users.Deletion;
+using Identity.Application.Identity;
+using Identity.Auth0;
 using Identity.Contracts.V1.Catalog;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Entities;
 using Identity.Infrastructure.Persistence.Operations;
 using Identity.Infrastructure.Persistence.Organizations.Deletion;
-using Identity.Infrastructure.Persistence.Users.Deletion;
 using Identity.Infrastructure.Persistence.Users;
-using DevelopmentAccountRecoveryStartup = worker::Identity.Worker.DevelopmentAccountRecoveryStartup;
-using DevelopmentAccountDeletionWorkerHosting = worker::Identity.Worker.DevelopmentAccountDeletionWorkerHosting;
-using DevelopmentOrganizationPurgeWorker = worker::Identity.Worker.DevelopmentOrganizationPurgeWorker;
-using Microsoft.Data.SqlClient;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
+using Identity.Infrastructure.Persistence.Users.Deletion;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.TestHost;
-using System.Net.Http.Json;
-using System.Security.Claims;
-using System.Text.Encodings.Web;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Xunit;
+using DevelopmentAccountDeletionWorkerHosting = worker::Identity.Worker.DevelopmentAccountDeletionWorkerHosting;
+using DevelopmentAccountRecoveryStartup = worker::Identity.Worker.DevelopmentAccountRecoveryStartup;
+using DevelopmentOrganizationPurgeWorker = worker::Identity.Worker.DevelopmentOrganizationPurgeWorker;
 
 namespace Identity.IntegrationTests.Operations;
 
@@ -45,6 +44,7 @@ namespace Identity.IntegrationTests.Operations;
 public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixture)
 {
     /// <summary>Both host registrations are default-off and refuse Production activation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task AccountDeletionHostRegistrationIsDevelopmentOnlyAndOptIn()
     {
@@ -68,6 +68,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>A guarded HTTP request returns 202 only after the account is durably blocked.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task GuardedApiAcceptsOnlyAfterDurableAccountBlock()
     {
@@ -100,9 +101,12 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
             builder.Logging.ClearProviders();
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Worker:AccountDeletionEnabled"] = "true", ["Worker:Auth0Issuer"] = "https://identity.example.invalid/",
-                ["Worker:Auth0ClientId"] = "test-client", ["Worker:Auth0ClientSecret"] = "test-secret",
-                ["ConnectionStrings:IdentityAccountDeletion"] = connection, ["ConnectionStrings:IdentityAccountRecovery"] = connection,
+                ["Worker:AccountDeletionEnabled"] = "true",
+                ["Worker:Auth0Issuer"] = "https://identity.example.invalid/",
+                ["Worker:Auth0ClientId"] = "test-client",
+                ["Worker:Auth0ClientSecret"] = "test-secret",
+                ["ConnectionStrings:IdentityAccountDeletion"] = connection,
+                ["ConnectionStrings:IdentityAccountRecovery"] = connection,
                 ["ConnectionStrings:IdentityOrganizationRecovery"] = connection
             });
             await DevelopmentAccountDeletionWorkerHosting.ConfigureAsync(builder, workerEnrollment, workerRuntime, timeout.Token);
@@ -131,6 +135,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>A real guarded worker publishes only a matching live lease; fake providers never publish one.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task AccountWorkerLeaseControlsCapabilityAndRejectsFakeProvider()
     {
@@ -178,9 +183,12 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
             fakeBuilder.Logging.ClearProviders();
             fakeBuilder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Worker:AccountDeletionEnabled"] = "true", ["Worker:Auth0Issuer"] = "https://identity.example.invalid/",
-                ["Worker:Auth0ClientId"] = "test-client", ["Worker:Auth0ClientSecret"] = "test-secret",
-                ["ConnectionStrings:IdentityAccountDeletion"] = connection, ["ConnectionStrings:IdentityAccountRecovery"] = connection,
+                ["Worker:AccountDeletionEnabled"] = "true",
+                ["Worker:Auth0Issuer"] = "https://identity.example.invalid/",
+                ["Worker:Auth0ClientId"] = "test-client",
+                ["Worker:Auth0ClientSecret"] = "test-secret",
+                ["ConnectionStrings:IdentityAccountDeletion"] = connection,
+                ["ConnectionStrings:IdentityAccountRecovery"] = connection,
                 ["ConnectionStrings:IdentityOrganizationRecovery"] = connection
             });
             await DevelopmentAccountDeletionWorkerHosting.ConfigureAsync(fakeBuilder, workerEnrollment, workerRuntime, timeout.Token);
@@ -232,6 +240,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>A worker failure immediately drops its lease before stopping its host.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task AccountWorkerFailureRevokesLease()
     {
@@ -272,6 +281,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>A pending account cannot be recovered while another enrolled host remains open.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RecoveryIsRejectedWhileHostIsOpen()
     {
@@ -297,6 +307,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>An unknown journal intent never causes provider calls or automatic cancellation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ExclusiveRecoveryRejectsUnknownIntent()
     {
@@ -328,6 +339,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>A running purge defers a proven pending account, then resumes after finalization.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RunningPurgeDefersPendingAccountAndResumes()
     {
@@ -375,6 +387,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
 
     /// <summary>Other invalid evidence is never hidden by a proven blocked pending account.</summary>
     /// <param name="scenario">The inconsistent evidence to introduce.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("missing")]
     [InlineData("conflict")]
@@ -417,6 +430,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>An account intent recorded after candidate selection still prevents organization deletion.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task PendingAccountRaceIsCheckedUnderDeletionLock()
     {
@@ -458,6 +472,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>Contended locks are waited for, never treated as proof of a blocked account.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task PurgeWaitsForJournalEvidenceAndHonorsCancellation()
     {
@@ -489,6 +504,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>Recovers a proven pending account with a fake provider before the exposure guard.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task WorkerRecoversPendingAccountBeforeGuard()
     {
@@ -532,6 +548,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>Provider failure never finalizes an account or exposes the database.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task WorkerDoesNotFinalizeWhenProviderFails()
     {
@@ -573,6 +590,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>A bounded purge honors both clocks and keeps the shared account journal verifiable.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RuntimePurgesOnlyEligibleOrganizationsAndReportsLease()
     {
@@ -620,6 +638,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>Missing account evidence prevents both startup and any purge.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RuntimeRejectsUnprovenPendingAccount()
     {
@@ -645,6 +664,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>Reconciles both kinds only after all pending operations are verified fully applied.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReconcilesBothKindsOnlyAfterAccountFinalization()
     {
@@ -677,6 +697,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     /// <summary>Rejects database markers without a matching, non-cancelled journal operation.</summary>
     /// <param name="kind">The marker kind.</param>
     /// <param name="mismatch">The mismatch to introduce.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("organization", "missing")]
     [InlineData("organization", "cancelled")]
@@ -715,6 +736,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     /// <summary>Rejects journal entries absent from the SQL marker inventory.</summary>
     /// <param name="kind">The journal kind.</param>
     /// <param name="committed">Whether the journal claims the deletion was committed.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("organization", false)]
     [InlineData("organization", true)]
@@ -741,6 +763,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
 
     /// <summary>Allows a cancelled intent only if neither marker inventory contains it.</summary>
     /// <param name="kind">The journal kind.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("organization")]
     [InlineData("user")]
@@ -762,6 +785,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>Rejects operation identifiers reused across the two SQL marker types.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsCrossKindOperationIdCollision()
     {
@@ -784,6 +808,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
 
     /// <summary>Does not accept a blocked account, even if its journal already claims completion.</summary>
     /// <param name="committed">Whether the journal prematurely claims completion.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -813,6 +838,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>Rejects corrupted final state even when its marker says completion.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsCorruptedCompletedAccount()
     {
@@ -833,6 +859,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>Rejects contexts that address different databases.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsMismatchedDatabases()
     {
@@ -848,6 +875,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>Uses the shared sidecar lock and refuses unknown journal kinds.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task EnforcesSidecarAndUnknownKindValidation()
     {
@@ -865,6 +893,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     }
 
     /// <summary>Verifies using separately authorized organization and account recovery identities.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task WorksWithSeparateRestrictedRoles()
     {
@@ -945,12 +974,14 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
+        /// <inheritdoc />
         public override DateTimeOffset GetUtcNow() => now;
     }
 
     private sealed class CallbackClock(DateTimeOffset now, Func<Task> callback) : TimeProvider
     {
         private int invoked;
+        /// <inheritdoc />
         public override DateTimeOffset GetUtcNow()
         {
             if (Interlocked.Exchange(ref invoked, 1) == 0)
@@ -1037,6 +1068,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Fail { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <inheritdoc />
         public async Task<DevelopmentAccountDeletionBatch> ProcessBatchAsync(Guid? afterOperationId, int limit,
             TimeSpan perRequestTimeout, CancellationToken cancellationToken)
         {
@@ -1049,6 +1081,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     private sealed class BlockingRecovery : IDevelopmentAccountDeletionRecovery
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <inheritdoc />
         public async Task<DevelopmentAccountDeletionBatch> ProcessBatchAsync(Guid? afterOperationId, int limit,
             TimeSpan perRequestTimeout, CancellationToken cancellationToken)
         {
@@ -1061,6 +1094,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     private sealed class AdjustableClock(DateTimeOffset initial) : TimeProvider
     {
         private long ticks = initial.UtcTicks;
+        /// <inheritdoc />
         public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref ticks), TimeSpan.Zero);
         public void Advance(TimeSpan value) => Interlocked.Add(ref ticks, value.Ticks);
     }
@@ -1068,6 +1102,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     private sealed class CapabilityAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger,
         UrlEncoder encoder) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
+        /// <inheritdoc />
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
             var claims = new List<Claim>
@@ -1089,6 +1124,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
     {
         public List<string> Issuers { get; } = [];
 
+        /// <inheritdoc />
         public Task DeleteIdentityAsync(string issuer, string subject, CancellationToken cancellationToken)
         {
             Issuers.Add(issuer);

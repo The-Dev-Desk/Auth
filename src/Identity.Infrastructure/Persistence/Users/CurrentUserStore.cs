@@ -18,7 +18,9 @@ internal sealed class CurrentUserStore(IdentityDbContext db) : ICurrentUserStore
         (from identity in db.Set<ExternalIdentity>().AsNoTracking()
          join user in db.Set<User>().AsNoTracking() on identity.UserId equals user.Id
          where identity.Issuer == issuer && identity.Subject == subject && user.Status == "active"
-         select new CurrentUserDetails(user.Id, user.Email)).SingleOrDefaultAsync(cancellationToken);
+         select new CurrentUserDetails(user.Id, user.Email,
+             db.Set<Organization>().Any(organization => organization.OwnerUserId == user.Id &&
+                 (organization.Status == "active" || organization.Status == "archived")))).SingleOrDefaultAsync(cancellationToken);
 
     /// <inheritdoc />
     public Task<CurrentUserOrganizationDetails?> FindOrganizationAsync(string issuer, string subject, Guid organizationId, CancellationToken cancellationToken) =>

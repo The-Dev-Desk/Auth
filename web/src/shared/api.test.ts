@@ -63,6 +63,8 @@ describe('API client', () => {
     await expect(api('/invitations?email=test')).rejects.toMatchObject({ status: 429 })
     await expect(api('/audit-records?sort=recent')).rejects.toMatchObject({ status: 429 })
     await expect(api('/invitations', { method: 'POST' })).rejects.toMatchObject({ status: 429 })
+    await expect(api('/organization-creation-attempt')).rejects.toMatchObject({ status: 429 })
+    await expect(api('/organization-creation-attempt/key?completed=false', { method: 'DELETE' })).rejects.toMatchObject({ status: 429 })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     await api('/me/organizations?search=test')
     await api('/memberships/1', { method: 'DELETE', expectedVersion: 1 })

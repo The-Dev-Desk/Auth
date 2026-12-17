@@ -27,6 +27,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     private static readonly int[] DuplicateKeyErrorNumbers = [2601, 2627];
 
     /// <summary>Verifies that the migrated baseline contains exactly the expected application tables.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task BaselineContainsOnlyExpectedApplicationTables()
     {
@@ -40,6 +41,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     }
 
     /// <summary>Checks that the API runtime can persist and recover encrypted SSO tickets.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ApiRuntimeHasSsoTicketRecoveryPermissions()
     {
@@ -70,6 +72,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     }
 
     /// <summary>Applies the generated SSO upgrade script as SQL Server batches.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SsoMigrationScriptAppliesToExistingDatabase()
     {
@@ -104,6 +107,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     }
 
     /// <summary>Rollback cannot erase an unresolved provider issuance fence.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SsoIssuanceFenceBlocksRollbackWhileUnresolved()
     {
@@ -124,8 +128,10 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
                 profile, "Fence org", "fence", "test", CancellationToken.None);
             db.Add(new OrganizationSsoConnection
             {
-                OrganizationId = owner.OrganizationId, ConnectionName = "identity-fence-test",
-                Status = "pending", IssuanceOperationId = Guid.NewGuid()
+                OrganizationId = owner.OrganizationId,
+                ConnectionName = "identity-fence-test",
+                Status = "pending",
+                IssuanceOperationId = Guid.NewGuid()
             });
             await db.SaveChangesAsync();
             var deletion = await Assert.ThrowsAsync<SqlException>(() =>
@@ -135,8 +141,10 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
             db.Organizations.Add(new Organization { Id = cascadeId, Name = "Cascade", Status = "active", OwnerUserId = owner.UserId });
             db.Add(new OrganizationSsoConnection
             {
-                OrganizationId = cascadeId, ConnectionName = "identity-cascade-test",
-                Status = "pending", IssuanceOperationId = Guid.NewGuid()
+                OrganizationId = cascadeId,
+                ConnectionName = "identity-cascade-test",
+                Status = "pending",
+                IssuanceOperationId = Guid.NewGuid()
             });
             await db.SaveChangesAsync();
             var cascade = await Assert.ThrowsAsync<SqlException>(() =>
@@ -156,6 +164,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     }
 
     /// <summary>Applies the initial migration and executes a core procedure under a case-sensitive collation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task InitialMigrationAndCoreProcedureWorkWithCaseSensitiveIdentifiers()
     {
@@ -290,6 +299,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies that the initial migration can be reversed to the empty migration state.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task InitialMigrationCanBeReversed()
     {
@@ -314,6 +324,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     }
 
     /// <summary>Removes names from an existing database while preserving users and memberships.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task UserNameRemovalUpgradesExistingData()
     {
@@ -356,6 +367,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     }
 
     /// <summary>Refuses duplicate email migration without merging accounts and allows redacted tombstones.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task EmailUniquenessMigrationRejectsDuplicatesAndExcludesRedactedUsers()
     {
@@ -402,6 +414,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies upgrade preserves existing data and downgrade refuses users without memberships.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MembershipRemovalMigrationUpgradesAndSafelyDowngrades()
     {
@@ -470,6 +483,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     }
 
     /// <summary>Preserves unknown historical archive times across upgrade and restores the earlier procedures on downgrade.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ArchiveTimeMigrationPreservesLegacyOrganizationsAndCanBeReversed()
     {
@@ -515,6 +529,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies migrated columns, fixed role seeds, permission seeds, and absence of model drift.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MigrationCreatesExpectedColumnsAndSeedsFixedRoles()
     {
@@ -574,6 +589,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
 
     /// <summary>Rejects user status values that are not in canonical form.</summary>
     /// <param name="status">The noncanonical status value to insert.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("active ")]
     [InlineData("ACTIVE")]
@@ -594,6 +610,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     }
 
     /// <summary>Rejects a role code containing a trailing space.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RoleCodeConstraintRejectsTrailingSpace()
     {
@@ -604,6 +621,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     }
 
     /// <summary>Rejects an organization whose owner user does not exist.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task OrganizationRequiresAnExistingOwnerUser()
     {
@@ -614,6 +632,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     }
 
     /// <summary>Enforces known membership roles, unique organization-user pairs, and valid foreign keys.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MembershipSchemaRequiresKnownRoleAndUniqueOrganizationUserPair()
     {
