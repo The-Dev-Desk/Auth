@@ -10,16 +10,24 @@ the site from the repository root:
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements-docs.txt
-.\.venv\Scripts\python -m mkdocs build --strict
-.\.venv\Scripts\python -m mkdocs serve
+.\.venv\Scripts\zensical build --clean --strict
+.\.venv\Scripts\zensical serve
 ```
 
 Pull requests build the site; pushes to `main` deploy it through GitHub Pages.
-For a fork, update `site_url` and `repo_url` in `mkdocs.yml` and repository
+For a fork, update `site_url` and `repo_url` in `zensical.toml` and repository
 links in the guides, then configure Pages to use GitHub Actions. Configure a
 custom domain in Pages and DNS if desired; a CNAME file is not needed for an
 Actions deployment. Deployment uses the `github-pages` environment, whose
 protection rules must allow the workflow. Do not commit generated `site/` files.
+
+The root `docs/index.md` is the open-source portal homepage; Identity guides
+live in `docs/identity/`. To add a released project later, add its directory,
+navigation entry in `zensical.toml`, and a homepage card. The same Pages workflow
+publishes the whole portal. When moving a published page, add a redirect to
+`zensical.toml`; Zensical's built-in redirects preserve heading fragments when JavaScript
+is enabled. Keep the `docs/assets/mark.svg` copy in sync with the web brand mark
+or replace it with your own branding.
 
 ### Project map
 

@@ -32,8 +32,8 @@ To replace the branding:
 
 Prerequisites: Node.js 26 and npm, the Identity API running at
 `https://localhost:7225`, and the API's SQL and Auth0 configuration described
-in the [local development guide](../docs/local-development.md) and
-[Auth0 guide](../docs/auth0.md). IAM routes are disabled until the
+in the [local development guide](../docs/identity/local-development.md) and
+[Auth0 guide](../docs/identity/auth0.md). IAM routes are disabled until the
 API is configured. Trust the .NET development HTTPS certificate locally
 (`dotnet dev-certs https --trust`).
 
@@ -43,14 +43,14 @@ API is configured. Trust the .NET development HTTPS certificate locally
    appropriate database connection and Universal Login sign-up.
 2. Copy `.env.example` to `.env.local` and fill in your Auth0 domain, local SPA client
    ID, and local Identity API Identifier (audience). For a shared development
-   tenant, see the [environment mapping](../docs/auth0.md#shared-local-and-development-tenant).
+   tenant, see the [environment mapping](../docs/identity/auth0.md#shared-local-and-development-tenant).
    These values are public client
    configuration, not secrets. Never put a client secret or Management API
    credential in any `VITE_` variable.
 3. Configure the API's issuer and audience to match the tenant and API
    Identifier. Add the SPA client ID to the API's allowed MFA clients. For
    test-only local MVP development, MFA enforcement is disabled; verified email
-   remains required. See the [Auth0 guide](../docs/auth0.md#3-configure-the-mfa-policy) for the security risk and the
+   remains required. See the [Auth0 guide](../docs/identity/auth0.md#3-configure-the-mfa-policy) for the security risk and the
    MFA release gate. The SPA does not itself enforce or manufacture MFA evidence.
 4. From `web`, run `npm ci`, then `npm run dev`. Open
    `http://localhost:5173`.
@@ -79,7 +79,7 @@ Sign-in and onboarding transitions use a branded, header-free loading screen
 with a message appropriate to the current step. Email verification itself
 remains an instruction screen while the user checks their inbox.
 
-With [managed verification](../docs/auth0.md#optional-managed-verification-handoff)
+With [managed verification](../docs/identity/auth0.md#optional-managed-verification-handoff)
 enabled in both SPA and API, signup and invitation verification request the
 first email automatically and offer resend through SendGrid. A request accepted
 by the provider does not confirm delivery. Requests are limited per identity
@@ -105,7 +105,7 @@ connection and direct a recipient to sign-in or signup with the email prefilled.
 If account detection is disabled, unavailable, or inconclusive, the SPA offers
 both choices. The email in `login_hint` is visible in the Auth0 authorization
 request and must not be logged by intermediaries. Hosted contextual messages are deferred; an optional Universal Login
-customization is described in the [Auth0 guide](../docs/auth0.md).
+customization is described in the [Auth0 guide](../docs/identity/auth0.md).
 
 When a validated invitation names a different account from the signed-in user,
 the SPA starts Auth0 logout, retains the invitation in that tab, and signals
@@ -120,7 +120,7 @@ gets a choice and an authenticated user can switch accounts manually if needed.
 ## Invitations
 
 Invitation creation requires `Iam:InvitationsEnabled` and the configured
-worker, SendGrid and Key Vault described in the [invitations guide](../docs/invitations.md).
+worker, SendGrid and Key Vault described in the [invitations guide](../docs/identity/invitations.md).
 The invitation and member-role forms offer only non-Owner roles whose permissions
 the current user can delegate; the API rechecks authorization when submitting.
 Point `Worker:AcceptanceUri` to the HTTPS SPA's `/invitations/accept` route;
@@ -242,7 +242,7 @@ these public values as environment variables at build time; they are embedded
 in the browser bundle and are not secrets. Keep server credentials in a secret
 manager, not in frontend build arguments or source control. CI tests with
 example values; the development release uses separately configured public
-environment variables. See [deployment automation](../docs/operations.md#deployment-automation).
+environment variables. See [deployment automation](../docs/identity/operations.md#deployment-automation).
 
 The frontend retains an idempotency key and the original payload in tab-scoped
 session storage when creation is uncertain, and reuses them for the same

@@ -1,18 +1,34 @@
-# Identity documentation
+---
+title: The Dev Desk | Open-Source Developer Resources
+---
 
-Identity provides a multi-tenant identity API and account portal.
-It is pre-release and is not ready for real users or data.
+<div class="portal-intro" markdown>
 
-- [Local development](local-development.md): configure and run the project.
-- [Auth0 setup](auth0.md): configure authentication and identity workflows.
-- [Invitations](invitations.md): configure invitation delivery.
-- [API usage](api.md): call the API.
-- [Operations and deployment](operations.md): deploy and operate the project.
-- [Production readiness](production-readiness.md): review release gates.
-- [Contributing](contributing.md): work on the codebase.
+**The Dev Desk | Open-Source Developer Resources**
 
-The [repository](https://github.com/The-Dev-Desk/Identity) also contains the
-[architecture](https://github.com/The-Dev-Desk/Identity/blob/main/ARCHITECTURE.md),
-[frontend](https://github.com/The-Dev-Desk/Identity/blob/main/web/README.md),
-and [Terraform](https://github.com/The-Dev-Desk/Identity/blob/main/infra/terraform/README.md)
-guides.
+# Open-Source Foundations for Modern Applications
+
+At The Dev Desk, we build reusable software components to simplify common
+development challenges. We share selected projects with the open-source
+community to help developers accelerate development and focus on building
+their applications.
+
+</div>
+
+## Featured open-source project
+
+<div class="grid cards" markdown>
+
+-   ### Identity Platform
+
+    A reusable identity and organization-management foundation built with
+    .NET, React, Auth0, and Azure. It provides common authentication,
+    registration, organization, invitation, and membership workflows for
+    developers integrating identity into their own applications.
+
+    **Pre-release:** Not yet ready for real users or data.
+
+    [View Documentation](identity/index.md){ .md-button .md-button--primary }
+    [View on GitHub](https://github.com/The-Dev-Desk/Identity){ .md-button }
+
+</div>
