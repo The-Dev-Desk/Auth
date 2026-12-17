@@ -9,15 +9,15 @@ through SendGrid.
 > **Do not use with real users or data yet.** Production controls and the
 > complete invitation flow must be verified in each deployment. IAM and
 > invitation delivery are disabled by default; environment settings can
-> differ. See [production readiness](docs/production-readiness.md).
+> differ. See [production readiness](docs/identity/production-readiness.md).
 
 ## Get started
 
-1. Configure your own [Auth0 tenant](docs/auth0.md).
-2. Set up SQL and the API using the [local development guide](docs/local-development.md).
+1. Configure your own [Auth0 tenant](docs/identity/auth0.md).
+2. Set up SQL and the API using the [local development guide](docs/identity/local-development.md).
 3. Configure and run the [React SPA](web/README.md).
-4. Configure [managed verification](docs/auth0.md#optional-managed-verification-handoff)
-   and, for invitations, [SendGrid and Key Vault](docs/invitations.md).
+4. Configure [managed verification](docs/identity/auth0.md#optional-managed-verification-handoff)
+   and, for invitations, [SendGrid and Key Vault](docs/identity/invitations.md).
 5. For Azure, review the [Terraform guide](infra/terraform/README.md). It is
    not yet verified for deployment or adoption.
 
@@ -28,14 +28,14 @@ Browse the [documentation site](https://docs.thedevdesk.com/) or use the guides 
 | Guide | Contents |
 |---|---|
 | [Architecture](ARCHITECTURE.md) | Boundaries, roles, invariants, and release gates |
-| [Local development](docs/local-development.md) | Prerequisites, SQL, API configuration, tests, and troubleshooting |
-| [Auth0](docs/auth0.md) | API, application, managed verification, and MFA setup |
-| [SendGrid and invitations](docs/invitations.md) | Sender verification, encryption, and worker setup |
-| [API usage](docs/api.md) | Authentication, onboarding, organizations, and invitations |
-| [Operations and deployment](docs/operations.md) | Azure, monitoring, recovery, and release checklist |
-| [Development and production readiness](docs/production-readiness.md) | Development limitations and production release tasks |
+| [Local development](docs/identity/local-development.md) | Prerequisites, SQL, API configuration, tests, and troubleshooting |
+| [Auth0](docs/identity/auth0.md) | API, application, managed verification, and MFA setup |
+| [SendGrid and invitations](docs/identity/invitations.md) | Sender verification, encryption, and worker setup |
+| [API usage](docs/identity/api.md) | Authentication, onboarding, organizations, and invitations |
+| [Operations and deployment](docs/identity/operations.md) | Azure, monitoring, recovery, and release checklist |
+| [Development and production readiness](docs/identity/production-readiness.md) | Development limitations and production release tasks |
 | [Terraform](infra/terraform/README.md) | Azure configuration, state, adoption, and costs |
-| [Contributing](docs/contributing.md) | Project structure and development conventions |
+| [Contributing](docs/identity/contributing.md) | Project structure and development conventions |
 | [SPA plan](web/PLAN.md) | Approved frontend MVP scope |
 
 ## Security and costs
@@ -51,5 +51,5 @@ provider services may incur charges. Estimate costs and set budgets before
 provisioning; budgets are not spending limits. The development pipeline builds,
 scans, and publishes all four images, and can deploy the API, SPA, and idle
 worker after successful checks on `main`. Database migrations require a separate
-approved operation; see [deployment](docs/operations.md#deployment-automation).
+approved operation; see [deployment](docs/identity/operations.md#deployment-automation).
 Verify invitation delivery and acceptance separately in each environment.

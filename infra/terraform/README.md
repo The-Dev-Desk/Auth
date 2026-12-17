@@ -71,7 +71,7 @@ worker receive only individually scoped Key Vault secret-read grants.
 For an Auth0 custom domain, set `iam.auth0_management_issuer` and, when
 provider logs are enabled, `worker.provider_logs.management_issuer` to the
 canonical Auth0 tenant HTTPS origin ending in `/`. Omit them when the relevant
-issuer already uses that origin. See the [Auth0 guide](../../docs/auth0.md).
+issuer already uses that origin. See the [Auth0 guide](../../docs/identity/auth0.md).
 For invitation account guidance, set `iam.auth0_invitation_connection` to
 that environment's exact Auth0 database connection name; omit it to disable
 account lookup.
@@ -79,7 +79,7 @@ The current Terraform workload configuration does not wire managed-verification
 settings or its Auth0 and SendGrid secret references. Provisioning secrets or
 setting the SPA build flag alone does not enable the flow; coordinate host
 configuration and secret-scoped access separately. See the
-[managed verification setup](../../docs/auth0.md#optional-managed-verification-handoff).
+[managed verification setup](../../docs/identity/auth0.md#optional-managed-verification-handoff).
 Terraform resource ordering does not guarantee that DNS or Azure RBAC
 propagation has completed before an image pull or secret lookup.
 
