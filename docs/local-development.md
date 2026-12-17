@@ -245,6 +245,9 @@ The API and worker are separate hosts: configure each independently. Feature fla
 | `Iam:TenantMfaRequired` | Enforces MFA for protected actions; defaults to `true`, but is `false` in local Development |
 | `Iam:TenantMfaClaimNamespace`, `Iam:TenantMfaAllowedClients` | Action namespace and allowed end-user Client IDs |
 | `Iam:InvitationsEnabled` | Enables invitation routes and services |
+| `Iam:SharedRateLimitingEnabled` | Enables the optional SQL-backed multi-replica limiter; defaults to `false` |
+| `Iam:SharedRateLimitHashKey` | Base64-encoded 32-byte secret shared by replicas when shared limiting is enabled |
+| `Iam:SharedGlobalPermitLimit` | Shared per-policy requests per minute, default 1000; range 1-10000 |
 | `Iam:KeyVaultUri`, `Iam:KeyVaultInvitationKeySecretName` | Encryption key location for invitations and managed verification |
 | `Iam:KeyVaultManagedIdentityClientId` | Optional user-assigned Key Vault identity; omitted means system-assigned |
 | `Iam:KeyVaultUseAzureCliCredential` | Explicitly use Azure CLI for the encryption key in Development only; defaults to `false` |
@@ -271,8 +274,8 @@ SendGrid. Separating Auth0 connections alone does not require a different
 SendGrid template. Managed verification uses a separate active verification
 template and API-side configuration; see the [managed verification setup](auth0.md#optional-managed-verification-handoff).
 
-The hosted development API and worker must point to the same provisioned
-development SQL database using their respective restricted identities. If
+The API and worker in each deployment must point to the same provisioned SQL
+database using their respective restricted identities. If
 Terraform manages these hosts, ensure its versioned database connection secrets
 also target that database before applying; otherwise an apply can replace an
 out-of-band correction.
@@ -284,7 +287,8 @@ Use double underscores in environment variables, for example `Iam__Enabled=true`
 - `Iam:CorsOrigins` accepts at most 32 **exact HTTPS origins**, without paths, trailing slashes, wildcards, credentials, query, or fragment. Example: `["https://console.example.com"]`. It applies only to `/v1`, allows GET/POST/PATCH/DELETE and documented headers, exposes ETag/Location/Retry-After/X-Correlation-Id, and does not enable credentialed cookies. CORS is not authorization.
 - `Iam:TrustedProxyNetworks` accepts only the controlled edge's CIDRs; `/0` is prohibited. Forwarded headers are ignored by default. Configure proxies to overwrite untrusted incoming headers and supply symmetric `X-Forwarded-For` and `X-Forwarded-Proto` chains; forwarded host headers are not trusted. Restrict direct access to the backend.
 - `Iam:ForwardLimit` defaults to 1 and permits 1-5 hops. Do not broaden trust merely to make a test request work.
-- Onboarding and mutation rate limits are per API instance, partitioned by source and authenticated subject. `Iam:AnonymousPermitLimit` and `Iam:AuthenticatedPermitLimit` default to 10 and 20 requests/minute. Separate `Iam:MutationAnonymousPermitLimit` and `Iam:MutationAuthenticatedPermitLimit` have the same defaults. Each accepts 1-10000. Add a shared edge limiter for deployment-wide limits.
+- The default onboarding and mutation rate limits are per API instance, partitioned by source and authenticated subject. `Iam:AnonymousPermitLimit` and `Iam:AuthenticatedPermitLimit` default to 10 and 20 requests/minute. Separate `Iam:MutationAnonymousPermitLimit` and `Iam:MutationAuthenticatedPermitLimit` have the same defaults. Each accepts 1-10000.
+- An optional SQL-backed limiter adds shared budgets across replicas. It is disabled by default and requires the new migration and a shared secret. See [shared rate-limit operation and rollout](operations.md#shared-rate-limiting) before enabling it. An edge limiter remains necessary for traffic before authentication and for DDoS protection.
 
 ### Optional Auth0 log ingestion
 
@@ -350,7 +354,8 @@ The image contains an EF Core migration bundle rather than the SDK; it uses the 
 | Tenant operation returns 404 | Verify selected organization, active user/organization/membership, and resource scope; intentional non-disclosure may hide an inaccessible tenant. |
 | SQL login or certificate failure | Check migrations, the host's own runtime identity/role, host-vs-container server name, TLS, and certificate trust. Never disable verification in production. |
 | 412 / 428 | Read the current strong ETag and supply `If-Match`; do not blindly retry a stale mutation. |
-| 429 | Respect `Retry-After` and review per-instance and edge quotas. |
+| 429 | Respect `Retry-After` and review per-instance, shared, and edge quotas. |
+| 503 from shared request protection | Check SQL connectivity, lock contention, and matching shared-limiter configuration across replicas. |
 | 503 during onboarding/acceptance | Check Auth0 Management client permission/connectivity and verified email without logging provider response bodies. |
 | 503 or retrying invitation delivery | Check vault identity, secret version/format, networking, verified SendGrid sender, restricted API key, and worker logs. Desktop `az login` works only when the Development-only Azure CLI option is explicitly enabled on the relevant host. |
 | No invitation email | Ensure worker processing is enabled and its SQL connection is configured; investigate due work, retries, and failed deliveries. A SendGrid 202 is not delivery confirmation. |

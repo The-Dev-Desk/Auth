@@ -46,7 +46,7 @@ public class Program
             };
         });
         builder.Services.AddAuthorization();
-        builder.Services.AddApiOpenApi();
+        builder.Services.AddApiOpenApi(builder.Configuration);
         var trustedProxiesEnabled = builder.ConfigureTrustedProxies();
         var corsEnabled = builder.ConfigureIamCors();
         var iamEnabled = builder.AddIam();
@@ -103,6 +103,8 @@ public class Program
 
             app.UseAuthentication();
             app.UseRateLimiter();
+            if (builder.Configuration.GetValue("Iam:SharedRateLimitingEnabled", false))
+                app.UseMiddleware<SharedRateLimitMiddleware>();
             if (builder.Configuration.GetValue<bool>("Iam:EnterpriseSsoEnabled"))
                 app.UseMiddleware<EnterpriseIdentityGuardMiddleware>();
             app.MapOnboarding();

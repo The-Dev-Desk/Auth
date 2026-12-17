@@ -19,6 +19,7 @@ using Identity.Infrastructure.Persistence.Invitations.Accept;
 using Identity.Infrastructure.Persistence.Invitations.Create;
 using Identity.Infrastructure.Persistence.Invitations.Delivery;
 using Identity.Infrastructure.Persistence.Invitations.Resend;
+using Identity.Infrastructure.Persistence.Idempotency;
 using Identity.Infrastructure.Persistence.Onboarding;
 using Identity.Infrastructure.Persistence.Operations;
 using Identity.Infrastructure.Persistence.Organizations;
@@ -37,6 +38,35 @@ namespace Identity.IntegrationTests.Persistence;
 public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
 {
     private static readonly int[] SqlPermissionErrorNumbers = [229, 230, 262, 1088];
+
+    /// <summary>Allows quota reservations without granting direct access to quota buckets.</summary>
+    [Fact]
+    public async Task ApiRoleCanReserveSharedQuotaButCannotReadOrModifyBuckets()
+    {
+        await using var db = fixture.CreateContext();
+        await db.Database.OpenConnectionAsync();
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM dbo.SharedRateLimitBuckets");
+        await db.Database.ExecuteSqlRawAsync("EXECUTE AS USER = 'identity_api_test'");
+        try
+        {
+            var result = await new SharedRateLimiter(db).TryAcquireAsync(1, RandomNumberGenerator.GetBytes(32),
+                RandomNumberGenerator.GetBytes(32), null, 100, 100, 10000, CancellationToken.None);
+            Assert.True(result.Allowed);
+            foreach (var sql in new[]
+            {
+                "SELECT * FROM dbo.SharedRateLimitBuckets",
+                "DELETE FROM dbo.SharedRateLimitBuckets",
+                "UPDATE dbo.SharedRateLimitBuckets SET Hits = 0"
+            })
+                Assert.Contains((await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlRawAsync(sql))).Number,
+                    SqlPermissionErrorNumbers);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync("REVERT");
+            await db.Database.CloseConnectionAsync();
+        }
+    }
 
     /// <summary>Processes invitation creation, acceptance, delivery, retry, completion, and expiry under restricted roles.</summary>
     [Fact]

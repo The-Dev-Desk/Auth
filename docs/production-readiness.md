@@ -42,53 +42,23 @@ An implemented feature is not accepted for an environment until its relevant
 criteria have been exercised there. Record test evidence privately without
 tokens, invitation links, credentials, or personal data.
 
-**Local baseline (2026-12-14):** Release .NET tests passed: 335 unit and 326
-integration tests. The integration suite used disposable SQL Server, not the
-development database. Frontend tests passed: 62 tests; lint and the production
-build also passed. The build reported a bundle-size warning. These results
-cover the tested repository version, not a live-provider or production
-deployment; rerun the relevant checks after changes.
+Review the CI results for the exact revision being deployed and rerun relevant
+checks after changes. Local and CI results do not replace testing with controlled
+accounts and an inbox in the target environment.
 
-**Workflow follow-up (2026-12-14):** 71 focused integration tests, 9 role and
-invitation unit tests, and 49 frontend workflow tests passed locally. The
-browser reached the configured Auth0 login and signup pages, but no
-credentials were submitted and no live registration or invitation was
-completed. Actual provider delivery and acceptance still need controlled
-test accounts and an inbox.
-
-**Development signup follow-up (2026-12-14):** A user registered with Auth0,
-received and followed a verification email, and reached the first-organization
-screen. Before verification, the app displayed the verification screen rather
-than the organization form. First
-organization creation and the revised verification flow remain to be tested
-in the deployed environment. The revised resend action also requires the
-operator configuration in the [Auth0 guide](auth0.md#optional-managed-verification-handoff).
-This test preceded the replacement of the shared Auth0 database connection;
-repeat signup and verification for each current environment.
-
-**Managed verification follow-up (2026-12-16):** Local provider testing
-exercised branded delivery, resend after rate limiting, new invitee signup and
-acceptance, verified invitee acceptance, account switching, and another app
-tab's sign-out notice. This does not cover every failure or establish production
-readiness. Actual expired-session behavior, expired and revoked links, provider
-failures, and the complete owner and invitation journeys need further testing.
-
-The managed flow and associated frontend changes are local and not yet deployed
-to hosted development. Automatic Auth0 signup emails have been disabled for the
-local and hosted development database connections. The hosted development API
-has verification settings and secret references prepared, but the matching
-API and SPA images still need deployment with the SPA build flag enabled.
-Until then, hosted development does not have the intended verification
-delivery. The Auth0 email provider is a separate
-dependency for other workflows such as password reset and email MFA: verify
-their delivery and recovery after any provider change. Secret provisioning and
-access grants alone do not configure a running deployment.
+The optional [managed verification flow](auth0.md#optional-managed-verification-handoff)
+requires matching API and SPA settings, provider credentials, and an active
+email template in each environment. Deploying images or provisioning secrets
+alone does not verify delivery or the end-to-end owner and invitation journeys.
+Test expired sessions and links, account switching, provider failures, and
+resends. Auth0's email provider is a separate dependency for other workflows
+such as password reset and email MFA; verify those independently.
 
 ### Functional criteria and current gaps
 
 | Area | Acceptance criteria | Evidence and remaining gap |
 |---|---|---|
-| Sign-in and registration | A new user can sign up, verify their email, sign in, and create one first organization as Owner. An unverified identity cannot onboard. Retrying the same request does not create duplicates; a changed request with the same key conflicts. Password reset uses Auth0's hosted flow. | [Onboarding HTTP tests](../tests/Identity.IntegrationTests/Features/Onboarding/OnboardingHttpTests.cs) exercise a fake provider and idempotency. Earlier signup and verification used the previous Auth0 connection; repeat them and verify first-organization creation, the revised verification flow, reset, and recovery in each current environment. |
+| Sign-in and registration | A new user can sign up, verify their email, sign in, and create one first organization as Owner. An unverified identity cannot onboard. Retrying the same request does not create duplicates; a changed request with the same key conflicts. Password reset uses Auth0's hosted flow. | [Onboarding HTTP tests](../tests/Identity.IntegrationTests/Features/Onboarding/OnboardingHttpTests.cs) exercise a fake provider and idempotency. Verify signup, verification, first-organization creation, reset, and recovery in each target environment. |
 | Invitations | An authorized member can invite a non-Owner role; no membership is created before acceptance. A new or existing user with the matching verified email can accept. Wrong-email, unverified, expired, and revoked invitations cannot grant access; retries cannot create duplicate memberships. An email must actually arrive and its link must work. | [Invitation workflow](../tests/Identity.IntegrationTests/Features/Invitations/DatabaseInvitationWorkflowTests.cs) and [HTTP tests](../tests/Identity.IntegrationTests/Features/Invitations/InvitationHttpTests.cs) use fake providers and delivery. Real SendGrid delivery, Auth0 verification, and the end-to-end browser flow remain to be verified for each deployment. A SendGrid `202` alone is not delivery. |
 | Tenant access and MFA | An authenticated user can access only active organizations where they hold an active membership and the required permission. Changing a tenant ID or role in the client cannot grant access. Administrative operations reject missing or stale MFA evidence when enforcement is enabled. | [Tenant authorization tests](../tests/Identity.IntegrationTests/Features/Users/UserTenantAuthorizationTests.cs) and [MFA token tests](../tests/Identity.IntegrationTests/Authorization/Auth0StepUpTokenTests.cs) cover representative cases with test identities. Verify the complete role matrix, real Auth0 MFA enrollment, recovery, and claim behavior in the target environment. MFA may be disabled only for test-only Development use. |
 | Organization and members | An authorized user can list and update members and eligible roles, and remove an eligible membership. The Owner cannot be removed or assigned by ordinary role editing. Only the current Owner can transfer ownership to an eligible member; concurrent changes must not create two Owners. Final-membership removal leaves the account intact. | [Membership removal tests](../tests/Identity.IntegrationTests/Features/Memberships/MembershipRemovalTests.cs) and [ownership transfer tests](../tests/Identity.IntegrationTests/Features/Organizations/OwnershipTransferTests.cs) cover restrictions, concurrent changes, and audit rollback. The complete role matrix and browser journey still need environment-specific verification. |
@@ -97,15 +67,15 @@ access grants alone do not configure a running deployment.
 | Account deletion | An owner must transfer every active or archived organization before deleting their account. An accepted deletion blocks application access, including existing tokens; retries reconcile linked provider identities and do not silently claim completion after provider failure. | The guarded workflow is explicitly **Development-only**, default-off, and requires strong recent MFA and a live worker. [Coordinator tests](../tests/Identity.IntegrationTests/Features/Users/AccountDeletionCoordinatorTests.cs) cover retries and recovery with test providers. Production coordination, independently protected deletion evidence, audit/retention handling, and safe restore remain unimplemented; see [lifecycle policy](operations.md#organization-and-identity-lifecycle-policy). |
 | Organization purge and recovery | An archived organization is eligible for purge no earlier than 30 days after its recorded archive time, subject to approved holds. Deletion preserves required audit and a restore cannot reintroduce deleted access or data. Archives without a recorded time are not silently assigned a deletion date. | The opt-in purge and local journal are **Development-only**. [Purge and recovery tests](../tests/Identity.IntegrationTests/Operations/DevelopmentDeletionRecoveryGuardTests.cs) exercise local guard behavior. Production-safe journal integrity and freshness, coordinated restore, legal holds, and retention are not implemented. Do not enable production purge. |
 | Audit and privacy | Relevant actions and their database audit records commit together; runtime identities cannot change historical audit records. Authorized tenant users can view permitted records without receiving secrets. Retention and deletion respect approved policy and holds. | [Database role tests](../tests/Identity.IntegrationTests/Persistence/DatabaseRuntimeRoleTests.cs) and [membership HTTP tests](../tests/Identity.IntegrationTests/Features/Memberships/MembershipHttpTests.cs) cover representative restrictions and viewing. The proposed 12-month audit retention and 90-day backup-deletion targets are not automated guarantees; independent privileged-access audit, legal holds, and restoration require implementation or operational controls and target-environment verification. |
-| Traffic protection | Sensitive operations enforce an agreed request budget across all API replicas and clients without trusting forged client addresses. Demonstrate the limit using at least two replicas and document behavior when the shared control is unavailable. | Current API fixed-window limits are **per replica**; a multi-replica control remains to be selected, implemented or configured, and tested. Verification-email resend has a separate shared SQL budget and does not replace general rate limiting. |
+| Traffic protection | Sensitive operations enforce an agreed request budget across all API replicas and clients without trusting forged client addresses. Demonstrate the limit using at least two replicas and document behavior when the shared control is unavailable. | Default limits are **per replica**. An opt-in shared SQL limiter has local two-host tests, but requires migration, coordinated configuration, edge protection, load testing, and verification on actual replicas. Verification-email resend has a separate shared SQL budget and does not replace general rate limiting. |
 | Setup and deployment | An IT-capable operator can follow the guides to configure Auth0, SendGrid, Azure, secrets, database roles, images, migration, and rollback without writing application code. A clean deployment can be repeated and its health, delivery, and alerts verified. | The guides and Terraform provide a starting point, not a verified no-code handoff. Terraform has only mock-provider validation; roles, secret values, networking, and other prerequisites are separately provisioned. CI can deploy development workloads but not infrastructure or production, and migration execution requires separate setup and approval. Validate and improve the handoff before claiming completion. |
 
 ### Local work versus environment-specific release gates
 
 1. **Local, without new paid infrastructure:** maintain the criteria above;
    run frontend, unit, and disposable SQL integration tests; investigate
-   failures; design and test the missing deletion/recovery and multi-replica
-   safeguards; and improve setup and deployment documentation. Local tests
+   failures; develop and test production-safe deletion/recovery and
+   multi-replica safeguards; and improve setup and deployment documentation. Local tests
    cannot establish actual provider behavior, Azure SQL behavior, or a
    production-safe restore.
 2. **Existing development services, with cost and safety review:** use
@@ -156,9 +126,10 @@ pointer to protected evidence in the appropriate private operations records.
 - [ ] Use appropriate trusted TLS certificates for browser and service traffic;
   automate expiry monitoring and renewal, and rehearse rotation and rollback.
   Do not rely on manually rotated development certificates.
-- [ ] Implement and test rate limiting that remains effective across clients
-  and replicas. The development limits are per replica and anonymous callers
-  can share a source bucket.
+- [ ] Validate shared rate limiting across actual replicas and clients, including
+  trusted addresses, SQL failure, contention, and realistic load. The default
+  development limits are per replica and anonymous callers can share a source
+  bucket. See [shared rate limiting](operations.md#shared-rate-limiting).
 
 ### Invitations, secrets, and data
 

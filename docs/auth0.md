@@ -224,8 +224,9 @@ looks up the email in that connection. Omit the setting to disable account
 lookup; provider failures, ambiguous results and disabled lookup return an
 unknown status rather than claiming that an account is new. An invitation
 holder can learn whether an account exists for the invited address. The
-preparation endpoint is rate limited; monitor provider usage and configure
-additional shared limits at the deployment edge for multiple replicas.
+preparation endpoint is rate limited; monitor provider usage. The optional
+[shared SQL limiter](operations.md#shared-rate-limiting) can enforce budgets
+across replicas, but does not replace protection at the deployment edge.
 For a Windows-hosted local API, set it and then restart the API:
 
 ```powershell
