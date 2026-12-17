@@ -19,7 +19,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     [
         "AccountDeletionIdentityLinks", "AccountDeletionRequests", "AuditOrganizations", "AuditRecords", "ExternalIdentities", "IdempotencyRecords", "Invitations", "Memberships",
         "OrganizationDeletionMarkers", "Organizations", "OutboxSecrets", "Permissions", "ProviderEventReceipts", "ProviderIngestionCheckpoints",
-        "RolePermissions", "Roles", "Users", "__EFMigrationsHistory"
+        "RolePermissions", "Roles", "SharedRateLimitBuckets", "Users", "__EFMigrationsHistory"
     ];
     private static readonly int[] DuplicateKeyErrorNumbers = [2601, 2627];
 
@@ -95,7 +95,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
                 "usp_AddMembership", "usp_ChangeMembershipRole", "usp_CompleteAccountDeletion", "usp_CompleteAccountDeletionChecked", "usp_CreateOrganization", "usp_CreateUserAndMembership",
                 "usp_CreateUserAndOrganization", "usp_DeleteArchivedOrganization", "usp_GetAuditHealth", "usp_GetProviderCheckpointHealth", "usp_ListAccountDeletionRequests", "usp_ListOrganizationDeletionCandidates", "usp_ListOrganizationDeletionMarkers", "usp_LockCore",
                 "usp_PrepareAccountDeletion", "usp_PrepareAccountDeletionForUser", "usp_ReconcileProviderReceipts", "usp_RemoveMembership", "usp_ReplayFailedInvitationDelivery",
-                "usp_ReplayProviderLogs", "usp_RestoreOrganization", "usp_TransferOwnership", "usp_UpdateOrganization",
+                "usp_ReplayProviderLogs", "usp_ReserveSharedRateLimit", "usp_RestoreOrganization", "usp_TransferOwnership", "usp_UpdateOrganization",
                 "usp_ValidateMemberRole", "usp_VerifyAccountDeletion", "usp_VerifyOrganizationDeletion"
             ]),
             ("SELECT name AS [Value] FROM sys.objects WHERE type = 'TR' AND schema_id = SCHEMA_ID(N'dbo')",
@@ -399,7 +399,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     {
         await using var context = fixture.CreateContext();
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
-        Assert.Equal(13, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(14, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.False(context.Database.HasPendingModelChanges());
 
         var expected = new Dictionary<string, string[]>(StringComparer.Ordinal)

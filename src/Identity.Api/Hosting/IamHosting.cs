@@ -196,6 +196,23 @@ internal static class IamHosting
         var authenticatedLimit = Limit(builder.Configuration, "Iam:AuthenticatedPermitLimit", 20);
         var mutationAnonymousLimit = Limit(builder.Configuration, "Iam:MutationAnonymousPermitLimit", 10);
         var mutationAuthenticatedLimit = Limit(builder.Configuration, "Iam:MutationAuthenticatedPermitLimit", 20);
+        if (builder.Configuration.GetValue("Iam:SharedRateLimitingEnabled", false))
+        {
+            byte[] key;
+            try
+            {
+                key = Convert.FromBase64String(Required(builder.Configuration, "Iam:SharedRateLimitHashKey"));
+            }
+            catch (FormatException)
+            {
+                throw new InvalidOperationException("Iam:SharedRateLimitHashKey must be a base64-encoded 32-byte key.");
+            }
+            if (key.Length != 32)
+                throw new InvalidOperationException("Iam:SharedRateLimitHashKey must be a base64-encoded 32-byte key.");
+            builder.Services.AddSingleton(new SharedRateLimitSettings(key, anonymousLimit, authenticatedLimit,
+                mutationAnonymousLimit, mutationAuthenticatedLimit,
+                Limit(builder.Configuration, "Iam:SharedGlobalPermitLimit", 1000)));
+        }
         builder.Services.AddRateLimiter(options =>
         {
             options.AddPolicy(OnboardingRateLimit, context =>

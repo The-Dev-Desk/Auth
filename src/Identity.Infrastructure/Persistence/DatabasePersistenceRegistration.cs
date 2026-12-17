@@ -60,6 +60,7 @@ public static class DatabasePersistenceRegistration
         AddContext(services, connectionString);
         services.AddScoped<IDatabaseConnectivity, DatabaseConnectivity>();
         services.AddScoped<IVerificationResendLimiter, VerificationResendLimiter>();
+        services.AddScoped<ISharedRateLimiter, SharedRateLimiter>();
         services.AddScoped<IIdentityAccessStore, IdentityAccessStore>();
         services.AddScoped<IOnboardingStore, OnboardingStore>();
         services.AddScoped<ICurrentUserStore, CurrentUserStore>();

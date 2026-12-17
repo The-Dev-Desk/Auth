@@ -116,11 +116,10 @@ potentially disruptive change.
 
 ### Development adoption checklist
 
-The hosted development API and worker were corrected directly in Azure to use
-the same SQL database with their respective restricted managed identities.
-That correction has not been reconciled with this Terraform configuration.
-The operator could not verify the versioned Key Vault database secrets because
-access was denied. Before adopting Terraform:
+Existing API and worker configuration may differ from this Terraform
+configuration, particularly after changes made outside Terraform. Applying
+unreconciled database secret references can redirect a workload. Before
+adopting Terraform:
 
 1. Have an authorized operator verify the current live database connections and
    the intended API and worker Key Vault secret versions without sharing secret
