@@ -42,10 +42,11 @@ public sealed class Auth0SelfServiceTickets : IEnterpriseConnectionDomains, ISso
     /// <param name="profileId">The configured self-service profile identifier.</param>
     /// <param name="connectionName">A server-generated, tenant-unique connection name.</param>
     /// <param name="enabledClientId">The application to enable for the connection.</param>
+    /// <param name="operationId">The durable local issuance identifier used for provider log correlation.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The sensitive, short-lived ticket URI.</returns>
     public async Task<Uri> CreateAsync(string profileId, string connectionName, string enabledClientId,
-        CancellationToken cancellationToken)
+        Guid operationId, CancellationToken cancellationToken)
     {
         ValidateConnectionName(connectionName);
         if (string.IsNullOrWhiteSpace(enabledClientId) || enabledClientId.Length > 128 ||
@@ -61,15 +62,16 @@ public sealed class Auth0SelfServiceTickets : IEnterpriseConnectionDomains, ISso
             use_for_organization_discovery = false,
             third_party_client_access_config = new { allow_configuration = false },
             universal_logout_config = new { allow_configuration = false }
-        }, cancellationToken);
+        }, operationId, cancellationToken);
     }
 
     /// <summary>Creates a follow-up ticket for an existing, application-owned connection.</summary>
     /// <param name="profileId">The configured self-service profile identifier.</param>
     /// <param name="connectionId">The provider connection identifier.</param>
+    /// <param name="operationId">The durable local issuance identifier used for provider log correlation.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The sensitive, short-lived ticket URI.</returns>
-    public Task<Uri> CreateForExistingAsync(string profileId, string connectionId, CancellationToken cancellationToken)
+    public Task<Uri> CreateForExistingAsync(string profileId, string connectionId, Guid operationId, CancellationToken cancellationToken)
     {
         ValidateConnectionId(connectionId);
         return CreateTicketAsync(profileId, new
@@ -81,7 +83,7 @@ public sealed class Auth0SelfServiceTickets : IEnterpriseConnectionDomains, ISso
             enabled_features = new { sso = true, domain_verification = true, provisioning = false },
             third_party_client_access_config = new { allow_configuration = false },
             universal_logout_config = new { allow_configuration = false }
-        }, cancellationToken);
+        }, operationId, cancellationToken);
     }
 
     /// <summary>Finds the provider identifier for a reserved connection name.</summary>
@@ -134,9 +136,11 @@ public sealed class Auth0SelfServiceTickets : IEnterpriseConnectionDomains, ISso
         }
     }
 
-    private async Task<Uri> CreateTicketAsync(string profileId, object body, CancellationToken cancellationToken)
+    private async Task<Uri> CreateTicketAsync(string profileId, object body, Guid operationId, CancellationToken cancellationToken)
     {
         ValidateProfileId(profileId);
+        if (operationId == Guid.Empty)
+            throw new ArgumentException("The issuance operation identifier is invalid.", nameof(operationId));
 
         try
         {
@@ -147,6 +151,7 @@ public sealed class Auth0SelfServiceTickets : IEnterpriseConnectionDomains, ISso
                 Content = JsonContent.Create(body)
             };
             request.Options.Set(Auth0IdentityProvider.SensitiveRequestKey, true);
+            request.Headers.Add("X-Correlation-ID", operationId.ToString("N"));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             using var response = await client.SendAsync(request, cancellationToken);
             if (response.StatusCode == HttpStatusCode.Unauthorized)

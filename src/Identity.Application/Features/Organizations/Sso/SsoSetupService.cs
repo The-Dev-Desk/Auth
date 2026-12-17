@@ -18,6 +18,8 @@ public sealed class SsoSetupService(ISsoSetupStore store, ISsoSetupProvider prov
         if (!actor.Permissions.Contains(PermissionCodes.Tenant.OrganizationWrite, StringComparer.Ordinal))
             return new(SsoSetupStatus.Forbidden);
         var binding = await transaction.FindBindingAsync(organizationId, cancellationToken);
+        if (binding?.IssuanceOperationId is not null && binding.Status != "disabled")
+            return new(SsoSetupStatus.ProviderConflict);
         return new(binding?.Status switch
         {
             null => SsoSetupStatus.NotConfigured,
@@ -45,6 +47,8 @@ public sealed class SsoSetupService(ISsoSetupStore store, ISsoSetupProvider prov
             binding = await transaction.GetOrReserveAsync(organizationId, cancellationToken);
             if (binding.Status == "disabled")
                 return new(SsoSetupStatus.Disabled);
+            if (binding.IssuanceOperationId is not null)
+                return new(SsoSetupStatus.ProviderConflict);
             await transaction.CommitReservationAsync(organizationId, actor.UserId, correlationId, cancellationToken);
         }
 
@@ -52,11 +56,36 @@ public sealed class SsoSetupService(ISsoSetupStore store, ISsoSetupProvider prov
         if (binding.Id is not null && !string.Equals(binding.Id, foundId, StringComparison.Ordinal))
             return new(SsoSetupStatus.ProviderConflict);
 
-        var ticket = foundId is null
-            ? await provider.CreateAsync(settings.ProfileId, binding.Name, settings.ClientId, cancellationToken)
-            : await provider.CreateForExistingAsync(settings.ProfileId, foundId, cancellationToken);
-        var delivered = false;
         var ticketId = Guid.NewGuid();
+        await using (var issuance = await store.BeginAsync(cancellationToken))
+        {
+            var actor = await issuance.FindActorAsync(issuer, subject, organizationId, cancellationToken);
+            if (actor is null) return new(SsoSetupStatus.Inaccessible);
+            if (!actor.Permissions.Contains(PermissionCodes.Tenant.OrganizationWrite, StringComparer.Ordinal))
+                return new(SsoSetupStatus.Forbidden);
+            if (!initialActor.HasSameAuthorizationVersion(actor))
+                return new(SsoSetupStatus.ProviderConflict);
+            var current = await issuance.GetOrReserveAsync(organizationId, cancellationToken);
+            if (current.Status == "disabled") return new(SsoSetupStatus.Disabled);
+            if (current != binding || current.IssuanceOperationId is not null)
+                return new(SsoSetupStatus.ProviderConflict);
+            await issuance.CommitIssuanceAsync(organizationId, ticketId, cancellationToken);
+            binding = binding with { Version = checked(binding.Version + 1) };
+        }
+
+        Uri ticket;
+        try
+        {
+            ticket = foundId is null
+                ? await provider.CreateAsync(settings.ProfileId, binding.Name, settings.ClientId, ticketId, cancellationToken)
+                : await provider.CreateForExistingAsync(settings.ProfileId, foundId, ticketId, cancellationToken);
+        }
+        catch (SsoProviderException exception) when (exception.Failure == SsoProviderFailure.RateLimited)
+        {
+            await store.ClearRejectedIssuanceAsync(organizationId, ticketId, CancellationToken.None);
+            throw;
+        }
+        var delivered = false;
         ProtectedSsoTicket? protectedTicket = null;
         try
         {
@@ -76,6 +105,7 @@ public sealed class SsoSetupService(ISsoSetupStore store, ISsoSetupProvider prov
                 if (currentBinding.Status == "disabled")
                     return new(SsoSetupStatus.Disabled);
                 if (currentBinding.Version != binding.Version ||
+                    currentBinding.IssuanceOperationId is not null ||
                     !string.Equals(currentBinding.Name, binding.Name, StringComparison.Ordinal) ||
                     (currentBinding.Id is not null && !string.Equals(currentBinding.Id, foundId, StringComparison.Ordinal)))
                     return new(SsoSetupStatus.ProviderConflict);
@@ -134,6 +164,7 @@ public sealed class SsoSetupService(ISsoSetupStore store, ISsoSetupProvider prov
         }
         if (binding is null) return new(SsoSetupStatus.NotConfigured);
         if (binding.Status == "disabled") return new(SsoSetupStatus.Disabled);
+        if (binding.IssuanceOperationId is not null) return new(SsoSetupStatus.ProviderConflict);
         var connectionId = await provider.FindConnectionIdAsync(binding.Name, cancellationToken);
         if (connectionId is null) return new(SsoSetupStatus.NotReady);
         if (binding.Id is not null && !string.Equals(binding.Id, connectionId, StringComparison.Ordinal))
@@ -180,7 +211,7 @@ public sealed class SsoSetupService(ISsoSetupStore store, ISsoSetupProvider prov
 public sealed record SsoSetupSettings(string ProfileId, string ClientId);
 
 /// <summary>Identifies the existing or reserved connection for an organization.</summary>
-public sealed record SsoSetupBinding(string Name, string? Id, string Status, long Version = 0);
+public sealed record SsoSetupBinding(string Name, string? Id, string Status, long Version = 0, Guid? IssuanceOperationId = null);
 
 /// <summary>Identifies an administrator and the versioned authorization state used for setup.</summary>
 public sealed record SsoSetupActor(Guid UserId, IReadOnlyList<string> Permissions, Guid MembershipId,
@@ -243,9 +274,9 @@ public interface ISsoSetupProvider
     /// <summary>Finds the provider identifier of a reserved connection.</summary>
     Task<string?> FindConnectionIdAsync(string connectionName, CancellationToken cancellationToken);
     /// <summary>Creates a ticket for a new connection.</summary>
-    Task<Uri> CreateAsync(string profileId, string connectionName, string enabledClientId, CancellationToken cancellationToken);
+    Task<Uri> CreateAsync(string profileId, string connectionName, string enabledClientId, Guid operationId, CancellationToken cancellationToken);
     /// <summary>Creates a ticket for an existing connection.</summary>
-    Task<Uri> CreateForExistingAsync(string profileId, string connectionId, CancellationToken cancellationToken);
+    Task<Uri> CreateForExistingAsync(string profileId, string connectionId, Guid operationId, CancellationToken cancellationToken);
     /// <summary>Requests asynchronous revocation of a setup ticket and any associated session.</summary>
     Task RevokeAsync(string profileId, Uri ticket, CancellationToken cancellationToken);
     /// <summary>Checks the connection's verified domains and enabled client.</summary>
@@ -261,15 +292,17 @@ public interface ISsoSetupStore
     Task<DateTimeOffset> TrackIssuedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken);
     /// <summary>Durably queues an undelivered ticket for revocation.</summary>
     Task QueueUnreturnedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken);
+    /// <summary>Clears the matching issuance fence after a confirmed provider rejection.</summary>
+    Task ClearRejectedIssuanceAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken);
     /// <summary>Removes a bounded batch of tickets beyond the provider's maximum usable lifetime.</summary>
     Task DeleteExpiredTicketsAsync(int maximumCount, CancellationToken cancellationToken);
     /// <summary>Returns encrypted tickets that still require revocation.</summary>
     Task<IReadOnlyList<StoredSsoTicket>> FindUnrevokedTicketsAsync(Guid organizationId, CancellationToken cancellationToken);
-    /// <summary>Returns tickets whose organization or issuing administrator is no longer authorized.</summary>
+    /// <summary>Returns tickets due for revocation after access loss or a prior revocation request.</summary>
     Task<IReadOnlyList<StoredSsoTicket>> FindRevocationCandidatesAsync(int limit, CancellationToken cancellationToken);
     /// <summary>Claims a ticket for a bounded recovery attempt.</summary>
     Task<bool> ClaimRevocationAttemptAsync(Guid ticketId, CancellationToken cancellationToken);
-    /// <summary>Records the provider's acceptance of a revocation request.</summary>
+    /// <summary>Records the latest provider acknowledgement of a revocation request.</summary>
     Task MarkRevocationRequestedAsync(Guid ticketId, CancellationToken cancellationToken);
 }
 
@@ -284,6 +317,8 @@ public interface ISsoSetupTransaction : IAsyncDisposable
     Task<SsoSetupBinding?> FindBindingAsync(Guid organizationId, CancellationToken cancellationToken);
     /// <summary>Commits the reserved binding before calling the provider.</summary>
     Task CommitReservationAsync(Guid organizationId, Guid actorUserId, string correlationId, CancellationToken cancellationToken);
+    /// <summary>Commits an issuance fence before contacting the provider.</summary>
+    Task CommitIssuanceAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken);
     /// <summary>Persists the binding and audit event and commits the transaction.</summary>
     Task<bool> CompleteAsync(Guid organizationId, Guid actorUserId, string? connectionId, Guid ticketId,
         DateTimeOffset lease, string correlationId, CancellationToken cancellationToken);

@@ -1,8 +1,10 @@
 using System.Text.RegularExpressions;
+using Identity.Application.Identity;
 using Identity.Domain;
 using Identity.Infrastructure.Persistence.Configurations;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Entities;
+using Identity.Infrastructure.Persistence.Onboarding;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -91,7 +93,60 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
                 if (!string.IsNullOrWhiteSpace(batch))
                     await db.Database.ExecuteSqlRawAsync(batch);
             }
+
             Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+            await db.Database.EnsureDeletedAsync();
+        }
+    }
+
+    /// <summary>Rollback cannot erase an unresolved provider issuance fence.</summary>
+    [Fact]
+    public async Task SsoIssuanceFenceBlocksRollbackWhileUnresolved()
+    {
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            InitialCatalog = $"IdentitySsoFence_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var db = new IdentityDbContext(options);
+        try
+        {
+            await db.Database.MigrateAsync();
+            var profile = new IdentityProfile("https://issuer.example.invalid/", "fence-user",
+                "fence@example.invalid", true, "Owner");
+            var owner = await new OnboardingStore(db, TimeProvider.System).CreateAsync(
+                profile, "Fence org", "fence", "test", CancellationToken.None);
+            db.Add(new OrganizationSsoConnection
+            {
+                OrganizationId = owner.OrganizationId, ConnectionName = "identity-fence-test",
+                Status = "pending", IssuanceOperationId = Guid.NewGuid()
+            });
+            await db.SaveChangesAsync();
+            var deletion = await Assert.ThrowsAsync<SqlException>(() =>
+                db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM dbo.OrganizationSsoConnections WHERE OrganizationId = {owner.OrganizationId}"));
+            Assert.Equal(51211, deletion.Number);
+            var cascadeId = Guid.NewGuid();
+            db.Organizations.Add(new Organization { Id = cascadeId, Name = "Cascade", Status = "active", OwnerUserId = owner.UserId });
+            db.Add(new OrganizationSsoConnection
+            {
+                OrganizationId = cascadeId, ConnectionName = "identity-cascade-test",
+                Status = "pending", IssuanceOperationId = Guid.NewGuid()
+            });
+            await db.SaveChangesAsync();
+            var cascade = await Assert.ThrowsAsync<SqlException>(() =>
+                db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM dbo.Organizations WHERE Id = {cascadeId}"));
+            Assert.Equal(51211, cascade.Number);
+            var migrator = db.GetService<IMigrator>();
+            var failure = await Assert.ThrowsAsync<SqlException>(() =>
+                migrator.MigrateAsync("20261216225215_OrganizationSsoTicketRevocationQueue"));
+            Assert.Equal(51210, failure.Number);
+            Assert.Equal(2, await db.Set<OrganizationSsoConnection>().AsNoTracking().CountAsync(x => x.IssuanceOperationId != null));
         }
         finally
         {
@@ -163,7 +218,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
                 "usp_ValidateMemberRole", "usp_VerifyAccountDeletion", "usp_VerifyOrganizationDeletion"
             ]),
             ("SELECT name AS [Value] FROM sys.objects WHERE type = 'TR' AND schema_id = SCHEMA_ID(N'dbo')",
-            ["TR_AccountDeletionRequests_IdentityLinks", "TR_AuditRecords_AppendOnly", "TR_Organizations_AuditKey", "TR_Permissions_Protect", "TR_RolePermissions_Protect", "TR_Roles_Protect"]),
+            ["TR_AccountDeletionRequests_IdentityLinks", "TR_AuditRecords_AppendOnly", "TR_OrganizationSsoConnections_ProtectIssuance", "TR_Organizations_AuditKey", "TR_Permissions_Protect", "TR_RolePermissions_Protect", "TR_Roles_Protect"]),
             ("SELECT name AS [Value] FROM sys.database_principals WHERE type = 'R' AND is_fixed_role = 0 AND principal_id > 4",
             ["AccountDeletionRecoveryRuntime", "AccountDeletionRuntime", "ApiRuntime", "CoreRuntime", "OrganizationDeletionRecoveryRuntime", "OrganizationDeletionRuntime", "ProviderLogRuntime", "WorkerRuntime"]),
             ("SELECT name AS [Value] FROM sys.table_types WHERE schema_id = SCHEMA_ID(N'dbo')",
@@ -465,7 +520,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     {
         await using var context = fixture.CreateContext();
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
-        Assert.Equal(19, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(20, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.False(context.Database.HasPendingModelChanges());
 
         var expected = new Dictionary<string, string[]>(StringComparer.Ordinal)

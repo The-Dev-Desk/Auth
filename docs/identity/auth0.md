@@ -79,10 +79,11 @@ its lifecycle and live isolation tests are complete. In particular:
 - Disabling SSO requests revocation of tracked setup tickets. If Auth0 rejects
   the request, application access remains disabled and the administrator must
   retry; an accepted request does not prove asynchronous revocation is complete.
-  While isolation is enabled, API replicas also periodically retry revocation
-  for tickets whose issuing administrator or organization loses access. This
-  recovery is not instantaneous and depends on a running API, its database,
-  encryption keys, and Auth0. Organization archival, ownership transfers,
+  While isolation is enabled, API replicas retry acknowledged revocations every
+  six hours until the ticket record is eligible for cleanup, and retry failed
+  attempts after one minute. Repeated acknowledgements still do not prove
+  completion. Recovery is not instantaneous and depends on a running API, its
+  database, encryption keys, and Auth0. Organization archival, ownership transfers,
   membership removals, and role changes queue revocation even if access is
   subsequently restored. Auth0's endpoint requires `delete:sso_access_tickets`;
   the ticket ID is the sensitive `ticket` parameter in the returned URL. Resolve
@@ -95,14 +96,30 @@ its lifecycle and live isolation tests are complete. In particular:
   TTL and five-hour assistant session lifetime; re-evaluate the retention rule
   if those limits change. Ticket creation and cleanup use database UTC time.
   Preserve key versions needed to decrypt records that have not yet expired.
-- Ticket creation and database persistence cannot currently be made atomic.
-  If the API stops after Auth0 issues a ticket but before it is saved, or if
-  ticket encryption or persistence fails, automated recovery may have no
-  record of it. Once saved, a ticket is queued for recovery until the final
+- Before requesting a ticket, the application records an issuance fence. While
+  fenced, the organization cannot request another ticket or activate SSO, and
+  its enterprise sign-in routing and API access are blocked. The fence is
+  cleared atomically with encrypted ticket persistence or after a confirmed
+  Auth0 rate-limit rejection, allowing a retry. A lost provider response,
+  process interruption, or persistence failure can leave it in place and
+  require operator intervention. Auth0 generates the ticket ID; the application
+  cannot reconstruct or revoke a ticket whose response it never received.
+  The database blocks deletion of an unresolved binding, including cascading
+  organization deletion, as well as rollback of the fence migration.
+  For investigation, read the binding's `IssuanceOperationId` from the database
+  and search Auth0 tenant logs for its 32-digit, hyphen-free
+  `X-Correlation-ID`. This is a local operation ID, not the Auth0 ticket ID or
+  an idempotency key; finding a log entry does not recover the ticket.
+  Auth0 documents this header in its
+  [Management API reference](https://auth0.com/docs/api/management/v2).
+  Do not clear an unresolved fence or enable the connection until Auth0 has
+  confirmed how to dispose of the outstanding ticket and sessions. Older API
+  versions do not enforce this fence and must not serve the shared tenant.
+  Once saved, a ticket remains queued for recovery until the final
   authorization check and delivery transaction succeed. Undelivered tickets
   are queued before requesting revocation when encryption and persistence
-  succeed. Treat the remaining gap as an unresolved rollout blocker;
-  investigate with Auth0 before enabling the feature.
+  succeed; the corresponding fence is cleared atomically with queuing.
+  Provider recovery and lifecycle verification remain rollout blockers.
 - Deploy compatible isolation to **every** environment and API accepting
   tokens from the shared tenant before enabling an enterprise connection.
   Do not roll back to an unguarded version while a connection remains enabled.
@@ -118,6 +135,26 @@ See Auth0's [self-service configuration guidance](https://auth0.com/docs/authent
 and [ticket revocation API](https://auth0.com/docs/api/management/v2/self-service-profiles/post-revoke),
 and check its [entity limit policy](https://auth0.com/docs/troubleshoot/customer-support/operational-policies/entity-limit-policy)
 and your plan's separate entitlements.
+
+#### Investigating an unresolved issuance
+
+Keep the affected connection disabled and retain the issuance fence. Limit
+investigation to authorized operators and do not include credentials, ticket
+URLs, or user information in a support request.
+
+1. Read the affected organization's `IssuanceOperationId` and connection name
+   from `dbo.OrganizationSsoConnections` using an authorized database identity.
+   The operation ID is not a ticket ID.
+2. Look for its hyphen-free operation ID in Auth0 Management API logs. If needed,
+   ask Auth0 support whether the issuance occurred, whether the ticket can be
+   identified and revoked, and how to verify that any assistant session and
+   subsequent connection changes are no longer effective.
+3. Inventory and, where necessary, contain the provider connection and its
+   enabled clients. An application-side disable, a ticket's opening TTL, or a
+   `202 Accepted` response alone does not establish that all sessions ended.
+4. Do not clear the fence, delete the binding, roll back the migration, or
+   enable SSO until the provider-side state has been conclusively resolved and
+   the complete shared-tenant isolation rollout has been verified.
 
 If you configure a hosted-login logo, use a publicly reachable HTTPS image.
 Open the login and signup pages in a browser and confirm the logo loads; an
@@ -188,6 +225,16 @@ security boundary. Use separate Auth0 tenants where strong isolation is needed.
 Auth0 tenant settings and email configuration remain shared.
 Auth0 API Identifiers cannot be renamed; use display names to label existing
 APIs without changing their identifiers.
+
+For enterprise SSO, inventory every API and deployed version that accepts the
+shared issuer before creating an enabled connection. An API that does not
+enforce the enterprise guard is not isolated merely because another API does.
+Use distinct audiences and allowed browser clients, upgrade or retire all
+unguarded consumers, and test that each environment rejects another
+environment's token and connection. If tenant-wide Management API access must
+also be isolated, move the environments to separate Auth0 tenants; client
+credentials and audience restrictions do not isolate tenant administration.
+See Auth0's [multiple-environment guidance](https://auth0.com/docs/get-started/auth0-overview/create-tenants/set-up-multiple-environments).
 
 **Existing identities require a migration plan.** This application keys local
 external identities by the exact issuer and subject, and also uses the issuer

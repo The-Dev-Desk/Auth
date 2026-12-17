@@ -19,6 +19,7 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
     public async Task<DateTimeOffset> TrackIssuedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var createdAt = await DatabaseUtcNowAsync(db, cancellationToken);
         db.Add(new OrganizationSsoTicket
         {
@@ -28,6 +29,12 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
             RevocationRequiredAt = now, LastRevocationAttemptAt = now
         });
         await db.SaveChangesAsync(cancellationToken);
+        var cleared = await db.Set<OrganizationSsoConnection>()
+            .Where(x => x.OrganizationId == ticket.OrganizationId && x.IssuanceOperationId == ticket.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IssuanceOperationId, (Guid?)null), cancellationToken);
+        if (cleared != 1)
+            throw new InvalidOperationException("The setup ticket issuance fence is unavailable.");
+        await transaction.CommitAsync(cancellationToken);
         db.ChangeTracker.Clear();
         return now;
     }
@@ -36,22 +43,36 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
     {
         db.ChangeTracker.Clear();
         var now = timeProvider.GetUtcNow();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var updated = await db.Set<OrganizationSsoTicket>().Where(x => x.Id == ticket.Id &&
                 x.OrganizationId == ticket.OrganizationId && x.ActorUserId == ticket.ActorUserId && x.ProfileId == ticket.ProfileId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevocationRequiredAt,
                 x => x.RevocationRequiredAt ?? now), cancellationToken);
-        if (updated != 0)
-            return;
-
-        var createdAt = await DatabaseUtcNowAsync(db, cancellationToken);
-        db.Add(new OrganizationSsoTicket
+        if (updated == 0)
         {
-            Id = ticket.Id, OrganizationId = ticket.OrganizationId, ActorUserId = ticket.ActorUserId,
-            ProfileId = ticket.ProfileId, KeyVersion = ticket.Ticket.KeyVersion, Nonce = ticket.Ticket.Nonce,
-            Ciphertext = ticket.Ticket.Ciphertext, Tag = ticket.Ticket.Tag, CreatedAt = createdAt, RevocationRequiredAt = now
-        });
-        await db.SaveChangesAsync(cancellationToken);
+            var createdAt = await DatabaseUtcNowAsync(db, cancellationToken);
+            db.Add(new OrganizationSsoTicket
+            {
+                Id = ticket.Id, OrganizationId = ticket.OrganizationId, ActorUserId = ticket.ActorUserId,
+                ProfileId = ticket.ProfileId, KeyVersion = ticket.Ticket.KeyVersion, Nonce = ticket.Ticket.Nonce,
+                Ciphertext = ticket.Ticket.Ciphertext, Tag = ticket.Ticket.Tag, CreatedAt = createdAt, RevocationRequiredAt = now
+            });
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        await db.Set<OrganizationSsoConnection>()
+            .Where(x => x.OrganizationId == ticket.OrganizationId && x.IssuanceOperationId == ticket.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IssuanceOperationId, (Guid?)null), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         db.ChangeTracker.Clear();
+    }
+
+    public async Task ClearRejectedIssuanceAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken)
+    {
+        var cleared = await db.Set<OrganizationSsoConnection>()
+            .Where(x => x.OrganizationId == organizationId && x.IssuanceOperationId == operationId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IssuanceOperationId, (Guid?)null), cancellationToken);
+        if (cleared != 1)
+            throw new InvalidOperationException("The rejected setup ticket issuance fence is unavailable.");
     }
 
     public Task DeleteExpiredTicketsAsync(int maximumCount, CancellationToken cancellationToken)
@@ -78,8 +99,8 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 100);
-        var retryBefore = timeProvider.GetUtcNow().AddMinutes(-1);
-        return await RevocationCandidates(retryBefore)
+        var now = timeProvider.GetUtcNow();
+        return await RevocationCandidates(now)
             .OrderBy(x => x.LastRevocationAttemptAt)
             .ThenBy(x => x.CreatedAt)
             .Take(limit)
@@ -88,10 +109,17 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
             .ToListAsync(cancellationToken);
     }
 
-    private IQueryable<OrganizationSsoTicket> RevocationCandidates(DateTimeOffset retryBefore) =>
-        db.Set<OrganizationSsoTicket>().AsNoTracking().Where(ticket => ticket.RevocationRequestedAt == null &&
-                (ticket.LastRevocationAttemptAt == null || ticket.LastRevocationAttemptAt <= retryBefore) &&
-                (ticket.RevocationRequiredAt != null ||
+    private IQueryable<OrganizationSsoTicket> RevocationCandidates(DateTimeOffset now)
+    {
+        var retryBefore = now.AddMinutes(-1);
+        var acknowledgedRetryBefore = now.AddHours(-6);
+        return db.Set<OrganizationSsoTicket>().AsNoTracking().Where(ticket =>
+                (ticket.LastRevocationAttemptAt == null ||
+                 ((ticket.RevocationRequestedAt == null || ticket.LastRevocationAttemptAt > ticket.RevocationRequestedAt) &&
+                  ticket.LastRevocationAttemptAt <= retryBefore) ||
+                 (ticket.RevocationRequestedAt != null && ticket.LastRevocationAttemptAt <= ticket.RevocationRequestedAt &&
+                  ticket.LastRevocationAttemptAt <= acknowledgedRetryBefore)) &&
+                (ticket.RevocationRequiredAt != null || ticket.RevocationRequestedAt != null ||
                  !db.Organizations.Any(organization => organization.Id == ticket.OrganizationId && organization.Status == "active") ||
                  !db.Users.Any(user => user.Id == ticket.ActorUserId && user.Status == "active") ||
                  !db.Set<OrganizationSsoConnection>().Any(binding =>
@@ -103,20 +131,25 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
                    where membership.OrganizationId == ticket.OrganizationId && membership.UserId == ticket.ActorUserId &&
                        membership.IsActive && permission.Code == PermissionCodes.Tenant.OrganizationWrite
                    select permission.Id).Any()));
+    }
 
     public async Task<bool> ClaimRevocationAttemptAsync(Guid ticketId, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
-        var retryBefore = now.AddMinutes(-1);
-        return await RevocationCandidates(retryBefore).Where(x => x.Id == ticketId)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.LastRevocationAttemptAt, now), cancellationToken) == 1;
+        return await RevocationCandidates(now).Where(x => x.Id == ticketId)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.RevocationRequiredAt, x => x.RevocationRequiredAt ?? now)
+                .SetProperty(x => x.LastRevocationAttemptAt, now), cancellationToken) == 1;
     }
 
     public async Task MarkRevocationRequestedAsync(Guid ticketId, CancellationToken cancellationToken)
     {
-        var updated = await db.Set<OrganizationSsoTicket>().Where(x => x.Id == ticketId && x.RevocationRequestedAt == null)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevocationRequestedAt, timeProvider.GetUtcNow()), cancellationToken);
-        if (updated == 0 && !await db.Set<OrganizationSsoTicket>().AnyAsync(x => x.Id == ticketId && x.RevocationRequestedAt != null, cancellationToken))
+        var now = timeProvider.GetUtcNow();
+        var updated = await db.Set<OrganizationSsoTicket>().Where(x => x.Id == ticketId)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.RevocationRequestedAt, now)
+                .SetProperty(x => x.LastRevocationAttemptAt, now), cancellationToken);
+        if (updated == 0)
             throw new InvalidOperationException("The setup ticket revocation record is unavailable.");
     }
 }
@@ -153,12 +186,13 @@ internal sealed class SsoSetupTransaction(IdentityDbContext db, IDbContextTransa
             db.Add(binding);
             reserved = true;
         }
-        return new SsoSetupBinding(binding.ConnectionName, binding.ConnectionId, binding.Status, binding.Version);
+        return new SsoSetupBinding(binding.ConnectionName, binding.ConnectionId, binding.Status, binding.Version, binding.IssuanceOperationId);
     }
 
     public Task<SsoSetupBinding?> FindBindingAsync(Guid organizationId, CancellationToken cancellationToken) =>
         db.Set<OrganizationSsoConnection>().AsNoTracking().Where(x => x.OrganizationId == organizationId)
-            .Select(x => new SsoSetupBinding(x.ConnectionName, x.ConnectionId, x.Status, x.Version)).SingleOrDefaultAsync(cancellationToken);
+            .Select(x => new SsoSetupBinding(x.ConnectionName, x.ConnectionId, x.Status, x.Version, x.IssuanceOperationId))
+            .SingleOrDefaultAsync(cancellationToken);
 
     public async Task CommitReservationAsync(Guid organizationId, Guid actorUserId, string correlationId,
         CancellationToken cancellationToken)
@@ -195,6 +229,17 @@ internal sealed class SsoSetupTransaction(IdentityDbContext db, IDbContextTransa
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
+    }
+
+    public async Task CommitIssuanceAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken)
+    {
+        if (binding is null || binding.OrganizationId != organizationId || binding.IssuanceOperationId is not null)
+            throw new InvalidOperationException("The locked SSO issuance fence is unavailable.");
+        binding.IssuanceOperationId = operationId;
+        binding.Version = checked(binding.Version + 1);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        db.ChangeTracker.Clear();
     }
 
     public Task ActivateAsync(Guid organizationId, Guid actorUserId, string connectionId, string correlationId,

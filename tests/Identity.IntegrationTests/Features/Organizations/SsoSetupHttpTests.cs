@@ -10,6 +10,7 @@ using Identity.Contracts.V1.Organizations;
 using Identity.Contracts.V1.Memberships;
 using Identity.Domain;
 using Identity.Infrastructure.Persistence.Entities;
+using Identity.Infrastructure.Persistence.Organizations.Sso;
 using Identity.Infrastructure.Security;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -61,6 +62,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
         Assert.Equal(binding.ConnectionName, provider.Name);
         Assert.Equal("pending", binding.Status);
         Assert.Null(binding.ConnectionId);
+        Assert.Null(binding.IssuanceOperationId);
         var storedTicket = await db.Set<OrganizationSsoTicket>().AsNoTracking()
             .SingleAsync(x => x.OrganizationId == owner.OrganizationId);
         Assert.Equal(owner.UserId, storedTicket.ActorUserId);
@@ -121,6 +123,154 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
         Assert.Equal(HttpStatusCode.Conflict, reactivation.StatusCode);
     }
 
+    /// <summary>A confirmed rate limit clears the matching fence and permits a retry.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RateLimitedIssuanceCanBeRetried(bool active)
+    {
+        using var key = RSA.Create(2048);
+        var provider = new SetupProvider();
+        using var factory = CreateFactory(key, new FakeIdentityProvider { Connection = "test-connection" },
+            invitationKeys: new FakeInvitationKeys(), enterpriseSsoEnabled: true, ssoSetupProvider: provider);
+        using var client = CreateClient(factory);
+        var token = Token(key, Guid.NewGuid().ToString("N"));
+        using var response = await Send(client, token, $"sso-rate-limit-{active}", "Rate limited org");
+        var owner = (await response.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var path = $"/v1/organizations/{owner.OrganizationId:D}/sso";
+        if (active)
+        {
+            using var initial = await Mutate(client, HttpMethod.Post, $"{path}/setup", token, owner.OrganizationId, null, null);
+            Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
+            provider.FoundId = $"con_{owner.OrganizationId:N}";
+            provider.Ready = true;
+            using var activation = await Mutate(client, HttpMethod.Post, $"{path}/activate", token, owner.OrganizationId, null, null);
+            Assert.Equal(HttpStatusCode.OK, activation.StatusCode);
+        }
+        provider.BeforeTicket = () => Task.FromException(new SsoProviderException(SsoProviderFailure.RateLimited));
+        using var limited = await Mutate(client, HttpMethod.Post, $"{path}/setup", token, owner.OrganizationId, null, null);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        await using var db = CreateContext();
+        Assert.Null((await db.Set<OrganizationSsoConnection>().AsNoTracking()
+            .SingleAsync(x => x.OrganizationId == owner.OrganizationId)).IssuanceOperationId);
+        if (active)
+        {
+            using var login = await client.GetAsync($"/v1/sso/{owner.OrganizationId:D}");
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        }
+        provider.BeforeTicket = null;
+        using var retry = await Mutate(client, HttpMethod.Post, $"{path}/setup", token, owner.OrganizationId, null, null);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+    }
+
+    /// <summary>A lost provider response leaves a durable fence that blocks retries and activation.</summary>
+    [Fact]
+    public async Task LostTicketResponseBlocksFurtherSetupAndActivation()
+    {
+        using var key = RSA.Create(2048);
+        var provider = new SetupProvider
+        {
+            BeforeTicket = () => Task.FromException(new IdentityProviderUnavailableException("response lost"))
+        };
+        using var factory = CreateFactory(key, new FakeIdentityProvider { Connection = "test-connection" },
+            invitationKeys: new FakeInvitationKeys(), enterpriseSsoEnabled: true, ssoSetupProvider: provider);
+        using var client = CreateClient(factory);
+        var token = Token(key, Guid.NewGuid().ToString("N"));
+        using var response = await Send(client, token, "sso-lost-ticket", "Lost ticket org");
+        var owner = (await response.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var path = $"/v1/organizations/{owner.OrganizationId:D}/sso";
+        using var failed = await Mutate(client, HttpMethod.Post, $"{path}/setup", token, owner.OrganizationId, null, null);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+
+        await using var db = CreateContext();
+        var binding = await db.Set<OrganizationSsoConnection>().AsNoTracking()
+            .SingleAsync(x => x.OrganizationId == owner.OrganizationId);
+        Assert.NotNull(binding.IssuanceOperationId);
+        Assert.Equal(binding.IssuanceOperationId, provider.OperationId);
+        Assert.False(await db.Set<OrganizationSsoTicket>().AnyAsync(x => x.OrganizationId == owner.OrganizationId));
+        var calls = provider.Calls;
+        using var retry = await Mutate(client, HttpMethod.Post, $"{path}/setup", token, owner.OrganizationId, null, null);
+        using var activation = await Mutate(client, HttpMethod.Post, $"{path}/activate", token, owner.OrganizationId, null, null);
+        using var status = await GetTenant(client, path, "Bearer", token, owner.OrganizationId);
+        Assert.Equal(HttpStatusCode.Conflict, retry.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, activation.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, status.StatusCode);
+        Assert.Equal(calls, provider.Calls);
+
+        var otherId = Guid.NewGuid();
+        var protectedTicket = await new SsoTicketProtector(new FakeInvitationKeys()).ProtectAsync(
+            owner.OrganizationId, owner.UserId, otherId, new Uri("https://identity.example.invalid/setup?ticket=other"),
+            CancellationToken.None);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<ISsoSetupStore>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.ClearRejectedIssuanceAsync(owner.OrganizationId, otherId, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.TrackIssuedTicketAsync(
+            new(otherId, owner.OrganizationId, owner.UserId, "ssp_test", protectedTicket), CancellationToken.None));
+        Assert.False(await db.Set<OrganizationSsoTicket>().AsNoTracking().AnyAsync(x => x.Id == otherId));
+        Assert.Equal(binding.IssuanceOperationId, (await db.Set<OrganizationSsoConnection>().AsNoTracking()
+            .SingleAsync(x => x.OrganizationId == owner.OrganizationId)).IssuanceOperationId);
+
+        await using var restrictedDb = CreateContext();
+        await restrictedDb.Database.OpenConnectionAsync();
+        await restrictedDb.Database.ExecuteSqlRawAsync("EXECUTE AS USER = 'identity_api_test'");
+        try
+        {
+            var restrictedStore = new SsoSetupStore(restrictedDb, TimeProvider.System);
+            await restrictedStore.QueueUnreturnedTicketAsync(new(otherId, owner.OrganizationId, owner.UserId, "ssp_test", protectedTicket),
+                CancellationToken.None);
+            Assert.Equal(binding.IssuanceOperationId, (await db.Set<OrganizationSsoConnection>().AsNoTracking()
+                .SingleAsync(x => x.OrganizationId == owner.OrganizationId)).IssuanceOperationId);
+
+            var issuanceId = binding.IssuanceOperationId.Value;
+            var returnedTicket = await new SsoTicketProtector(new FakeInvitationKeys()).ProtectAsync(
+                owner.OrganizationId, owner.UserId, issuanceId, new Uri("https://identity.example.invalid/setup?ticket=returned"),
+                CancellationToken.None);
+            await restrictedStore.QueueUnreturnedTicketAsync(new(issuanceId, owner.OrganizationId, owner.UserId, "ssp_test", returnedTicket),
+                CancellationToken.None);
+            Assert.Null((await db.Set<OrganizationSsoConnection>().AsNoTracking()
+                .SingleAsync(x => x.OrganizationId == owner.OrganizationId)).IssuanceOperationId);
+            Assert.NotNull((await db.Set<OrganizationSsoTicket>().AsNoTracking().SingleAsync(x => x.Id == issuanceId)).RevocationRequiredAt);
+        }
+        finally
+        {
+            await restrictedDb.Database.ExecuteSqlRawAsync("REVERT");
+        }
+    }
+
+    /// <summary>Concurrent setup cannot issue a second ticket while the first provider call is in progress.</summary>
+    [Fact]
+    public async Task ConcurrentTicketIssuanceIsFenced()
+    {
+        using var key = RSA.Create(2048);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var provider = new SetupProvider { BeforeTicket = () => { entered.SetResult(); return release.Task; } };
+        using var factory = CreateFactory(key, new FakeIdentityProvider { Connection = "test-connection" },
+            invitationKeys: new FakeInvitationKeys(), enterpriseSsoEnabled: true, ssoSetupProvider: provider);
+        using var client = CreateClient(factory);
+        var token = Token(key, Guid.NewGuid().ToString("N"));
+        using var response = await Send(client, token, "sso-fenced", "Fenced org");
+        var owner = (await response.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var path = $"/v1/organizations/{owner.OrganizationId:D}/sso/setup";
+        var first = Mutate(client, HttpMethod.Post, path, token, owner.OrganizationId, null, null);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            using var second = await Mutate(client, HttpMethod.Post, path, token, owner.OrganizationId, null, null);
+            Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        using var completed = await first;
+        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+        await using var db = CreateContext();
+        Assert.Null((await db.Set<OrganizationSsoConnection>().AsNoTracking()
+            .SingleAsync(x => x.OrganizationId == owner.OrganizationId)).IssuanceOperationId);
+    }
+
     /// <summary>Recovery revokes a tracked ticket after its issuer loses organization access.</summary>
     [Fact]
     public async Task RecoveryRevokesTicketWhenAdministratorLosesMembership()
@@ -160,8 +310,56 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
         provider.FailRevocation = false;
         await worker.ProcessAsync(CancellationToken.None);
         Assert.Equal(1, provider.Revocations);
-        Assert.NotNull((await db.Set<OrganizationSsoTicket>().AsNoTracking()
-            .SingleAsync(x => x.OrganizationId == owner.OrganizationId)).RevocationRequestedAt);
+        var acknowledged = await db.Set<OrganizationSsoTicket>().AsNoTracking()
+            .SingleAsync(x => x.OrganizationId == owner.OrganizationId);
+        Assert.NotNull(acknowledged.RevocationRequestedAt);
+        Assert.NotNull(acknowledged.RevocationRequiredAt);
+        membership.IsActive = true;
+        await db.SaveChangesAsync();
+        Assert.DoesNotContain(await store.FindRevocationCandidatesAsync(100, CancellationToken.None),
+            x => x.OrganizationId == owner.OrganizationId);
+        var oldAttempt = DateTimeOffset.UtcNow.AddHours(-7);
+        pendingTicket.RevocationRequestedAt = oldAttempt;
+        pendingTicket.LastRevocationAttemptAt = oldAttempt;
+        pendingTicket.RevocationRequiredAt = null;
+        await db.SaveChangesAsync();
+        Assert.Contains(await store.FindRevocationCandidatesAsync(100, CancellationToken.None),
+            x => x.OrganizationId == owner.OrganizationId);
+        provider.FailRevocation = true;
+        await worker.ProcessAsync(CancellationToken.None);
+        Assert.Equal(1, provider.Revocations);
+        Assert.DoesNotContain(await store.FindRevocationCandidatesAsync(100, CancellationToken.None),
+            x => x.OrganizationId == owner.OrganizationId);
+        pendingTicket.LastRevocationAttemptAt = DateTimeOffset.UtcNow.AddMinutes(-2);
+        await db.SaveChangesAsync();
+        Assert.Contains(await store.FindRevocationCandidatesAsync(100, CancellationToken.None),
+            x => x.OrganizationId == owner.OrganizationId);
+        provider.FailRevocation = false;
+        await worker.ProcessAsync(CancellationToken.None);
+        Assert.Equal(2, provider.Revocations);
+        Assert.DoesNotContain(await store.FindRevocationCandidatesAsync(100, CancellationToken.None),
+            x => x.OrganizationId == owner.OrganizationId);
+
+        await db.Entry(pendingTicket).ReloadAsync();
+        pendingTicket.RevocationRequestedAt = oldAttempt;
+        pendingTicket.LastRevocationAttemptAt = oldAttempt;
+        await db.SaveChangesAsync();
+        await using var restrictedDb = CreateContext();
+        await restrictedDb.Database.OpenConnectionAsync();
+        await restrictedDb.Database.ExecuteSqlRawAsync("EXECUTE AS USER = 'identity_api_test'");
+        try
+        {
+            var restrictedStore = new SsoSetupStore(restrictedDb, TimeProvider.System);
+            Assert.Contains(await restrictedStore.FindRevocationCandidatesAsync(100, CancellationToken.None),
+                x => x.Id == pendingTicket.Id);
+            Assert.True(await restrictedStore.ClaimRevocationAttemptAsync(pendingTicket.Id, CancellationToken.None));
+            Assert.False(await restrictedStore.ClaimRevocationAttemptAsync(pendingTicket.Id, CancellationToken.None));
+            await restrictedStore.MarkRevocationRequestedAsync(pendingTicket.Id, CancellationToken.None);
+        }
+        finally
+        {
+            await restrictedDb.Database.ExecuteSqlRawAsync("REVERT");
+        }
     }
 
     /// <summary>A withheld ticket remains queued when immediate revocation fails and access is restored.</summary>
@@ -231,9 +429,12 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
         var releasedId = Guid.NewGuid();
         await using var scope = factory.Services.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<ISsoSetupStore>();
+        await using var markerDb = CreateContext();
         foreach (var id in new[] { abandonedId, releasedId })
         {
             var protectedTicket = await protector.ProtectAsync(owner.OrganizationId, owner.UserId, id, uri, CancellationToken.None);
+            await markerDb.Set<OrganizationSsoConnection>().Where(x => x.OrganizationId == owner.OrganizationId)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IssuanceOperationId, id));
             await store.TrackIssuedTicketAsync(new(id, owner.OrganizationId, owner.UserId, "ssp_test", protectedTicket),
                 CancellationToken.None);
         }
@@ -480,6 +681,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
         public bool ExistingTicket { get; private set; }
         public bool Ready { get; set; }
         public bool FailRevocation { get; set; }
+        public Guid OperationId { get; private set; }
         public int Revocations { get; private set; }
         public Func<Task>? BeforeTicket { get; set; }
         public Task<bool> IsReadyAsync(InvitationConnection connection, string clientId, CancellationToken cancellationToken) => Task.FromResult(Ready);
@@ -489,15 +691,18 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
             Name = connectionName;
             return Task.FromResult(FoundId);
         }
-        public async Task<Uri> CreateAsync(string profileId, string connectionName, string enabledClientId, CancellationToken cancellationToken)
+        public async Task<Uri> CreateAsync(string profileId, string connectionName, string enabledClientId, Guid operationId, CancellationToken cancellationToken)
         {
+            OperationId = operationId;
             if (BeforeTicket is not null) await BeforeTicket();
             return new Uri("https://identity.example.invalid/setup?ticket=secret");
         }
-        public Task<Uri> CreateForExistingAsync(string profileId, string connectionId, CancellationToken cancellationToken)
+        public async Task<Uri> CreateForExistingAsync(string profileId, string connectionId, Guid operationId, CancellationToken cancellationToken)
         {
             ExistingTicket = true;
-            return Task.FromResult(new Uri("https://identity.example.invalid/setup?ticket=secret"));
+            OperationId = operationId;
+            if (BeforeTicket is not null) await BeforeTicket();
+            return new Uri("https://identity.example.invalid/setup?ticket=secret");
         }
         public Task RevokeAsync(string profileId, Uri ticket, CancellationToken cancellationToken)
         {

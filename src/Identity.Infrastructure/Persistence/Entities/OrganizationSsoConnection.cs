@@ -8,4 +8,5 @@ internal sealed class OrganizationSsoConnection
     public string? ConnectionId { get; set; }
     public string Status { get; set; } = null!;
     public long Version { get; set; }
+    public Guid? IssuanceOperationId { get; set; }
 }

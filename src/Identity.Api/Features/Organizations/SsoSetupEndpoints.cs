@@ -26,7 +26,8 @@ internal static class SsoSetupEndpoints
             .Produces<SsoSetupResponse>().ProducesProblem(400).Produces(401).ProducesProblem(403)
             .ProducesProblem(404).ProducesProblem(409).ProducesProblem(429).ProducesProblem(503);
         group.MapGet("", StatusAsync).WithSummary("Read the organization's SSO status")
-            .Produces<SsoStatusResponse>().ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
+            .Produces<SsoStatusResponse>().ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404)
+            .ProducesProblem(409).ProducesProblem(429);
         group.MapPost("/activate", ActivateAsync).WithSummary("Verify and activate the organization's SSO connection")
             .Produces<SsoStatusResponse>().ProducesProblem(400).Produces(401).ProducesProblem(403)
             .ProducesProblem(404).ProducesProblem(409).ProducesProblem(429).ProducesProblem(503);
