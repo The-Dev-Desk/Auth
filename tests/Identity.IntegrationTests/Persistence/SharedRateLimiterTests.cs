@@ -1,6 +1,10 @@
 using System.Security.Cryptography;
+using Identity.Infrastructure.Persistence.Database;
+using Identity.Infrastructure.Persistence.Database.Migrations;
 using Identity.Infrastructure.Persistence.Idempotency;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
+using Testcontainers.MsSql;
 using Xunit;
 
 namespace Identity.IntegrationTests.Persistence;
@@ -38,5 +42,42 @@ public sealed class SharedRateLimiterTests(DatabaseFixture fixture)
             WHERE WindowId < DATEDIFF_BIG(minute, '20000101', SYSUTCDATETIME()) - 1
             """).SingleAsync();
         Assert.Equal(0, old);
+    }
+
+}
+
+/// <summary>Verifies the shared limiter migration on a case-sensitive SQL Server instance.</summary>
+public sealed class SharedRateLimitMigrationTests
+{
+    /// <summary>Applies the migration and checks quota enforcement.</summary>
+    [Fact]
+    public async Task MigrationAndReservationsWorkOnCaseSensitiveServer()
+    {
+        await using var container = new MsSqlBuilder(DatabaseFixture.SqlServerImage)
+            .WithDatabase("IdentityCaseSensitive")
+            .WithPassword($"Test-A1!{Guid.NewGuid():N}")
+            .WithEnvironment("MSSQL_COLLATION", "Latin1_General_100_CS_AS_SC")
+            .Build();
+        await container.StartAsync();
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlServer(container.GetConnectionString())
+            .Options;
+        await using var db = new IdentityDbContext(options);
+        var collation = await db.Database.SqlQueryRaw<string>(
+            "SELECT CAST(SERVERPROPERTY('Collation') AS nvarchar(128)) AS [Value]").SingleAsync();
+        Assert.Equal("Latin1_General_100_CS_AS_SC", collation);
+        await db.Database.ExecuteSqlRawAsync("CREATE ROLE ApiRuntime;");
+        foreach (var operation in new SharedRateLimits().UpOperations)
+            await db.Database.ExecuteSqlRawAsync(Assert.IsType<SqlOperation>(operation).Sql);
+
+        var currentSecond = await db.Database.SqlQueryRaw<int>("SELECT DATEPART(second, SYSUTCDATETIME()) AS [Value]").SingleAsync();
+        if (currentSecond >= 55) await Task.Delay(TimeSpan.FromSeconds(61 - currentSecond));
+        var limiter = new SharedRateLimiter(db);
+        var fingerprint = RandomNumberGenerator.GetBytes(32);
+        var source = RandomNumberGenerator.GetBytes(32);
+        var first = await limiter.TryAcquireAsync(1, fingerprint, source, null, 1, 1, 10, CancellationToken.None);
+        var second = await limiter.TryAcquireAsync(1, fingerprint, source, null, 1, 1, 10, CancellationToken.None);
+        Assert.True(first.Allowed);
+        Assert.False(second.Allowed);
     }
 }

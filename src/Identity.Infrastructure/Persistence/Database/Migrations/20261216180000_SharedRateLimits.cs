@@ -66,8 +66,8 @@ public sealed class SharedRateLimits : Migration
                     DECLARE @subject int = COALESCE((SELECT Hits FROM dbo.SharedRateLimitBuckets
                         WHERE Policy = @Policy AND WindowId = @window AND Kind = 2 AND BucketHash = @SubjectHash), 0);
                     DECLARE @callerLimit int = CASE WHEN @SubjectHash IS NULL THEN @AnonymousLimit ELSE @AuthenticatedLimit END;
-                    IF @global >= @GlobalLimit OR @source >= @CallerLimit
-                        OR (@SubjectHash IS NOT NULL AND @subject >= @CallerLimit)
+                    IF @global >= @GlobalLimit OR @source >= @callerLimit
+                        OR (@SubjectHash IS NOT NULL AND @subject >= @callerLimit)
                     BEGIN
                         DECLARE @retry int = CAST(60 - DATEDIFF_BIG(second, '20000101', @now) % 60 AS int);
                         COMMIT TRANSACTION;
