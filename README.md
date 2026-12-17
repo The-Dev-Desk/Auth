@@ -23,6 +23,8 @@ through SendGrid.
 
 ## Documentation
 
+Browse the [documentation site](https://docs.thedevdesk.com/) or use the guides below.
+
 | Guide | Contents |
 |---|---|
 | [Architecture](ARCHITECTURE.md) | Boundaries, roles, invariants, and release gates |

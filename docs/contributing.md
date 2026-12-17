@@ -2,6 +2,25 @@
 
 ## Contributing
 
+### Documentation site
+
+With Python 3.11 installed, create a virtual environment and build or preview
+the site from the repository root:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements-docs.txt
+.\.venv\Scripts\python -m mkdocs build --strict
+.\.venv\Scripts\python -m mkdocs serve
+```
+
+Pull requests build the site; pushes to `main` deploy it through GitHub Pages.
+For a fork, update `site_url` and `repo_url` in `mkdocs.yml` and repository
+links in the guides, then configure Pages to use GitHub Actions. Configure a
+custom domain in Pages and DNS if desired; a CNAME file is not needed for an
+Actions deployment. Deployment uses the `github-pages` environment, whose
+protection rules must allow the workflow. Do not commit generated `site/` files.
+
 ### Project map
 
 | Location | Responsibility |
