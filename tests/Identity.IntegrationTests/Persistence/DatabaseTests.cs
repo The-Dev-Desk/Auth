@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Identity.Domain;
 using Identity.Infrastructure.Persistence.Configurations;
 using Identity.Infrastructure.Persistence.Database;
@@ -64,6 +65,39 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
             IF @rejected = 0 THROW 51001, 'SSO cleanup accepted an oversized batch.', 1;
             REVERT;
             """);
+    }
+
+    /// <summary>Applies the generated SSO upgrade script as SQL Server batches.</summary>
+    [Fact]
+    public async Task SsoMigrationScriptAppliesToExistingDatabase()
+    {
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            InitialCatalog = $"IdentitySsoScript_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var db = new IdentityDbContext(options);
+        try
+        {
+            const string baseline = "20261215101903_UniqueNormalizedEmails";
+            var migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync(baseline);
+            var script = migrator.GenerateScript(baseline);
+            await db.Database.OpenConnectionAsync();
+            foreach (var batch in Regex.Split(script, @"(?im)^[ \t]*GO[ \t]*\r?$"))
+            {
+                if (!string.IsNullOrWhiteSpace(batch))
+                    await db.Database.ExecuteSqlRawAsync(batch);
+            }
+            Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+            await db.Database.EnsureDeletedAsync();
+        }
     }
 
     /// <summary>Applies the initial migration and executes a core procedure under a case-sensitive collation.</summary>

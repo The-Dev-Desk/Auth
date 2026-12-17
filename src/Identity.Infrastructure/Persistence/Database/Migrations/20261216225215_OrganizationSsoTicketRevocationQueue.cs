@@ -22,7 +22,7 @@ namespace Identity.Infrastructure.Persistence.Database.Migrations
                 GRANT UPDATE (RevocationRequiredAt, RevocationRequestedAt, LastRevocationAttemptAt)
                     ON OBJECT::dbo.OrganizationSsoTickets TO ApiRuntime;
                 """);
-            migrationBuilder.Sql("""
+            var procedure = """
                 CREATE PROCEDURE dbo.usp_DeleteExpiredSsoTickets @MaximumCount int
                 AS
                 BEGIN
@@ -37,7 +37,8 @@ namespace Identity.Infrastructure.Persistence.Database.Migrations
                     )
                     DELETE target FROM dbo.OrganizationSsoTickets AS target JOIN expired ON expired.Id = target.Id;
                 END
-                """);
+                """;
+            migrationBuilder.Sql($"EXEC(N'{procedure.Replace("'", "''", StringComparison.Ordinal)}');");
             migrationBuilder.Sql("GRANT EXECUTE ON OBJECT::dbo.usp_DeleteExpiredSsoTickets TO ApiRuntime;");
         }
 
