@@ -4,8 +4,11 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using Identity.Api;
+using Identity.Api.Hosting;
 using Identity.Application.Features.Invitations.Delivery;
 using Identity.Application.Features.Invitations.Prepare;
+using Identity.Application.Features.Invitations.Accept;
+using Identity.Application.Features.Organizations.Sso;
 using Identity.Application.Features.Invitations.Secrets;
 using Identity.Application.Identity;
 using Identity.Infrastructure.Persistence.Database;
@@ -16,6 +19,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
@@ -48,10 +52,12 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
     /// <param name="mutationAnonymousLimit">The anonymous mutation permit limit.</param>
     /// <param name="mutationAuthenticatedLimit">The authenticated mutation permit limit.</param>
     /// <param name="mfaRequired">Whether tenant MFA is enforced, or null to use Development configuration.</param>
+    /// <param name="enterpriseSsoEnabled">Whether invitation connection isolation is enabled.</param>
+    /// <param name="ssoSetupProvider">Optional fake enabling SSO setup.</param>
     /// <returns>A factory for the configured in-process host.</returns>
     protected WebApplicationFactory<Program> CreateFactory(RSA key, FakeIdentityProvider identity, int anonymousLimit = 100, int authenticatedLimit = 100,
         string? connectionString = null, FakeInvitationKeys? invitationKeys = null, int mutationAnonymousLimit = 100, int mutationAuthenticatedLimit = 100,
-        bool? mfaRequired = true)
+        bool? mfaRequired = true, bool enterpriseSsoEnabled = false, ISsoSetupProvider? ssoSetupProvider = null)
     {
         var signingKey = new RsaSecurityKey(key) { KeyId = "test-key" };
         var metadata = new OpenIdConnectConfiguration { Issuer = Issuer };
@@ -78,6 +84,18 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
             builder.UseSetting("Iam:ManagedVerificationEnabled", "false");
             builder.UseSetting("Iam:VerificationEmailResendEnabled", "false");
             builder.UseSetting("Iam:Auth0InvitationConnection", "test-connection");
+            builder.UseSetting("Iam:EnterpriseSsoEnabled", enterpriseSsoEnabled.ToString());
+            if (enterpriseSsoEnabled)
+            {
+                builder.UseSetting("Iam:EnterpriseSsoClientId", "test-sso-client");
+                builder.UseSetting("Iam:EnterpriseSsoClientSecret", "test-sso-secret");
+            }
+            if (ssoSetupProvider is not null)
+            {
+                builder.UseSetting("Iam:EnterpriseSsoSetupEnabled", "true");
+                builder.UseSetting("Iam:EnterpriseSsoProfileId", "ssp_test");
+                builder.UseSetting("Iam:EnterpriseSsoSpaClientId", "test-client");
+            }
             builder.UseSetting("Iam:KeyVaultUseAzureCliCredential", "false");
             builder.UseSetting("Iam:KeyVaultManagedIdentityClientId", "00000000-0000-0000-0000-000000000001");
 
@@ -92,6 +110,19 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
             {
                 services.RemoveAll<IIdentityProvider>();
                 services.AddSingleton<IIdentityProvider>(identity);
+                if (enterpriseSsoEnabled)
+                {
+                    var recoveryWorker = services.SingleOrDefault(x => x.ServiceType == typeof(IHostedService) &&
+                        x.ImplementationType == typeof(SsoTicketRecoveryWorker));
+                    if (recoveryWorker is not null) services.Remove(recoveryWorker);
+                    services.RemoveAll<IEnterpriseConnectionDomains>();
+                    services.AddSingleton<IEnterpriseConnectionDomains>(new FakeEnterpriseConnectionDomains());
+                }
+                if (ssoSetupProvider is not null)
+                {
+                    services.RemoveAll<ISsoSetupProvider>();
+                    services.AddSingleton(ssoSetupProvider);
+                }
 
                 if (invitationKeys is not null)
                 {
@@ -105,6 +136,12 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
                     options => options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(metadata));
             });
         });
+    }
+
+    private sealed class FakeEnterpriseConnectionDomains : IEnterpriseConnectionDomains
+    {
+        public Task<bool> IsEmailDomainAllowedAsync(InvitationConnection connection, string email, CancellationToken cancellationToken) =>
+            Task.FromResult(email.EndsWith("@example.invalid", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Creates an HTTPS test client that does not follow redirects.</summary>
@@ -234,6 +271,8 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
         public bool Fail { get; set; }
         /// <summary>Gets or sets the provider-reported email address.</summary>
         public string? Email { get; set; }
+        /// <summary>Gets or sets the authenticated provider connection.</summary>
+        public string? Connection { get; set; }
 
         /// <summary>Returns a stable email address for a provider subject.</summary>
         /// <param name="subject">The provider subject.</param>
@@ -248,7 +287,7 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
 
             if (Fail) throw new IdentityProviderUnavailableException("sensitive provider detail");
 
-            return Task.FromResult(new IdentityProfile(issuer, subject, Email ?? EmailFor(subject), Verified, "Provider Name"));
+            return Task.FromResult(new IdentityProfile(issuer, subject, Email ?? EmailFor(subject), Verified, "Provider Name", Connection));
         }
     }
 

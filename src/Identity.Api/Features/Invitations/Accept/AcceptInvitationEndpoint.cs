@@ -2,6 +2,7 @@ using Identity.Api.Http;
 using Identity.Api.Security;
 using Identity.Application.Features.Invitations.Accept;
 using Identity.Application.Identity;
+using Identity.Auth0;
 using Identity.Contracts.V1.Invitations;
 
 namespace Identity.Api.Features.Invitations.Accept;
@@ -19,6 +20,10 @@ internal static class AcceptInvitationEndpoint
         AcceptInvitationService service, CancellationToken cancellationToken)
     {
         context.Response.Headers.CacheControl = "no-store";
+
+        if (context.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("Iam:EnterpriseSsoEnabled") &&
+            !context.RequestServices.GetRequiredService<Auth0StepUpEvidence>().IsAllowedHuman(context.User))
+            return ApiProblems.Create(403, "invalid-client", "The client is not permitted");
 
         try
         {

@@ -1,0 +1,231 @@
+using Identity.Application.Authorization;
+using Identity.Application.Features.Organizations.Sso;
+using Identity.Domain;
+using Identity.Infrastructure.Persistence.Auditing;
+using Identity.Infrastructure.Persistence.Authorization;
+using Identity.Infrastructure.Persistence.Database;
+using Identity.Infrastructure.Persistence.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace Identity.Infrastructure.Persistence.Organizations.Sso;
+
+/// <summary>Starts transactions for organization-scoped SSO setup.</summary>
+internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvider) : ISsoSetupStore
+{
+    public async Task<ISsoSetupTransaction> BeginAsync(CancellationToken cancellationToken) =>
+        new SsoSetupTransaction(db, await db.Database.BeginTransactionAsync(cancellationToken), timeProvider);
+
+    public async Task<DateTimeOffset> TrackIssuedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var createdAt = await DatabaseUtcNowAsync(db, cancellationToken);
+        db.Add(new OrganizationSsoTicket
+        {
+            Id = ticket.Id, OrganizationId = ticket.OrganizationId, ActorUserId = ticket.ActorUserId,
+            ProfileId = ticket.ProfileId, KeyVersion = ticket.Ticket.KeyVersion, Nonce = ticket.Ticket.Nonce,
+            Ciphertext = ticket.Ticket.Ciphertext, Tag = ticket.Ticket.Tag, CreatedAt = createdAt,
+            RevocationRequiredAt = now, LastRevocationAttemptAt = now
+        });
+        await db.SaveChangesAsync(cancellationToken);
+        db.ChangeTracker.Clear();
+        return now;
+    }
+
+    public async Task QueueUnreturnedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken)
+    {
+        db.ChangeTracker.Clear();
+        var now = timeProvider.GetUtcNow();
+        var updated = await db.Set<OrganizationSsoTicket>().Where(x => x.Id == ticket.Id &&
+                x.OrganizationId == ticket.OrganizationId && x.ActorUserId == ticket.ActorUserId && x.ProfileId == ticket.ProfileId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevocationRequiredAt,
+                x => x.RevocationRequiredAt ?? now), cancellationToken);
+        if (updated != 0)
+            return;
+
+        var createdAt = await DatabaseUtcNowAsync(db, cancellationToken);
+        db.Add(new OrganizationSsoTicket
+        {
+            Id = ticket.Id, OrganizationId = ticket.OrganizationId, ActorUserId = ticket.ActorUserId,
+            ProfileId = ticket.ProfileId, KeyVersion = ticket.Ticket.KeyVersion, Nonce = ticket.Ticket.Nonce,
+            Ciphertext = ticket.Ticket.Ciphertext, Tag = ticket.Ticket.Tag, CreatedAt = createdAt, RevocationRequiredAt = now
+        });
+        await db.SaveChangesAsync(cancellationToken);
+        db.ChangeTracker.Clear();
+    }
+
+    public Task DeleteExpiredTicketsAsync(int maximumCount, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximumCount, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maximumCount, 1000);
+        return db.Database.ExecuteSqlInterpolatedAsync(
+            $"EXEC dbo.usp_DeleteExpiredSsoTickets @MaximumCount={maximumCount};", cancellationToken);
+    }
+
+    internal static Task<DateTimeOffset> DatabaseUtcNowAsync(IdentityDbContext db, CancellationToken cancellationToken) =>
+        db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]")
+            .SingleAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<StoredSsoTicket>> FindUnrevokedTicketsAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        await db.Set<OrganizationSsoTicket>().AsNoTracking()
+            .Where(x => x.OrganizationId == organizationId && x.RevocationRequestedAt == null)
+            .OrderBy(x => x.CreatedAt)
+            .Select(x => new StoredSsoTicket(x.Id, x.OrganizationId, x.ActorUserId, x.ProfileId,
+                new ProtectedSsoTicket(x.KeyVersion, x.Nonce, x.Ciphertext, x.Tag)))
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<StoredSsoTicket>> FindRevocationCandidatesAsync(int limit, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 100);
+        var retryBefore = timeProvider.GetUtcNow().AddMinutes(-1);
+        return await RevocationCandidates(retryBefore)
+            .OrderBy(x => x.LastRevocationAttemptAt)
+            .ThenBy(x => x.CreatedAt)
+            .Take(limit)
+            .Select(x => new StoredSsoTicket(x.Id, x.OrganizationId, x.ActorUserId, x.ProfileId,
+                new ProtectedSsoTicket(x.KeyVersion, x.Nonce, x.Ciphertext, x.Tag)))
+            .ToListAsync(cancellationToken);
+    }
+
+    private IQueryable<OrganizationSsoTicket> RevocationCandidates(DateTimeOffset retryBefore) =>
+        db.Set<OrganizationSsoTicket>().AsNoTracking().Where(ticket => ticket.RevocationRequestedAt == null &&
+                (ticket.LastRevocationAttemptAt == null || ticket.LastRevocationAttemptAt <= retryBefore) &&
+                (ticket.RevocationRequiredAt != null ||
+                 !db.Organizations.Any(organization => organization.Id == ticket.OrganizationId && organization.Status == "active") ||
+                 !db.Users.Any(user => user.Id == ticket.ActorUserId && user.Status == "active") ||
+                 !db.Set<OrganizationSsoConnection>().Any(binding =>
+                     binding.OrganizationId == ticket.OrganizationId && binding.Status != "disabled") ||
+                 !(from membership in db.Memberships
+                   join role in db.Roles on membership.RoleCode equals role.Code
+                   join grant in db.RolePermissions on role.Id equals grant.RoleId
+                   join permission in db.Permissions on grant.PermissionId equals permission.Id
+                   where membership.OrganizationId == ticket.OrganizationId && membership.UserId == ticket.ActorUserId &&
+                       membership.IsActive && permission.Code == PermissionCodes.Tenant.OrganizationWrite
+                   select permission.Id).Any()));
+
+    public async Task<bool> ClaimRevocationAttemptAsync(Guid ticketId, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var retryBefore = now.AddMinutes(-1);
+        return await RevocationCandidates(retryBefore).Where(x => x.Id == ticketId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.LastRevocationAttemptAt, now), cancellationToken) == 1;
+    }
+
+    public async Task MarkRevocationRequestedAsync(Guid ticketId, CancellationToken cancellationToken)
+    {
+        var updated = await db.Set<OrganizationSsoTicket>().Where(x => x.Id == ticketId && x.RevocationRequestedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevocationRequestedAt, timeProvider.GetUtcNow()), cancellationToken);
+        if (updated == 0 && !await db.Set<OrganizationSsoTicket>().AnyAsync(x => x.Id == ticketId && x.RevocationRequestedAt != null, cancellationToken))
+            throw new InvalidOperationException("The setup ticket revocation record is unavailable.");
+    }
+}
+
+internal sealed class SsoSetupTransaction(IdentityDbContext db, IDbContextTransaction transaction, TimeProvider timeProvider)
+    : ISsoSetupTransaction
+{
+    private OrganizationSsoConnection? binding;
+    private bool reserved;
+
+    public async Task<SsoSetupActor?> FindActorAsync(string issuer, string subject, Guid organizationId, CancellationToken cancellationToken)
+    {
+        var actor = await LockedTenantActor.FindAsync(db, issuer, subject, organizationId, cancellationToken);
+        if (actor is null) return null;
+        var state = await (from membership in db.Memberships.AsNoTracking()
+                           join organization in db.Organizations.AsNoTracking() on membership.OrganizationId equals organization.Id
+                           where membership.OrganizationId == organizationId && membership.UserId == actor.UserId
+                           select new { membership.Id, MembershipVersion = membership.Version, OrganizationVersion = organization.Version })
+            .SingleAsync(cancellationToken);
+        return new SsoSetupActor(actor.UserId, actor.Permissions, state.Id, state.MembershipVersion, state.OrganizationVersion);
+    }
+
+    public async Task<SsoSetupBinding> GetOrReserveAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        binding = await db.Set<OrganizationSsoConnection>().SingleOrDefaultAsync(x => x.OrganizationId == organizationId, cancellationToken);
+        if (binding is null)
+        {
+            binding = new OrganizationSsoConnection
+            {
+                OrganizationId = organizationId,
+                ConnectionName = $"identity-{Guid.NewGuid():N}",
+                Status = "pending"
+            };
+            db.Add(binding);
+            reserved = true;
+        }
+        return new SsoSetupBinding(binding.ConnectionName, binding.ConnectionId, binding.Status, binding.Version);
+    }
+
+    public Task<SsoSetupBinding?> FindBindingAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        db.Set<OrganizationSsoConnection>().AsNoTracking().Where(x => x.OrganizationId == organizationId)
+            .Select(x => new SsoSetupBinding(x.ConnectionName, x.ConnectionId, x.Status, x.Version)).SingleOrDefaultAsync(cancellationToken);
+
+    public async Task CommitReservationAsync(Guid organizationId, Guid actorUserId, string correlationId,
+        CancellationToken cancellationToken)
+    {
+        if (binding is null || binding.OrganizationId != organizationId)
+            throw new InvalidOperationException("The locked SSO binding is unavailable.");
+        if (reserved)
+            db.Add(AuditRecords.ForUser(organizationId, actorUserId, "organization.sso_setup_reserved",
+                "organization", organizationId, timeProvider.GetUtcNow(), correlationId));
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        db.ChangeTracker.Clear();
+    }
+
+    public async Task<bool> CompleteAsync(Guid organizationId, Guid actorUserId, string? connectionId, Guid ticketId,
+        DateTimeOffset lease, string correlationId, CancellationToken cancellationToken)
+    {
+        if (binding is null || binding.OrganizationId != organizationId)
+            throw new InvalidOperationException("The locked SSO binding is unavailable.");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT Id FROM dbo.OrganizationSsoTickets WITH (UPDLOCK, HOLDLOCK) WHERE Id = {ticketId};
+            """, cancellationToken);
+        var ticket = await db.Set<OrganizationSsoTicket>().SingleOrDefaultAsync(x => x.Id == ticketId &&
+            x.OrganizationId == organizationId && x.ActorUserId == actorUserId &&
+            x.RevocationRequiredAt != null && x.RevocationRequestedAt == null && x.LastRevocationAttemptAt == lease, cancellationToken);
+        if (ticket is null)
+            return false;
+        binding.ConnectionId = connectionId;
+        binding.Version = checked(binding.Version + 1);
+        ticket.RevocationRequiredAt = null;
+        ticket.LastRevocationAttemptAt = null;
+        db.Add(AuditRecords.ForUser(organizationId, actorUserId, "organization.sso_setup_requested",
+            "organization", organizationId, timeProvider.GetUtcNow(), correlationId));
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    public Task ActivateAsync(Guid organizationId, Guid actorUserId, string connectionId, string correlationId,
+        CancellationToken cancellationToken) =>
+        SetStatusAsync(organizationId, actorUserId, "active", connectionId, correlationId, cancellationToken);
+
+    public Task DisableAsync(Guid organizationId, Guid actorUserId, string correlationId, CancellationToken cancellationToken) =>
+        SetStatusAsync(organizationId, actorUserId, "disabled", null, correlationId, cancellationToken);
+
+    private async Task SetStatusAsync(Guid organizationId, Guid actorUserId, string status, string? connectionId, string correlationId,
+        CancellationToken cancellationToken)
+    {
+        var current = await db.Set<OrganizationSsoConnection>().SingleAsync(x => x.OrganizationId == organizationId, cancellationToken);
+        if (status == "disabled")
+        {
+            var now = timeProvider.GetUtcNow();
+            await db.Set<OrganizationSsoTicket>()
+                .Where(x => x.OrganizationId == organizationId && x.RevocationRequestedAt == null && x.RevocationRequiredAt == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevocationRequiredAt, now), cancellationToken);
+        }
+        if (current.Status != status)
+        {
+            current.Status = status;
+            if (connectionId is not null) current.ConnectionId = connectionId;
+            current.Version = checked(current.Version + 1);
+            db.Add(AuditRecords.ForUser(organizationId, actorUserId, $"organization.sso_{status}",
+                "organization", organizationId, timeProvider.GetUtcNow(), correlationId));
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public ValueTask DisposeAsync() => transaction.DisposeAsync();
+}

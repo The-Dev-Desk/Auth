@@ -47,6 +47,27 @@ public sealed class OnboardingHttpTests(DatabaseFixture fixture) : HttpTestBase(
         Assert.Equal(3, await db.AuditRecords.CountAsync(x => x.OrganizationId == created.OrganizationId));
     }
 
+    /// <summary>Enterprise identities cannot create an initial account without an invitation.</summary>
+    [Fact]
+    public async Task EnterpriseIdentityRequiresInvitationForOnboarding()
+    {
+        using var key = RSA.Create(2048);
+        var identity = new FakeIdentityProvider { Connection = "customer-connection" };
+        using var factory = CreateFactory(key, identity, invitationKeys: new FakeInvitationKeys(), enterpriseSsoEnabled: true);
+        using var client = CreateClient(factory);
+        var subject = Guid.NewGuid().ToString("N");
+        var token = Token(key, subject);
+        using var rejected = await Send(client, token, "sso-onboarding", "Example");
+        Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+        Assert.Contains("invitation-required", await rejected.Content.ReadAsStringAsync());
+        await using var db = CreateContext();
+        Assert.False(await db.ExternalIdentities.AnyAsync(x => x.Subject == subject));
+
+        identity.Connection = "test-connection";
+        using var accepted = await Send(client, token, "sso-onboarding", "Example");
+        Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
+    }
+
     /// <summary>Rejects a different provider identity with an already registered email without linking it.</summary>
     [Fact]
     public async Task RegisteredEmailConflictDoesNotLinkAnotherIdentity()

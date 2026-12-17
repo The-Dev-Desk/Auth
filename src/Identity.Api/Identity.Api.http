@@ -20,6 +20,29 @@ Authorization: Bearer {{accessToken}}
 GET {{baseUrl}}/v1/me/organizations/{{organizationId}}
 Authorization: Bearer {{accessToken}}
 
+### Request a sensitive SSO setup ticket only when SSO setup is explicitly enabled
+POST {{baseUrl}}/v1/organizations/{{organizationId}}/sso/setup
+Authorization: Bearer {{accessToken}}
+X-Tenant-Id: {{organizationId}}
+
+### Read SSO status
+GET {{baseUrl}}/v1/organizations/{{organizationId}}/sso
+Authorization: Bearer {{accessToken}}
+X-Tenant-Id: {{organizationId}}
+
+### Resolve an active organization's SSO sign-in connection
+GET {{baseUrl}}/v1/sso/{{organizationId}}
+
+### Activate after Auth0 setup and domain verification
+POST {{baseUrl}}/v1/organizations/{{organizationId}}/sso/activate
+Authorization: Bearer {{accessToken}}
+X-Tenant-Id: {{organizationId}}
+
+### Disable application access through this connection
+POST {{baseUrl}}/v1/organizations/{{organizationId}}/sso/disable
+Authorization: Bearer {{accessToken}}
+X-Tenant-Id: {{organizationId}}
+
 ### Search organizations alphabetically
 GET {{baseUrl}}/v1/me/organizations?sort=name&search=desk&pageSize=25
 Authorization: Bearer {{accessToken}}

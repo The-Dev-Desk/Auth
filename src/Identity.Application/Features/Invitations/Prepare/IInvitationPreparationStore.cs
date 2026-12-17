@@ -14,4 +14,5 @@ public interface IInvitationPreparationStore
 /// <param name="Email">The invited email.</param>
 /// <param name="TokenHash">The hash of the invitation secret.</param>
 /// <param name="AlreadyAccepted">Whether the invitation was already accepted.</param>
-public sealed record InvitationPreparationData(string Email, byte[] TokenHash, bool AlreadyAccepted = false);
+/// <param name="OrganizationId">The organization that issued the invitation.</param>
+public sealed record InvitationPreparationData(string Email, byte[] TokenHash, bool AlreadyAccepted = false, Guid OrganizationId = default);

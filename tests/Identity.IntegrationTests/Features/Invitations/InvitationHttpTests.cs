@@ -89,6 +89,117 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
         Assert.Equal(HttpStatusCode.NotFound, archived.StatusCode);
     }
 
+    /// <summary>Checks an SSO identity can accept only its mapped organization's invitation.</summary>
+    [Fact]
+    public async Task SsoInvitationRequiresTheMappedConnection()
+    {
+        using var key = RSA.Create(2048);
+        var identity = new FakeIdentityProvider { Connection = "test-connection" };
+        using var factory = CreateFactory(key, identity, invitationKeys: new FakeInvitationKeys(), enterpriseSsoEnabled: true);
+        using var client = CreateClient(factory);
+        using var ownerResponse = await Send(client, Token(key, Guid.NewGuid().ToString("N")), "sso-owner", "SSO org");
+        var owner = (await ownerResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var secret = RandomNumberGenerator.GetBytes(32);
+        var invitationId = Guid.NewGuid();
+        await using var db = CreateContext();
+        db.Add(new OrganizationSsoConnection
+        {
+            OrganizationId = owner.OrganizationId, ConnectionName = "customer-connection",
+            ConnectionId = "con_customer", Status = "active"
+        });
+        db.Add(new Invitation
+        {
+            Id = invitationId, OrganizationId = owner.OrganizationId, Email = "sso-member@example.invalid",
+            NormalizedEmail = "SSO-MEMBER@EXAMPLE.INVALID", RoleCode = RoleCodes.User, CreatedByUserId = owner.UserId,
+            TokenHash = SHA256.HashData(secret), Status = "pending", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1)
+        });
+        await db.SaveChangesAsync();
+
+        var invitationToken = InvitationToken.Encode(invitationId, secret);
+        using var preparation = await client.PostAsJsonAsync("/v1/invitations/prepare", new PrepareInvitationRequest { Token = invitationToken });
+        var guidance = await preparation.Content.ReadFromJsonAsync<PrepareInvitationResponse>();
+        Assert.Equal("customer-connection", guidance?.SsoConnection);
+        Assert.Equal("unknown", guidance?.AccountStatus);
+
+        identity.Email = "sso-member@example.invalid";
+        identity.Connection = "other-connection";
+        var subject = Guid.NewGuid().ToString("N");
+        using var otherClient = await Mutate(client, HttpMethod.Post, "/v1/invitations/accept",
+            Token(key, subject, clientId: "other-client"), null, null, new AcceptInvitationRequest(invitationToken));
+        Assert.Equal(HttpStatusCode.Forbidden, otherClient.StatusCode);
+        var userToken = Token(key, subject);
+        using var rejected = await Mutate(client, HttpMethod.Post, "/v1/invitations/accept", userToken, null, null,
+            new AcceptInvitationRequest(invitationToken));
+        Assert.Equal(HttpStatusCode.NotFound, rejected.StatusCode);
+        Assert.Equal("pending", (await db.Invitations.AsNoTracking().SingleAsync(x => x.Id == invitationId)).Status);
+
+        identity.Connection = "customer-connection";
+        var binding = await db.Set<OrganizationSsoConnection>().SingleAsync(x => x.OrganizationId == owner.OrganizationId);
+        binding.Status = "disabled";
+        await db.SaveChangesAsync();
+        using var disabled = await Mutate(client, HttpMethod.Post, "/v1/invitations/accept", userToken, null, null,
+            new AcceptInvitationRequest(invitationToken));
+        Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
+        binding.Status = "active";
+        await db.SaveChangesAsync();
+        using var accepted = await Mutate(client, HttpMethod.Post, "/v1/invitations/accept", userToken, null, null,
+            new AcceptInvitationRequest(invitationToken));
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+
+        using var activeIdentity = await Get(client, "/v1/me", userToken);
+        Assert.Equal(HttpStatusCode.OK, activeIdentity.StatusCode);
+        using var registeredOtherClient = await Get(client, "/v1/me", Token(key, subject, clientId: "other-client"));
+        Assert.Equal(HttpStatusCode.Forbidden, registeredOtherClient.StatusCode);
+        identity.Connection = null;
+        using var ambiguousIdentity = await Get(client, "/v1/me", userToken);
+        Assert.Equal(HttpStatusCode.Forbidden, ambiguousIdentity.StatusCode);
+        identity.Connection = "customer-connection";
+        identity.Verified = false;
+        using var unverifiedIdentity = await Get(client, "/v1/me", userToken);
+        Assert.Equal(HttpStatusCode.Forbidden, unverifiedIdentity.StatusCode);
+        identity.Verified = true;
+        identity.Fail = true;
+        using var providerFailure = await Get(client, "/v1/me", userToken);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, providerFailure.StatusCode);
+        Assert.DoesNotContain("sensitive provider detail", await providerFailure.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        identity.Fail = false;
+        var acceptedUser = await db.ExternalIdentities.AsNoTracking().SingleAsync(x => x.Subject == subject);
+        var membership = await db.Memberships.SingleAsync(x => x.OrganizationId == owner.OrganizationId && x.UserId == acceptedUser.UserId);
+        membership.IsActive = false;
+        await db.SaveChangesAsync();
+        using var removedIdentity = await Get(client, "/v1/me", userToken);
+        Assert.Equal(HttpStatusCode.Forbidden, removedIdentity.StatusCode);
+        membership.IsActive = true;
+        await db.SaveChangesAsync();
+        binding.Status = "disabled";
+        await db.SaveChangesAsync();
+        using var disabledIdentity = await Get(client, "/v1/me", userToken);
+        Assert.Equal(HttpStatusCode.Forbidden, disabledIdentity.StatusCode);
+        binding.Status = "active";
+        await db.SaveChangesAsync();
+        identity.Email = "sso-member@outside.invalid";
+        using var wrongDomain = await Get(client, "/v1/me", userToken);
+        Assert.Equal(HttpStatusCode.Forbidden, wrongDomain.StatusCode);
+
+        var unverifiedSecret = RandomNumberGenerator.GetBytes(32);
+        var unverifiedInvitationId = Guid.NewGuid();
+        db.Add(new Invitation
+        {
+            Id = unverifiedInvitationId, OrganizationId = owner.OrganizationId, Email = "member@outside.invalid",
+            NormalizedEmail = "MEMBER@OUTSIDE.INVALID", RoleCode = RoleCodes.User, CreatedByUserId = owner.UserId,
+            TokenHash = SHA256.HashData(unverifiedSecret), Status = "pending", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1)
+        });
+        await db.SaveChangesAsync();
+        identity.Email = "member@outside.invalid";
+        var unverifiedSubject = Guid.NewGuid().ToString("N");
+        using var unverified = await Mutate(client, HttpMethod.Post, "/v1/invitations/accept",
+            Token(key, unverifiedSubject), null, null,
+            new AcceptInvitationRequest(InvitationToken.Encode(unverifiedInvitationId, unverifiedSecret)));
+        Assert.Equal(HttpStatusCode.NotFound, unverified.StatusCode);
+        Assert.False(await db.ExternalIdentities.AnyAsync(x => x.Subject == unverifiedSubject));
+        Assert.Equal("pending", (await db.Invitations.AsNoTracking().SingleAsync(x => x.Id == unverifiedInvitationId)).Status);
+    }
+
     /// <summary>Verifies invitation filters respect status, effective expiry, and tenant boundaries.</summary>
     [Fact]
     public async Task InvitationFiltersApplyBeforePagingAndRejectInvalidInput()

@@ -69,6 +69,30 @@ public sealed class InvitationAcceptanceTests
         Assert.Equal(1, store.Calls);
     }
 
+    /// <summary>Rejects an enterprise identity from a different organization before changing membership.</summary>
+    [Theory]
+    [InlineData("customer-a", "customer-a", true, true)]
+    [InlineData("customer-a", "customer-a", false, false)]
+    [InlineData("customer-a", "customer-b", true, false)]
+    [InlineData("customer-a", null, true, false)]
+    [InlineData("database", null, false, true)]
+    [InlineData(null, "customer-a", true, false)]
+    public async Task AcceptanceRequiresTheInvitationOrganizationsConnection(string? connection, string? mapped, bool domainAllowed, bool allowed)
+    {
+        var bytes = RandomNumberGenerator.GetBytes(32);
+        var store = new RecordingStore { StoredHash = SHA256.HashData(bytes) };
+        var lookup = new ConnectionLookup(mapped);
+        var policy = new InvitationConnectionPolicy(lookup, new Domains(domainAllowed), "database");
+        var service = new AcceptInvitationService(new Provider(Profile with { Connection = connection }), store, TimeProvider.System, policy);
+
+        var result = await service.AcceptAsync(Profile.Issuer, Profile.Subject,
+            InvitationToken.Encode(Guid.NewGuid(), bytes), "test", true);
+
+        Assert.Equal(allowed ? InvitationAcceptanceStatus.Accepted : InvitationAcceptanceStatus.InvalidOrExpired, result.Status);
+        Assert.Equal(allowed, store.Completed);
+        if (!allowed) Assert.Equal(0, store.IdentityReads);
+    }
+
     /// <summary>Checks acceptance outcomes and disposal across locked invitation and identity states.</summary>
     /// <param name="scenario">The fake invitation or identity state to exercise.</param>
     /// <param name="expected">The expected acceptance status.</param>
@@ -106,6 +130,18 @@ public sealed class InvitationAcceptanceTests
             Calls++;
             return Task.FromResult(profile);
         }
+    }
+
+    private sealed class ConnectionLookup(string? connection) : IInvitationConnectionLookup
+    {
+        public Task<InvitationConnection?> FindAsync(Guid organizationId, CancellationToken cancellationToken) =>
+            Task.FromResult(connection is null ? null : new InvitationConnection("con_customer", connection));
+    }
+
+    private sealed class Domains(bool allowed) : IEnterpriseConnectionDomains
+    {
+        public Task<bool> IsEmailDomainAllowedAsync(InvitationConnection connection, string email, CancellationToken cancellationToken) =>
+            Task.FromResult(allowed);
     }
 
     private sealed class RecordingStore : IInvitationAcceptanceStore, IInvitationAcceptanceTransaction

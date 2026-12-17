@@ -64,11 +64,11 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
   const capabilities = useQuery({
     queryKey: ['capabilities', subject],
     queryFn: async () => {
-      const result = await api<{ invitationsEnabled?: unknown }>('/capabilities')
+      const result = await api<{ invitationsEnabled?: unknown; ssoSetup?: unknown }>('/capabilities')
       if (typeof result?.invitationsEnabled !== 'boolean') throw new Error('Invalid capabilities response')
-      return { invitationsEnabled: result.invitationsEnabled }
+      return { invitationsEnabled: result.invitationsEnabled, ssoSetup: result.ssoSetup === true }
     },
-    enabled: canInvite || Boolean(actorRole?.permissions.includes('invitation.read')),
+    enabled: canInvite || Boolean(actorRole?.permissions.includes('invitation.read')) || Boolean(actorRole?.permissions.includes('organization.write')),
   })
   const invitation = useMutation({
     mutationFn: async () => {
@@ -156,7 +156,7 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
       {activeTab !== 'members' && actorRole && (
         <OrganizationAdministration api={api} subject={subject} organization={selected} roles={roles.data ?? []}
           permissions={permissions} users={users.data?.items ?? []} section={activeTab}
-          invitationsEnabled={capabilities.data?.invitationsEnabled === true} />
+          invitationsEnabled={capabilities.data?.invitationsEnabled === true} ssoSetupEnabled={capabilities.data?.ssoSetup === true} />
       )}
       </Box>
       </Paper>

@@ -38,6 +38,13 @@ internal sealed class OrganizationUpdateTransaction(IdentityDbContext db, IDbCon
             EXEC dbo.usp_UpdateOrganization @OrganizationId={state.Id}, @ExpectedVersion={expectedVersion},
                 @Name={name}, @Archive={archive};
             """, cancellationToken);
+        if (archive)
+        {
+            var now = timeProvider.GetUtcNow();
+            await db.Set<OrganizationSsoTicket>()
+                .Where(x => x.OrganizationId == state.Id && x.RevocationRequestedAt == null && x.RevocationRequiredAt == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevocationRequiredAt, now), cancellationToken);
+        }
         db.Add(AuditRecords.ForUser(state.Id, actorUserId, archive ? "organization.archived" : "organization.updated",
             "organization", state.Id, timeProvider.GetUtcNow(), correlationId,
             beforeJson: AuditRecords.Serialize(new { state.Name, state.Status }),

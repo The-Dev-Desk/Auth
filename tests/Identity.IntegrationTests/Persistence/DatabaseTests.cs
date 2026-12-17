@@ -18,7 +18,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     private static readonly string[] ExpectedTables =
     [
         "AccountDeletionIdentityLinks", "AccountDeletionRequests", "AuditOrganizations", "AuditRecords", "ExternalIdentities", "IdempotencyRecords", "Invitations", "Memberships",
-        "OrganizationDeletionMarkers", "Organizations", "OutboxSecrets", "Permissions", "ProviderEventReceipts", "ProviderIngestionCheckpoints",
+        "OrganizationDeletionMarkers", "OrganizationSsoConnections", "OrganizationSsoTickets", "Organizations", "OutboxSecrets", "Permissions", "ProviderEventReceipts", "ProviderIngestionCheckpoints",
         "RolePermissions", "Roles", "Users", "__EFMigrationsHistory"
     ];
     private static readonly int[] DuplicateKeyErrorNumbers = [2601, 2627];
@@ -34,6 +34,36 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
             ORDER BY name COLLATE Latin1_General_100_BIN2
             """).ToArrayAsync();
         Assert.Equal(ExpectedTables, names);
+    }
+
+    /// <summary>Checks that the API runtime can persist and recover encrypted SSO tickets.</summary>
+    [Fact]
+    public async Task ApiRuntimeHasSsoTicketRecoveryPermissions()
+    {
+        await using var db = fixture.CreateContext();
+        await db.Database.ExecuteSqlRawAsync("""
+            EXECUTE AS USER = 'identity_api_test';
+            IF HAS_PERMS_BY_NAME('dbo.OrganizationSsoTickets', 'OBJECT', 'SELECT') <> 1
+                OR HAS_PERMS_BY_NAME('dbo.OrganizationSsoTickets', 'OBJECT', 'INSERT') <> 1
+                OR HAS_PERMS_BY_NAME('dbo.OrganizationSsoTickets', 'OBJECT', 'UPDATE', 'RevocationRequiredAt', 'COLUMN') <> 1
+                OR HAS_PERMS_BY_NAME('dbo.OrganizationSsoTickets', 'OBJECT', 'UPDATE', 'RevocationRequestedAt', 'COLUMN') <> 1
+                OR HAS_PERMS_BY_NAME('dbo.OrganizationSsoTickets', 'OBJECT', 'UPDATE', 'LastRevocationAttemptAt', 'COLUMN') <> 1
+                OR HAS_PERMS_BY_NAME('dbo.OrganizationSsoTickets', 'OBJECT', 'UPDATE', 'CreatedAt', 'COLUMN') = 1
+                OR HAS_PERMS_BY_NAME('dbo.usp_DeleteExpiredSsoTickets', 'OBJECT', 'EXECUTE') <> 1
+                OR HAS_PERMS_BY_NAME('dbo.OrganizationSsoTickets', 'OBJECT', 'DELETE') = 1
+                THROW 51000, 'Missing SSO ticket recovery permission.', 1;
+            EXEC dbo.usp_DeleteExpiredSsoTickets @MaximumCount=1;
+            DECLARE @rejected bit = 0;
+            BEGIN TRY
+                EXEC dbo.usp_DeleteExpiredSsoTickets @MaximumCount=1001;
+            END TRY
+            BEGIN CATCH
+                IF ERROR_NUMBER() <> 51000 THROW;
+                SET @rejected = 1;
+            END CATCH;
+            IF @rejected = 0 THROW 51001, 'SSO cleanup accepted an oversized batch.', 1;
+            REVERT;
+            """);
     }
 
     /// <summary>Applies the initial migration and executes a core procedure under a case-sensitive collation.</summary>
@@ -93,7 +123,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
             ("SELECT name AS [Value] FROM sys.procedures WHERE schema_id = SCHEMA_ID(N'dbo')",
             [
                 "usp_AddMembership", "usp_ChangeMembershipRole", "usp_CompleteAccountDeletion", "usp_CompleteAccountDeletionChecked", "usp_CreateOrganization", "usp_CreateUserAndMembership",
-                "usp_CreateUserAndOrganization", "usp_DeleteArchivedOrganization", "usp_GetAuditHealth", "usp_GetProviderCheckpointHealth", "usp_ListAccountDeletionRequests", "usp_ListOrganizationDeletionCandidates", "usp_ListOrganizationDeletionMarkers", "usp_LockCore",
+                "usp_CreateUserAndOrganization", "usp_DeleteArchivedOrganization", "usp_DeleteExpiredSsoTickets", "usp_GetAuditHealth", "usp_GetProviderCheckpointHealth", "usp_ListAccountDeletionRequests", "usp_ListOrganizationDeletionCandidates", "usp_ListOrganizationDeletionMarkers", "usp_LockCore",
                 "usp_PrepareAccountDeletion", "usp_PrepareAccountDeletionForUser", "usp_ReconcileProviderReceipts", "usp_RemoveMembership", "usp_ReplayFailedInvitationDelivery",
                 "usp_ReplayProviderLogs", "usp_RestoreOrganization", "usp_TransferOwnership", "usp_UpdateOrganization",
                 "usp_ValidateMemberRole", "usp_VerifyAccountDeletion", "usp_VerifyOrganizationDeletion"
@@ -111,6 +141,8 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
                 "CK_IdempotencyRecords_PrincipalHash", "CK_IdempotencyRecords_RequestHash", "CK_IdempotencyRecords_ResponseJson",
                 "CK_Invitations_Acceptance", "CK_Invitations_NormalizedEmail", "CK_Invitations_Role", "CK_Invitations_Status",
                 "CK_Invitations_TokenHash", "CK_Memberships_RoleCode",
+                "CK_OrganizationSsoConnections_ActiveId", "CK_OrganizationSsoConnections_Status",
+                "CK_OrganizationSsoTickets_Ciphertext", "CK_OrganizationSsoTickets_KeyVersion", "CK_OrganizationSsoTickets_Nonce", "CK_OrganizationSsoTickets_Tag",
                 "CK_Organizations_Status", "CK_OutboxSecrets_Ciphertext", "CK_OutboxSecrets_DeliveryLease",
                 "CK_OutboxSecrets_DeliveryStatus", "CK_OutboxSecrets_KeyVersion", "CK_OutboxSecrets_Nonce", "CK_OutboxSecrets_Tag",
                 "CK_Permissions_Code", "CK_ProviderEventReceipts_EventId", "CK_ProviderEventReceipts_Issuer",
@@ -118,7 +150,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
             ]),
             ("SELECT name AS [Value] FROM sys.default_constraints WHERE schema_id = SCHEMA_ID(N'dbo')",
             [
-                "DF_AccountDeletionRequests_Completed", "DF_Invitations_Version", "DF_Memberships_Version", "DF_Organizations_InvariantRevision", "DF_Organizations_Version",
+                "DF_AccountDeletionRequests_Completed", "DF_Invitations_Version", "DF_Memberships_Version", "DF_OrganizationSsoConnections_Version", "DF_Organizations_InvariantRevision", "DF_Organizations_Version",
                 "DF_OutboxSecrets_DeliveryAttempts", "DF_OutboxSecrets_DeliveryAvailableAt", "DF_OutboxSecrets_DeliveryStatus",
                 "DF_ProviderIngestionCheckpoints_Version", "DF_Users_InvariantRevision"
             ])
@@ -399,7 +431,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     {
         await using var context = fixture.CreateContext();
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
-        Assert.Equal(13, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(18, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.False(context.Database.HasPendingModelChanges());
 
         var expected = new Dictionary<string, string[]>(StringComparer.Ordinal)

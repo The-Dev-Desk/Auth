@@ -10,6 +10,7 @@ import { InvitationSignIn } from '../features/invitations/InvitationSignIn'
 import { clearInvitation, consumeInvitationSwitch, getInvitation } from '../features/invitations/invitationToken'
 import { OrganizationPage } from '../features/organizations/OrganizationPage'
 import { Organizations } from '../features/organizations/Organizations'
+import { SsoSignIn } from '../features/organizations/SsoSignIn'
 import { ApiError, createApi } from '../shared/api'
 import { TransitionLoading } from '../shared/TransitionLoading'
 import { notifySessionSwitch, watchSessionSwitch } from '../shared/sessionSwitch'
@@ -212,7 +213,8 @@ export function App() {
               {signInError && <Alert severity="error">Unable to start sign-in. Please try again.</Alert>}
               <Button variant="contained" onClick={() => void signInAfterVerification()}>Sign in</Button>
             </Stack>
-          ) : !isAuthenticated && returnTo === '/invitations/accept' ? <InvitationSignIn /> : !isAuthenticated ? (
+          ) : !isAuthenticated && returnTo === '/invitations/accept' ? <InvitationSignIn />
+            : !isAuthenticated && location.pathname === '/sso' ? <SsoSignIn /> : !isAuthenticated ? (
             <Stack spacing={3} sx={{ alignItems: 'flex-start', maxWidth: 620 }}>
               <Typography component="h1" variant="h4" sx={{ fontSize: { xs: '2rem', sm: '2.75rem' }, lineHeight: 1.15, letterSpacing: '-0.04em' }}>
                 {returnTo === '/invitations/accept' ? "You've been invited" : `Welcome to ${brand.name}`}
@@ -227,6 +229,7 @@ export function App() {
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ width: { xs: '100%', sm: 'auto' }, pt: 1 }}>
                 <Button variant="contained" size="large" onClick={() => void startAuthorization(false)}>Sign in</Button>
                 <Button variant="outlined" size="large" onClick={() => void startAuthorization(true)}>Create account</Button>
+                <Button component={Link} to="/sso" size="large">Sign in with SSO</Button>
               </Stack>
             </Stack>
           ) : !user?.sub ? <Alert severity="error">Your authenticated identity has no subject.</Alert> : (

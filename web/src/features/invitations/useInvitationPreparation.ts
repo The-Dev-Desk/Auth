@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { getInvitation } from './invitationToken'
 
 type Preparation =
-  | { email: string; accountStatus: 'existing' | 'new' | 'unknown' }
-  | { email: null; accountStatus: 'accepted' }
+  | { email: string; accountStatus: 'existing' | 'new' | 'unknown'; ssoConnection?: string }
+  | { email: null; accountStatus: 'accepted'; ssoConnection?: string }
 
 async function prepareInvitation(signal: AbortSignal): Promise<Preparation> {
   const token = getInvitation()
@@ -33,12 +33,21 @@ async function prepareInvitation(signal: AbortSignal): Promise<Preparation> {
     const data: unknown = await response.json()
     if (!data || typeof data !== 'object' || !('email' in data) || !('accountStatus' in data))
       throw new Error('preparation-unavailable')
+    if ('ssoConnection' in data && data.ssoConnection !== null &&
+        (typeof data.ssoConnection !== 'string' || !/^[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/.test(data.ssoConnection) ||
+          data.ssoConnection.length > 128))
+      throw new Error('preparation-unavailable')
     if (data.email === null && data.accountStatus === 'accepted')
-      return { email: null, accountStatus: 'accepted' }
+      return { email: null, accountStatus: 'accepted',
+        ...('ssoConnection' in data && typeof data.ssoConnection === 'string' ? { ssoConnection: data.ssoConnection } : {}) }
     if (typeof data.email !== 'string' ||
         (data.accountStatus !== 'existing' && data.accountStatus !== 'new' && data.accountStatus !== 'unknown'))
       throw new Error('preparation-unavailable')
-    return { email: data.email, accountStatus: data.accountStatus }
+    return {
+      email: data.email,
+      accountStatus: data.accountStatus,
+      ...('ssoConnection' in data && typeof data.ssoConnection === 'string' ? { ssoConnection: data.ssoConnection } : {}),
+    }
   } finally {
     window.clearTimeout(timeout)
     signal.removeEventListener('abort', abort)

@@ -4,4 +4,5 @@ namespace Identity.Contracts.V1.Catalog;
 /// <param name="InvitationsEnabled">Whether invitation endpoints are enabled.</param>
 /// <param name="AccountDeletion">Whether account deletion is available.</param>
 /// <param name="OrganizationDeletion">Whether an automatic organization purge worker is active for this database.</param>
-public sealed record CapabilitiesResponse(bool InvitationsEnabled, bool AccountDeletion = false, bool OrganizationDeletion = false);
+/// <param name="SsoSetup">Whether organization SSO setup is available.</param>
+public sealed record CapabilitiesResponse(bool InvitationsEnabled, bool AccountDeletion = false, bool OrganizationDeletion = false, bool SsoSetup = false);

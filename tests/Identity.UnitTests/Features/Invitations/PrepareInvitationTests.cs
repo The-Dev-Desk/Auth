@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Identity.Application.Features.Invitations;
+using Identity.Application.Features.Invitations.Accept;
 using Identity.Application.Features.Invitations.Prepare;
 using Xunit;
 
@@ -55,6 +56,55 @@ public sealed class PrepareInvitationTests
 
         Assert.Equal(new PreparedInvitation(null, InvitationAccountStatus.Accepted), result);
         Assert.Null(lookup.Email);
+    }
+
+    /// <summary>Only a validated invitation reveals its organization's SSO sign-in option.</summary>
+    [Fact]
+    public async Task ValidInvitationReturnsOnlyItsOrganizationsSsoConnection()
+    {
+        var organizationId = Guid.NewGuid();
+        var secret = RandomNumberGenerator.GetBytes(32);
+        var lookup = new Lookup();
+        var connections = new ConnectionLookup();
+        var service = new PrepareInvitationService(
+            new Store(new("member@example.test", SHA256.HashData(secret), false, organizationId)), lookup,
+            new InvitationConnectionPolicy(connections, new Domains(), "database"));
+
+        Assert.Null(await service.PrepareAsync(InvitationToken.Encode(Guid.NewGuid(), new byte[32]), CancellationToken.None));
+        Assert.Null(connections.OrganizationId);
+        var result = await service.PrepareAsync(InvitationToken.Encode(Guid.NewGuid(), secret), CancellationToken.None);
+        Assert.Equal(new PreparedInvitation("member@example.test", InvitationAccountStatus.Unknown, "customer-connection"), result);
+        Assert.Equal(organizationId, connections.OrganizationId);
+        Assert.Null(lookup.Email);
+    }
+
+    /// <summary>A previously accepted invitation can still route to SSO without disclosing email.</summary>
+    [Fact]
+    public async Task AcceptedInvitationCanRouteToItsSsoConnection()
+    {
+        var organizationId = Guid.NewGuid();
+        var secret = RandomNumberGenerator.GetBytes(32);
+        var service = new PrepareInvitationService(
+            new Store(new("member@example.test", SHA256.HashData(secret), true, organizationId)), new Lookup(),
+            new InvitationConnectionPolicy(new ConnectionLookup(), new Domains(), "database"));
+        var result = await service.PrepareAsync(InvitationToken.Encode(Guid.NewGuid(), secret), CancellationToken.None);
+        Assert.Equal(new PreparedInvitation(null, InvitationAccountStatus.Accepted, "customer-connection"), result);
+    }
+
+    private sealed class ConnectionLookup : IInvitationConnectionLookup
+    {
+        public Guid? OrganizationId { get; private set; }
+        public Task<InvitationConnection?> FindAsync(Guid organizationId, CancellationToken cancellationToken)
+        {
+            OrganizationId = organizationId;
+            return Task.FromResult<InvitationConnection?>(new("con_customer", "customer-connection"));
+        }
+    }
+
+    private sealed class Domains : IEnterpriseConnectionDomains
+    {
+        public Task<bool> IsEmailDomainAllowedAsync(InvitationConnection connection, string email, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Invitation preparation must not verify an authenticated email.");
     }
 
     private sealed class Store(InvitationPreparationData? data) : IInvitationPreparationStore

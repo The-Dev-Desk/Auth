@@ -8,7 +8,9 @@ namespace Identity.Application.Features.Onboarding;
 /// <summary>Validates identity and creates a user's initial organization.</summary>
 /// <param name="identityProvider">The source of the trusted identity profile.</param>
 /// <param name="store">The store that persists onboarding.</param>
-public sealed class OnboardingService(IIdentityProvider identityProvider, IOnboardingStore store)
+/// <param name="connectionPolicy">The connection policy, when enterprise SSO is enabled.</param>
+public sealed class OnboardingService(IIdentityProvider identityProvider, IOnboardingStore store,
+    OnboardingConnectionPolicy? connectionPolicy = null)
 {
     /// <summary>Onboards an identity and its initial organization.</summary>
     /// <param name="issuer">The identity provider issuer.</param>
@@ -47,6 +49,9 @@ public sealed class OnboardingService(IIdentityProvider identityProvider, IOnboa
 
         var profile = await identityProvider.GetProfileAsync(issuer, subject, cancellationToken);
         VerifiedIdentity.Validate(profile, issuer, subject);
+
+        if (connectionPolicy is not null && !connectionPolicy.IsAllowed(profile))
+            throw new InvitationRequiredException();
 
         return await store.CreateAsync(profile, organizationName.Trim(), idempotencyKey, correlationId, cancellationToken);
     }
