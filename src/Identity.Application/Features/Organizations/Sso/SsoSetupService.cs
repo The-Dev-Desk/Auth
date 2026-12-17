@@ -73,9 +73,18 @@ public sealed class SsoSetupService(ISsoSetupStore store, ISsoSetupProvider prov
             binding = binding with { Version = checked(binding.Version + 1) };
         }
 
-        var ticket = foundId is null
-            ? await provider.CreateAsync(settings.ProfileId, binding.Name, settings.ClientId, ticketId, cancellationToken)
-            : await provider.CreateForExistingAsync(settings.ProfileId, foundId, ticketId, cancellationToken);
+        Uri ticket;
+        try
+        {
+            ticket = foundId is null
+                ? await provider.CreateAsync(settings.ProfileId, binding.Name, settings.ClientId, ticketId, cancellationToken)
+                : await provider.CreateForExistingAsync(settings.ProfileId, foundId, ticketId, cancellationToken);
+        }
+        catch (SsoProviderException exception) when (exception.Failure == SsoProviderFailure.RateLimited)
+        {
+            await store.ClearRejectedIssuanceAsync(organizationId, ticketId, CancellationToken.None);
+            throw;
+        }
         var delivered = false;
         ProtectedSsoTicket? protectedTicket = null;
         try
@@ -283,6 +292,8 @@ public interface ISsoSetupStore
     Task<DateTimeOffset> TrackIssuedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken);
     /// <summary>Durably queues an undelivered ticket for revocation.</summary>
     Task QueueUnreturnedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken);
+    /// <summary>Clears the matching issuance fence after a confirmed provider rejection.</summary>
+    Task ClearRejectedIssuanceAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken);
     /// <summary>Removes a bounded batch of tickets beyond the provider's maximum usable lifetime.</summary>
     Task DeleteExpiredTicketsAsync(int maximumCount, CancellationToken cancellationToken);
     /// <summary>Returns encrypted tickets that still require revocation.</summary>

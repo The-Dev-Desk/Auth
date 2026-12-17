@@ -99,7 +99,8 @@ its lifecycle and live isolation tests are complete. In particular:
 - Before requesting a ticket, the application records an issuance fence. While
   fenced, the organization cannot request another ticket or activate SSO, and
   its enterprise sign-in routing and API access are blocked. The fence is
-  cleared atomically with encrypted ticket persistence. A lost provider response,
+  cleared atomically with encrypted ticket persistence or after a confirmed
+  Auth0 rate-limit rejection, allowing a retry. A lost provider response,
   process interruption, or persistence failure can leave it in place and
   require operator intervention. Auth0 generates the ticket ID; the application
   cannot reconstruct or revoke a ticket whose response it never received.

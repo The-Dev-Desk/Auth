@@ -123,6 +123,46 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
         Assert.Equal(HttpStatusCode.Conflict, reactivation.StatusCode);
     }
 
+    /// <summary>A confirmed rate limit clears the matching fence and permits a retry.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RateLimitedIssuanceCanBeRetried(bool active)
+    {
+        using var key = RSA.Create(2048);
+        var provider = new SetupProvider();
+        using var factory = CreateFactory(key, new FakeIdentityProvider { Connection = "test-connection" },
+            invitationKeys: new FakeInvitationKeys(), enterpriseSsoEnabled: true, ssoSetupProvider: provider);
+        using var client = CreateClient(factory);
+        var token = Token(key, Guid.NewGuid().ToString("N"));
+        using var response = await Send(client, token, $"sso-rate-limit-{active}", "Rate limited org");
+        var owner = (await response.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var path = $"/v1/organizations/{owner.OrganizationId:D}/sso";
+        if (active)
+        {
+            using var initial = await Mutate(client, HttpMethod.Post, $"{path}/setup", token, owner.OrganizationId, null, null);
+            Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
+            provider.FoundId = $"con_{owner.OrganizationId:N}";
+            provider.Ready = true;
+            using var activation = await Mutate(client, HttpMethod.Post, $"{path}/activate", token, owner.OrganizationId, null, null);
+            Assert.Equal(HttpStatusCode.OK, activation.StatusCode);
+        }
+        provider.BeforeTicket = () => Task.FromException(new SsoProviderException(SsoProviderFailure.RateLimited));
+        using var limited = await Mutate(client, HttpMethod.Post, $"{path}/setup", token, owner.OrganizationId, null, null);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        await using var db = CreateContext();
+        Assert.Null((await db.Set<OrganizationSsoConnection>().AsNoTracking()
+            .SingleAsync(x => x.OrganizationId == owner.OrganizationId)).IssuanceOperationId);
+        if (active)
+        {
+            using var login = await client.GetAsync($"/v1/sso/{owner.OrganizationId:D}");
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        }
+        provider.BeforeTicket = null;
+        using var retry = await Mutate(client, HttpMethod.Post, $"{path}/setup", token, owner.OrganizationId, null, null);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+    }
+
     /// <summary>A lost provider response leaves a durable fence that blocks retries and activation.</summary>
     [Fact]
     public async Task LostTicketResponseBlocksFurtherSetupAndActivation()
@@ -163,6 +203,8 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
             CancellationToken.None);
         await using var scope = factory.Services.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<ISsoSetupStore>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.ClearRejectedIssuanceAsync(owner.OrganizationId, otherId, CancellationToken.None));
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.TrackIssuedTicketAsync(
             new(otherId, owner.OrganizationId, owner.UserId, "ssp_test", protectedTicket), CancellationToken.None));
         Assert.False(await db.Set<OrganizationSsoTicket>().AsNoTracking().AnyAsync(x => x.Id == otherId));
@@ -279,6 +321,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
         var oldAttempt = DateTimeOffset.UtcNow.AddHours(-7);
         pendingTicket.RevocationRequestedAt = oldAttempt;
         pendingTicket.LastRevocationAttemptAt = oldAttempt;
+        pendingTicket.RevocationRequiredAt = null;
         await db.SaveChangesAsync();
         Assert.Contains(await store.FindRevocationCandidatesAsync(100, CancellationToken.None),
             x => x.OrganizationId == owner.OrganizationId);
@@ -654,11 +697,12 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
             if (BeforeTicket is not null) await BeforeTicket();
             return new Uri("https://identity.example.invalid/setup?ticket=secret");
         }
-        public Task<Uri> CreateForExistingAsync(string profileId, string connectionId, Guid operationId, CancellationToken cancellationToken)
+        public async Task<Uri> CreateForExistingAsync(string profileId, string connectionId, Guid operationId, CancellationToken cancellationToken)
         {
             ExistingTicket = true;
             OperationId = operationId;
-            return Task.FromResult(new Uri("https://identity.example.invalid/setup?ticket=secret"));
+            if (BeforeTicket is not null) await BeforeTicket();
+            return new Uri("https://identity.example.invalid/setup?ticket=secret");
         }
         public Task RevokeAsync(string profileId, Uri ticket, CancellationToken cancellationToken)
         {

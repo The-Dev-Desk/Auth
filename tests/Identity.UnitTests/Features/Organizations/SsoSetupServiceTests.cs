@@ -253,6 +253,13 @@ public sealed class SsoSetupServiceTests
             return Task.FromResult(DateTimeOffset.UtcNow);
         }
         public Task DeleteExpiredTicketsAsync(int maximumCount, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ClearRejectedIssuanceAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken)
+        {
+            if (Binding.IssuanceOperationId != operationId)
+                throw new InvalidOperationException("The rejected setup ticket issuance fence is unavailable.");
+            Binding = Binding with { IssuanceOperationId = null };
+            return Task.CompletedTask;
+        }
         public Task QueueUnreturnedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken)
         {
             if (FailQueue) throw new InvalidOperationException("queue unavailable");

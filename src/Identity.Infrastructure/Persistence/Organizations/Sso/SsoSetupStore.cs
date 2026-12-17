@@ -66,6 +66,15 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
         db.ChangeTracker.Clear();
     }
 
+    public async Task ClearRejectedIssuanceAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken)
+    {
+        var cleared = await db.Set<OrganizationSsoConnection>()
+            .Where(x => x.OrganizationId == organizationId && x.IssuanceOperationId == operationId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IssuanceOperationId, (Guid?)null), cancellationToken);
+        if (cleared != 1)
+            throw new InvalidOperationException("The rejected setup ticket issuance fence is unavailable.");
+    }
+
     public Task DeleteExpiredTicketsAsync(int maximumCount, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maximumCount, 1);
@@ -110,7 +119,7 @@ internal sealed class SsoSetupStore(IdentityDbContext db, TimeProvider timeProvi
                   ticket.LastRevocationAttemptAt <= retryBefore) ||
                  (ticket.RevocationRequestedAt != null && ticket.LastRevocationAttemptAt <= ticket.RevocationRequestedAt &&
                   ticket.LastRevocationAttemptAt <= acknowledgedRetryBefore)) &&
-                (ticket.RevocationRequiredAt != null ||
+                (ticket.RevocationRequiredAt != null || ticket.RevocationRequestedAt != null ||
                  !db.Organizations.Any(organization => organization.Id == ticket.OrganizationId && organization.Status == "active") ||
                  !db.Users.Any(user => user.Id == ticket.ActorUserId && user.Status == "active") ||
                  !db.Set<OrganizationSsoConnection>().Any(binding =>
