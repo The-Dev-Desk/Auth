@@ -10,7 +10,9 @@ namespace Identity.Application.Features.Invitations.Accept;
 /// <param name="provider">The source of the trusted identity profile.</param>
 /// <param name="store">The store that applies invitation acceptance.</param>
 /// <param name="timeProvider">The clock used to check expiration.</param>
-public sealed class AcceptInvitationService(IIdentityProvider provider, IInvitationAcceptanceStore store, TimeProvider timeProvider)
+/// <param name="connectionPolicy">The connection isolation policy, when enterprise SSO is enabled.</param>
+public sealed class AcceptInvitationService(IIdentityProvider provider, IInvitationAcceptanceStore store, TimeProvider timeProvider,
+    InvitationConnectionPolicy? connectionPolicy = null)
 {
     /// <summary>Accepts an invitation for a verified provider identity.</summary>
     /// <param name="issuer">The identity provider issuer.</param>
@@ -53,6 +55,10 @@ public sealed class AcceptInvitationService(IIdentityProvider provider, IInvitat
 
             if (invitation is null || !CryptographicOperations.FixedTimeEquals(invitation.TokenHash, tokenHash) ||
                 !string.Equals(invitation.NormalizedEmail, profile.Email.ToUpperInvariant(), StringComparison.Ordinal) || !invitation.OrganizationActive)
+                return new(InvitationAcceptanceStatus.InvalidOrExpired);
+
+            if (connectionPolicy is not null &&
+                !await connectionPolicy.IsAllowedAsync(profile, invitation.OrganizationId, cancellationToken))
                 return new(InvitationAcceptanceStatus.InvalidOrExpired);
 
             var identity = await transaction.ReadIdentityAsync(invitation.OrganizationId, cancellationToken);

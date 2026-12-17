@@ -248,6 +248,23 @@ public sealed class Auth0IdentityProviderTests
         Assert.Equal(2, handler.Calls);
     }
 
+    /// <summary>Uses the provider connection only when the identity is unambiguously unlinked.</summary>
+    [Theory]
+    [InlineData("""[{"connection":"customer-connection"}]""", "customer-connection")]
+    [InlineData("""[{"connection":"database"},{"connection":"customer-connection"}]""", null)]
+    [InlineData("""[{"connection":""}]""", null)]
+    [InlineData("[]", null)]
+    public async Task ProfileConnectionIsUnavailableForLinkedOrInvalidIdentities(string identities, string? expected)
+    {
+        var handler = new Handler(request => Task.FromResult(request.RequestUri!.AbsolutePath == "/oauth/token"
+            ? Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""")
+            : Json(HttpStatusCode.OK, $$"""{"user_id":"auth0|subject","email":"user@example.invalid","email_verified":true,"identities":{{identities}}}""")));
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
+
+        var profile = await provider.GetProfileAsync(Issuer, "auth0|subject", CancellationToken.None);
+        Assert.Equal(expected, profile.Connection);
+    }
+
     /// <summary>Uses the canonical tenant audience while calling both endpoints through the custom issuer.</summary>
     [Fact]
     public async Task CustomDomainUsesCanonicalManagementAudience()

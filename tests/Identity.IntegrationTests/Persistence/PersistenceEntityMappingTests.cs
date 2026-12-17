@@ -20,6 +20,8 @@ public sealed class PersistenceEntityMappingTests
         {
             [typeof(User)] = "Users",
             [typeof(Organization)] = "Organizations",
+            [typeof(OrganizationSsoConnection)] = "OrganizationSsoConnections",
+            [typeof(OrganizationSsoTicket)] = "OrganizationSsoTickets",
             [typeof(Membership)] = "Memberships",
             [typeof(Role)] = "Roles",
             [typeof(Permission)] = "Permissions",

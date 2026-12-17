@@ -9,6 +9,116 @@
 3. Use an Auth0 client SDK and **Universal Login** with the authorization code flow and PKCE for public clients. Request an access token for the API Identifier. Use the **access token**, not an ID token, when calling Identity.
 4. Require verified email before onboarding or invitation acceptance. The backend retrieves the trusted profile from Auth0; client-submitted email or verification flags are not accepted. Configure delivery as described under [managed verification](#optional-managed-verification-handoff).
 
+### Enterprise SSO is not yet supported
+
+Do not enable customer-managed enterprise connections for the Identity SPA
+until organization-to-connection isolation and federated invitation handling
+are implemented and tested. An enterprise identity provider controls its own
+email and verification claims; those claims alone do not prove that the
+identity belongs to the organization that issued an invitation. The SSO setup,
+connection lifecycle, and isolation rollout are not complete.
+Do not turn on `Iam:EnterpriseSsoEnabled` yet. Before any SSO connection is
+enabled, every environment that trusts the same Auth0 tenant must enforce
+compatible connection and client isolation; separate credentials alone do not
+isolate environments. An SSO identity will need an invitation for initial
+registration rather than uninvited organization onboarding. The invitation
+guard checks the email domain against Auth0's current connection aliases, but
+its setup and verification lifecycle has not yet been validated end to end.
+
+An Auth0 self-service profile or setup-ticket client alone does not provide
+that binding. Management API permissions are tenant-wide, including when
+local and development use separate clients in the same Auth0 tenant. Never
+expose client secrets to the SPA or put credentials or setup-ticket URLs in
+logs or source control. Never link existing accounts solely because their
+email addresses match.
+Auth0's ticket TTL limits when the setup link can first be opened; an opened
+assistant session can remain usable for five hours. A short ticket TTL does
+not revoke an already opened session. Domain verification can take longer
+than that session; resuming requires a new ticket for the existing connection.
+
+#### Preparing an Entra test identity
+
+You can use an existing Microsoft Entra tenant without moving your website or
+email hosting. In the Entra admin center, add a domain you own and follow its
+verification instructions. At your current DNS provider, add the TXT record
+Entra supplies, wait for propagation, and verify the domain in Entra. This
+does not require changing nameservers or existing MX records. Domain
+verification alone does not configure SSO or change users' sign-in names.
+
+An eventual test also needs an Entra app registration and a test user allowed
+to sign in. Use the exact redirect URI shown by Auth0 when configuring the
+OIDC connection. Keep the Entra client secret in Auth0's hosted assistant,
+not in this application, its logs, or source control. Confirm the actual
+claims received by Auth0 include a trustworthy email and `email_verified`;
+do not assume Entra emits every claim the self-service profile requires.
+
+#### SSO rollout prerequisites
+
+The current implementation is experimental and must remain disabled until
+its lifecycle and live isolation tests are complete. In particular:
+
+- Apply and verify the SSO database migrations before deploying this API
+  version, even with both SSO flags off. Organization and membership mutation
+  paths use the ticket table to queue revocation. Follow the
+  [controlled migration process](operations.md#controlled-development-migrations)
+  and do not advance the deployment baseline until the database is verified.
+  The deployment workflow changes images, not application settings; verify
+  the effective flags in every environment rather than assuming a deploy turns
+  them off.
+- The separate server-side setup clients need `create:sso_access_tickets` to
+  issue links, `delete:sso_access_tickets` to request their revocation, and
+  `read:connections` to discover connections and check their domains and
+  enabled clients. These permissions apply to the entire Auth0 tenant, not just
+  one application's connections. Connection reads can expose sensitive
+  settings; restrict credential access and logging.
+- `Iam:EnterpriseSsoEnabled` enables the isolation guard, and
+  `Iam:EnterpriseSsoSetupEnabled` additionally exposes setup. Both must stay
+  off for now. Setup requires invitations, a configured database connection,
+  a self-service profile, server-side management credentials, and an allowed
+  SPA client. Never put management credentials in frontend configuration.
+- Disabling SSO requests revocation of tracked setup tickets. If Auth0 rejects
+  the request, application access remains disabled and the administrator must
+  retry; an accepted request does not prove asynchronous revocation is complete.
+  While isolation is enabled, API replicas also periodically retry revocation
+  for tickets whose issuing administrator or organization loses access. This
+  recovery is not instantaneous and depends on a running API, its database,
+  encryption keys, and Auth0. Organization archival, ownership transfers,
+  membership removals, and role changes queue revocation even if access is
+  subsequently restored. Auth0's endpoint requires `delete:sso_access_tickets`;
+  the ticket ID is the sensitive `ticket` parameter in the returned URL. Resolve
+  and live-test the complete lifecycle before use.
+  Setup and activation also reject an in-flight request if the actor's
+  membership or organization version changed while Auth0 was contacted.
+  A disabled binding cannot currently be reactivated. Recovery removes encrypted
+  ticket records in bounded batches after seven days, regardless of revocation
+  acknowledgement. This relies on Auth0's documented maximum five-day ticket
+  TTL and five-hour assistant session lifetime; re-evaluate the retention rule
+  if those limits change. Ticket creation and cleanup use database UTC time.
+  Preserve key versions needed to decrypt records that have not yet expired.
+- Ticket creation and database persistence cannot currently be made atomic.
+  If the API stops after Auth0 issues a ticket but before it is saved, or if
+  ticket encryption or persistence fails, automated recovery may have no
+  record of it. Once saved, a ticket is queued for recovery until the final
+  authorization check and delivery transaction succeed. Undelivered tickets
+  are queued before requesting revocation when encryption and persistence
+  succeed. Treat the remaining gap as an unresolved rollout blocker;
+  investigate with Auth0 before enabling the feature.
+- Deploy compatible isolation to **every** environment and API accepting
+  tokens from the shared tenant before enabling an enterprise connection.
+  Do not roll back to an unguarded version while a connection remains enabled.
+  Application-side disabling alone does not disable the Auth0 connection or
+  terminate provider sessions.
+- Check the current Auth0 plan limits before testing. Application entity limits
+  and enterprise-connection entitlements are separate; an application-limit
+  warning alone does not establish whether an enterprise connection can be
+  created or enabled. Local and hosted development share both tenant limits
+  even when they use different machine-to-machine applications.
+
+See Auth0's [self-service configuration guidance](https://auth0.com/docs/authenticate/enterprise-connections/self-service-enterprise-configuration/manage-self-service-enterprise-config)
+and [ticket revocation API](https://auth0.com/docs/api/management/v2/self-service-profiles/post-revoke),
+and check its [entity limit policy](https://auth0.com/docs/troubleshoot/customer-support/operational-policies/entity-limit-policy)
+and your plan's separate entitlements.
+
 If you configure a hosted-login logo, use a publicly reachable HTTPS image.
 Open the login and signup pages in a browser and confirm the logo loads; an
 expired or missing image URL can leave both pages without branding.

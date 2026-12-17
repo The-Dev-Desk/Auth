@@ -1,11 +1,14 @@
 using System.Security.Cryptography;
+using Identity.Application.Features.Invitations.Accept;
 
 namespace Identity.Application.Features.Invitations.Prepare;
 
 /// <summary>Validates an invitation before providing authentication guidance.</summary>
 /// <param name="store">The invitation preparation store.</param>
 /// <param name="lookup">The connection-scoped account lookup.</param>
-public sealed class PrepareInvitationService(IInvitationPreparationStore store, IInvitationAccountLookup lookup)
+/// <param name="connectionPolicy">The connection isolation policy, when enterprise SSO is enabled.</param>
+public sealed class PrepareInvitationService(IInvitationPreparationStore store, IInvitationAccountLookup lookup,
+    InvitationConnectionPolicy? connectionPolicy = null)
 {
     /// <summary>Validates the secret and checks the account status.</summary>
     /// <param name="token">The invitation token.</param>
@@ -23,7 +26,20 @@ public sealed class PrepareInvitationService(IInvitationPreparationStore store, 
                 return null;
 
             if (invitation.AlreadyAccepted)
-                return new PreparedInvitation(null, InvitationAccountStatus.Accepted);
+            {
+                var acceptedConnection = connectionPolicy is null ? null :
+                    await connectionPolicy.FindEnterpriseConnectionAsync(invitation.OrganizationId, cancellationToken);
+                return new PreparedInvitation(null, InvitationAccountStatus.Accepted, acceptedConnection);
+            }
+
+            if (connectionPolicy is not null)
+            {
+                if (invitation.OrganizationId == Guid.Empty)
+                    throw new InvalidOperationException("The invitation has no organization.");
+                var connection = await connectionPolicy.FindEnterpriseConnectionAsync(invitation.OrganizationId, cancellationToken);
+                if (connection is not null)
+                    return new PreparedInvitation(invitation.Email, InvitationAccountStatus.Unknown, connection);
+            }
 
             var accountStatus = await lookup.FindAsync(invitation.Email, cancellationToken);
             if (accountStatus == InvitationAccountStatus.Accepted)
@@ -40,4 +56,5 @@ public sealed class PrepareInvitationService(IInvitationPreparationStore store, 
 /// <summary>Provides authentication guidance for a validated invitation.</summary>
 /// <param name="Email">The invited email.</param>
 /// <param name="AccountStatus">The account lookup result.</param>
-public sealed record PreparedInvitation(string? Email, InvitationAccountStatus AccountStatus);
+/// <param name="SsoConnection">The active enterprise connection, if available.</param>
+public sealed record PreparedInvitation(string? Email, InvitationAccountStatus AccountStatus, string? SsoConnection = null);

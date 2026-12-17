@@ -8,13 +8,14 @@ import { ErrorAlert } from '../../shared/ErrorAlert'
 import { pendingRequest } from '../../shared/idempotency'
 import { delegableRoles } from './delegableRoles'
 import { roleLabel } from './roleLabel'
+import { SsoSetup } from './SsoSetup'
 import { usePagedSearch } from './usePagedSearch'
 
 type Membership = { id: string; userId: string; role: string; isActive: boolean; version: number }
 type VersionedOrganization = { id: string; name: string; version: number }
 type Invitation = { id: string; email: string; role: string; expiresAt: string; status: string; version: number }
 type AuditRecord = { id: string; action: string; actorType: string; actorId: string; targetType: string; targetId: string; occurredAt: string; reason: string | null }
-type AdminProps = { api: ApiRequest; subject: string; organization: Organization; roles: Role[]; permissions: string[]; users: TenantUser[]; invitationsEnabled: boolean }
+type AdminProps = { api: ApiRequest; subject: string; organization: Organization; roles: Role[]; permissions: string[]; users: TenantUser[]; invitationsEnabled: boolean; ssoSetupEnabled?: boolean }
 export type AdminSection = 'invitations' | 'settings' | 'activity'
 type Action = { path: string; method: 'POST' | 'PATCH' | 'DELETE'; version: number; body?: object }
 
@@ -147,7 +148,7 @@ export function MemberTable({ api, subject, organization, roles, permissions, us
   )
 }
 
-function OrganizationSettings({ api, subject, organization, permissions }: AdminProps) {
+function OrganizationSettings({ api, subject, organization, permissions, ssoSetupEnabled }: AdminProps) {
   const navigate = useNavigate()
   const [name, setName] = useState(organization.name)
   const [nameVersion, setNameVersion] = useState<number | null>(null)
@@ -199,6 +200,7 @@ function OrganizationSettings({ api, subject, organization, permissions }: Admin
               }} slotProps={{ htmlInput: { maxLength: 200 } }} />
               <Button type="submit" variant="contained" sx={{ alignSelf: 'flex-start' }} disabled={action.isPending || !name.trim() || nameVersion === null}>Save organization name</Button>
             </Stack>
+            {ssoSetupEnabled && <SsoSetup api={api} subject={subject} organizationId={organization.id} />}
             {organization.role === 'Owner' && (
               <>
                 <Divider flexItem />

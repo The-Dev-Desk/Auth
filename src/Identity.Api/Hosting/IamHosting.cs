@@ -20,6 +20,7 @@ using Identity.Application.Features.Organizations;
 using Identity.Application.Features.Organizations.Create;
 using Identity.Application.Features.Organizations.TransferOwnership;
 using Identity.Application.Features.Organizations.Update;
+using Identity.Application.Features.Organizations.Sso;
 using Identity.Application.Identity;
 using Identity.Auth0;
 using Identity.Infrastructure.Persistence;
@@ -77,6 +78,15 @@ internal static class IamHosting
         builder.Services.AddApiDatabase(connectionString);
         builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("database", timeout: TimeSpan.FromSeconds(4));
         builder.Services.AddScoped<OnboardingService>();
+        if (builder.Configuration.GetValue<bool>("Iam:EnterpriseSsoSetupEnabled") &&
+            !builder.Configuration.GetValue<bool>("Iam:EnterpriseSsoEnabled"))
+            throw new InvalidOperationException("Enterprise SSO setup requires enterprise SSO isolation.");
+        if (builder.Configuration.GetValue<bool>("Iam:EnterpriseSsoEnabled"))
+        {
+            if (!builder.Configuration.GetValue<bool>("Iam:InvitationsEnabled"))
+                throw new InvalidOperationException("Enterprise SSO requires invitation workflows.");
+            builder.Services.AddSingleton(new OnboardingConnectionPolicy(Required(builder.Configuration, "Iam:Auth0InvitationConnection")));
+        }
         builder.Services.AddScoped<OwnershipTransferService>();
         builder.Services.AddScoped<CreateOrganizationService>();
         builder.Services.AddScoped<UpdateOrganizationService>();
@@ -100,6 +110,32 @@ internal static class IamHosting
             builder.Services.AddInvitationDatabase();
             builder.Services.AddScoped<CreateInvitationService>();
             builder.Services.AddScoped<AcceptInvitationService>();
+            if (builder.Configuration.GetValue<bool>("Iam:EnterpriseSsoEnabled"))
+            {
+                var databaseConnection = Required(builder.Configuration, "Iam:Auth0InvitationConnection");
+                var ssoSettings = new Auth0Settings(Required(builder.Configuration, "Iam:Issuer"),
+                    Required(builder.Configuration, "Iam:EnterpriseSsoClientId"),
+                    Required(builder.Configuration, "Iam:EnterpriseSsoClientSecret"),
+                    builder.Configuration["Iam:Auth0ManagementIssuer"]);
+                builder.Services.AddSingleton<Auth0SelfServiceTickets>(_ => new Auth0SelfServiceTickets(ssoSettings));
+                builder.Services.AddSingleton<IEnterpriseConnectionDomains>(provider => provider.GetRequiredService<Auth0SelfServiceTickets>());
+                builder.Services.AddSingleton<ISsoSetupProvider>(provider => provider.GetRequiredService<Auth0SelfServiceTickets>());
+                builder.Services.AddSingleton<ISsoTicketProtector, SsoTicketProtector>();
+                builder.Services.AddScoped<SsoTicketRevocationService>();
+                builder.Services.AddHostedService<SsoTicketRecoveryWorker>();
+                if (builder.Configuration.GetValue<bool>("Iam:EnterpriseSsoSetupEnabled"))
+                {
+                    var clientId = Required(builder.Configuration, "Iam:EnterpriseSsoSpaClientId");
+                    var allowedClients = builder.Configuration.GetSection("Iam:TenantMfaAllowedClients").Get<string[]>() ?? [];
+                    if (!allowedClients.Contains(clientId, StringComparer.Ordinal))
+                        throw new InvalidOperationException("The enterprise SSO SPA must be an allowed human client.");
+                    builder.Services.AddSingleton(new SsoSetupSettings(Required(builder.Configuration, "Iam:EnterpriseSsoProfileId"), clientId));
+                    builder.Services.AddScoped<SsoSetupService>();
+                }
+                builder.Services.AddScoped(provider => new InvitationConnectionPolicy(
+                    provider.GetRequiredService<IInvitationConnectionLookup>(),
+                    provider.GetRequiredService<IEnterpriseConnectionDomains>(), databaseConnection));
+            }
             builder.Services.AddSingleton<Auth0IdentityProvider>();
             builder.Services.AddSingleton<IInvitationAccountLookup, InvitationAccountLookup>();
             builder.Services.AddScoped<PrepareInvitationService>();

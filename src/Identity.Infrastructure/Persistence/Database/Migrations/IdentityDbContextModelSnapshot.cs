@@ -364,6 +364,113 @@ namespace Identity.Infrastructure.Persistence.Database.Migrations
                     b.ToTable("OrganizationDeletionMarkers", (string)null);
                 });
 
+            modelBuilder.Entity("Identity.Infrastructure.Persistence.Entities.OrganizationSsoConnection", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ConnectionId")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("ConnectionName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
+                    b.HasKey("OrganizationId");
+
+                    b.HasIndex("ConnectionId")
+                        .IsUnique()
+                        .HasFilter("[ConnectionId] IS NOT NULL");
+
+                    b.HasIndex("ConnectionName")
+                        .IsUnique();
+
+                    b.ToTable("OrganizationSsoConnections", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_OrganizationSsoConnections_ActiveId", "[Status] <> N'active' OR [ConnectionId] IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_OrganizationSsoConnections_Status", "[Status] IN (N'pending', N'active', N'disabled') AND DATALENGTH([Status]) = DATALENGTH(RTRIM([Status]))");
+                        });
+                });
+
+            modelBuilder.Entity("Identity.Infrastructure.Persistence.Entities.OrganizationSsoTicket", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Ciphertext")
+                        .IsRequired()
+                        .HasColumnType("varbinary(2048)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("KeyVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset?>("LastRevocationAttemptAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("Nonce")
+                        .IsRequired()
+                        .HasColumnType("varbinary(12)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ProfileId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTimeOffset?>("RevocationRequestedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("RevocationRequiredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("Tag")
+                        .IsRequired()
+                        .HasColumnType("varbinary(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "ActorUserId");
+
+                    b.ToTable("OrganizationSsoTickets", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_OrganizationSsoTickets_Ciphertext", "DATALENGTH([Ciphertext]) BETWEEN 1 AND 2048");
+
+                            t.HasCheckConstraint("CK_OrganizationSsoTickets_KeyVersion", "LTRIM(RTRIM([KeyVersion])) <> N''");
+
+                            t.HasCheckConstraint("CK_OrganizationSsoTickets_Nonce", "DATALENGTH([Nonce]) = 12");
+
+                            t.HasCheckConstraint("CK_OrganizationSsoTickets_Tag", "DATALENGTH([Tag]) = 16");
+                        });
+                });
+
             modelBuilder.Entity("Identity.Infrastructure.Persistence.Entities.OutboxSecret", b =>
                 {
                     b.Property<Guid>("MessageId")
@@ -916,6 +1023,15 @@ namespace Identity.Infrastructure.Persistence.Database.Migrations
                         .WithMany()
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Identity.Infrastructure.Persistence.Entities.OrganizationSsoConnection", b =>
+                {
+                    b.HasOne("Identity.Infrastructure.Persistence.Entities.Organization", null)
+                        .WithOne()
+                        .HasForeignKey("Identity.Infrastructure.Persistence.Entities.OrganizationSsoConnection", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

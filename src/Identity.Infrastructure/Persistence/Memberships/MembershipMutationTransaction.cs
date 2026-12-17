@@ -47,6 +47,7 @@ internal sealed class MembershipMutationTransaction(IdentityDbContext db, IDbCon
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             EXEC dbo.usp_RemoveMembership @OrganizationId={membership.OrganizationId}, @MembershipId={membership.Id}, @ExpectedVersion={expectedVersion};
             """, cancellationToken);
+        await RequireSsoTicketRevocationAsync(membership, cancellationToken);
         db.Add(AuditRecords.ForUser(membership.OrganizationId, actorUserId, "membership.removed", "membership", membership.Id,
             timeProvider.GetUtcNow(), correlationId,
             beforeJson: AuditRecords.Serialize(new { userId = membership.UserId, role = membership.RoleCode })));
@@ -61,12 +62,22 @@ internal sealed class MembershipMutationTransaction(IdentityDbContext db, IDbCon
             EXEC dbo.usp_ChangeMembershipRole @OrganizationId={membership.OrganizationId}, @MembershipId={membership.Id},
                 @ExpectedVersion={expectedVersion}, @RoleCode={roleCode};
             """, cancellationToken);
+        await RequireSsoTicketRevocationAsync(membership, cancellationToken);
         db.Add(AuditRecords.ForUser(membership.OrganizationId, actorUserId, "membership.role_changed", "membership", membership.Id,
             timeProvider.GetUtcNow(), correlationId,
             beforeJson: AuditRecords.Serialize(new { role = membership.RoleCode }),
             afterJson: AuditRecords.Serialize(new { role = roleCode })));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    private async Task RequireSsoTicketRevocationAsync(DomainMembership membership, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        await db.Set<OrganizationSsoTicket>()
+            .Where(x => x.OrganizationId == membership.OrganizationId && x.ActorUserId == membership.UserId &&
+                x.RevocationRequestedAt == null && x.RevocationRequiredAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevocationRequiredAt, now), cancellationToken);
     }
 
     /// <inheritdoc />

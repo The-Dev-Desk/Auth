@@ -58,7 +58,7 @@ public sealed class Auth0IdentityProvider : IIdentityProvider, IVerificationEmai
             var token = await tokens.GetAsync(cancellationToken);
 
             using var profileRequest = new HttpRequestMessage(HttpMethod.Get,
-                $"api/v2/users/{Uri.EscapeDataString(subject)}?fields=user_id,email,email_verified,name,nickname&include_fields=true");
+                $"api/v2/users/{Uri.EscapeDataString(subject)}?fields=user_id,email,email_verified,name,nickname,identities&include_fields=true");
             profileRequest.Options.Set(SensitiveRequestKey, true);
             profileRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             using var profileResponse = await client.SendAsync(profileRequest, cancellationToken);
@@ -79,7 +79,9 @@ public sealed class Auth0IdentityProvider : IIdentityProvider, IVerificationEmai
             var name = !string.IsNullOrWhiteSpace(profile.Name) ? profile.Name :
                 !string.IsNullOrWhiteSpace(profile.Nickname) ? profile.Nickname : profile.Email;
 
-            return new IdentityProfile(issuer, subject, profile.Email, profile.EmailVerified == true, name);
+            var connection = profile.Identities is [{ Connection: { } single }] &&
+                !string.IsNullOrWhiteSpace(single) ? single : null;
+            return new IdentityProfile(issuer, subject, profile.Email, profile.EmailVerified == true, name, connection);
         }
         catch (HttpRequestException)
         {
@@ -317,7 +319,8 @@ public sealed class Auth0IdentityProvider : IIdentityProvider, IVerificationEmai
         [property: JsonPropertyName("email")] string? Email,
         [property: JsonPropertyName("email_verified")] bool? EmailVerified,
         [property: JsonPropertyName("name")] string? Name,
-        [property: JsonPropertyName("nickname")] string? Nickname);
+        [property: JsonPropertyName("nickname")] string? Nickname,
+        [property: JsonPropertyName("identities")] AccountLookupIdentity?[]? Identities);
 
     private sealed record VerificationTicketResponse([property: JsonPropertyName("ticket")] string? Ticket);
 

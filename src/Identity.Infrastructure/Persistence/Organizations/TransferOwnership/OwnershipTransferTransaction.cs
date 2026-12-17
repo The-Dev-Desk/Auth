@@ -60,6 +60,11 @@ internal sealed class OwnershipTransferTransaction(IdentityDbContext db, IDbCont
             EXEC dbo.usp_TransferOwnership @OrganizationId={organizationId}, @CurrentOwnerUserId={actorUserId},
                 @TargetUserId={targetUserId}, @ExpectedVersion={expectedVersion};
             """, cancellationToken);
+        var now = timeProvider.GetUtcNow();
+        await db.Set<OrganizationSsoTicket>()
+            .Where(x => x.OrganizationId == organizationId && (x.ActorUserId == actorUserId || x.ActorUserId == targetUserId) &&
+                x.RevocationRequestedAt == null && x.RevocationRequiredAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevocationRequiredAt, now), cancellationToken);
         var version = await db.Set<Organization>().AsNoTracking()
             .Where(x => x.Id == organizationId).Select(x => x.Version).SingleAsync(cancellationToken);
         db.Add(AuditRecords.ForUser(organizationId, actorUserId, "organization.ownership_transferred", "organization", organizationId,

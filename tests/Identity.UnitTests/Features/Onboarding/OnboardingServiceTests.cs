@@ -48,6 +48,24 @@ public sealed class OnboardingServiceTests
         Assert.Equal(store.Response, result);
     }
 
+    /// <summary>Requires an invitation before an enterprise identity can create an application user.</summary>
+    [Theory]
+    [InlineData("customer-connection", false)]
+    [InlineData(null, false)]
+    [InlineData("database", true)]
+    public async Task EnterpriseOnboardingCannotClaimUninvitedEmails(string? connection, bool allowed)
+    {
+        var store = new RecordingStore();
+        var service = new OnboardingService(new Provider(Profile with { Connection = connection }), store,
+            new OnboardingConnectionPolicy("database"));
+        if (allowed)
+            await service.CreateOrganizationAsync(Profile.Issuer, Profile.Subject, "Acme", "key", "correlation");
+        else
+            await Assert.ThrowsAsync<InvitationRequiredException>(() =>
+                service.CreateOrganizationAsync(Profile.Issuer, Profile.Subject, "Acme", "key", "correlation"));
+        Assert.Equal(allowed ? 1 : 0, store.Calls);
+    }
+
     private sealed class Provider(IdentityProfile profile) : IIdentityProvider
     {
         /// <inheritdoc />

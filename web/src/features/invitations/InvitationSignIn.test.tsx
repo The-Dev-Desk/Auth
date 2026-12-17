@@ -56,6 +56,19 @@ it('offers a choice when account status is inconclusive', async () => {
   })
 })
 
+it('routes SSO sign-in to the validated invitation connection', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(
+    JSON.stringify({ email: 'member@example.test', accountStatus: 'unknown', ssoConnection: 'customer-connection' }),
+    { status: 200 },
+  ))
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with SSO' }))
+  expect(auth.loginWithRedirect).toHaveBeenCalledWith({
+    appState: { returnTo: '/invitations/accept' },
+    authorizationParams: { login_hint: 'member@example.test', connection: 'customer-connection' },
+  })
+})
+
 it('allows sign-in for an already accepted invitation without disclosing an email', async () => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(
     JSON.stringify({ email: null, accountStatus: 'accepted' }), { status: 200 },
@@ -68,6 +81,18 @@ it('allows sign-in for an already accepted invitation without disclosing an emai
   expect(auth.loginWithRedirect).toHaveBeenCalledWith({
     appState: { returnTo: '/invitations/accept' },
     authorizationParams: { prompt: 'login' },
+  })
+})
+
+it('allows SSO sign-in for an already accepted invitation without disclosing an email', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(
+    JSON.stringify({ email: null, accountStatus: 'accepted', ssoConnection: 'customer-connection' }), { status: 200 },
+  ))
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with SSO' }))
+  expect(auth.loginWithRedirect).toHaveBeenCalledWith({
+    appState: { returnTo: '/invitations/accept' },
+    authorizationParams: { prompt: 'login', connection: 'customer-connection' },
   })
 })
 

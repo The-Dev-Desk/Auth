@@ -13,6 +13,7 @@ export function InvitationSignIn() {
   const preparation = useInvitationPreparation()
   const email = preparation.data?.email
   const status = preparation.data?.accountStatus
+  const ssoConnection = preparation.data && 'ssoConnection' in preparation.data ? preparation.data.ssoConnection : undefined
   useEffect(() => {
     if (!email || (status !== 'existing' && status !== 'new') || started.current) return
     started.current = true
@@ -27,7 +28,7 @@ export function InvitationSignIn() {
     }).catch(() => { setSignInError(true); setRedirecting(false) })
   }, [email, loginWithRedirect, status])
 
-  const start = async (signup: boolean) => {
+  const start = async (signup: boolean, connection?: string) => {
     setSignInError(false)
     setRedirecting(true)
     try {
@@ -37,6 +38,7 @@ export function InvitationSignIn() {
           ...(email ? { login_hint: email } : {}),
           ...(signup ? { screen_hint: 'signup' } : {}),
           ...(status === 'accepted' ? { prompt: 'login' } : {}),
+          ...(connection ? { connection } : {}),
         },
       })
     } catch {
@@ -54,6 +56,7 @@ export function InvitationSignIn() {
       <Typography component="h1" variant="h4">Invitation already accepted</Typography>
       <Typography>Sign in with the account that accepted this invitation to continue.</Typography>
       {signInError && <Alert severity="error">Unable to continue. Please try again.</Alert>}
+      {ssoConnection && <Button variant="contained" size="large" onClick={() => void start(false, ssoConnection)}>Sign in with SSO</Button>}
       <Button variant="contained" size="large" onClick={() => void start(false)}>Sign in</Button>
     </Stack>
   )
@@ -64,6 +67,7 @@ export function InvitationSignIn() {
       {preparation.isError && <Alert severity="warning">We couldn’t check your invitation right now. You can try signing in or creating an account; the invitation will be checked before joining.</Alert>}
       {signInError && <Alert severity="error">Unable to continue. Please try again.</Alert>}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+        {ssoConnection && <Button variant="contained" size="large" onClick={() => void start(false, ssoConnection)}>Sign in with SSO</Button>}
         <Button variant="contained" size="large" onClick={() => void start(false)}>Sign in</Button>
         <Button variant="outlined" size="large" onClick={() => void start(true)}>Create account</Button>
       </Stack>

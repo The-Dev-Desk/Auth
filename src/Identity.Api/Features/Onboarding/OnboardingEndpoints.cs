@@ -65,6 +65,10 @@ internal static class OnboardingEndpoints
         {
             return ApiProblems.Create(403, "identity-not-verified", "Verified email required");
         }
+        catch (InvitationRequiredException)
+        {
+            return ApiProblems.Create(403, "invitation-required", "An invitation is required");
+        }
         catch (IdentityAlreadyRegisteredException)
         {
             return ApiProblems.Create(409, "identity-already-registered", "Identity already registered");

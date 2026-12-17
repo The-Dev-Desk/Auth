@@ -16,6 +16,7 @@ using Identity.Application.Features.Organizations.Create;
 using Identity.Application.Features.Organizations.Recovery;
 using Identity.Application.Features.Organizations.TransferOwnership;
 using Identity.Application.Features.Organizations.Update;
+using Identity.Application.Features.Organizations.Sso;
 using Identity.Application.Features.Users;
 using Identity.Application.Features.Users.Current;
 using Identity.Application.Operations;
@@ -41,6 +42,7 @@ using Identity.Infrastructure.Persistence.Organizations.Create;
 using Identity.Infrastructure.Persistence.Organizations.Recovery;
 using Identity.Infrastructure.Persistence.Organizations.TransferOwnership;
 using Identity.Infrastructure.Persistence.Organizations.Update;
+using Identity.Infrastructure.Persistence.Organizations.Sso;
 using Identity.Infrastructure.Persistence.ProviderLogs;
 using Identity.Infrastructure.Persistence.Users;
 using Microsoft.EntityFrameworkCore;
@@ -85,6 +87,9 @@ public static class DatabasePersistenceRegistration
     {
         services.AddScoped<IInvitationCreationStore, InvitationCreationStore>();
         services.AddScoped<IInvitationAcceptanceStore, InvitationAcceptanceStore>();
+        services.AddScoped<IInvitationConnectionLookup, InvitationConnectionLookup>();
+        services.AddScoped<ISsoSetupStore, SsoSetupStore>();
+        services.AddScoped<IEnterpriseIdentityAccess, EnterpriseIdentityAccess>();
         services.AddScoped<IInvitationPreparationStore, InvitationPreparationStore>();
         services.AddScoped<IInvitationRevocationStore, InvitationRevocationStore>();
         services.AddScoped<IInvitationResendStore, InvitationResendStore>();

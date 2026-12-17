@@ -105,14 +105,21 @@ public class Program
             app.UseRateLimiter();
             if (builder.Configuration.GetValue("Iam:SharedRateLimitingEnabled", false))
                 app.UseMiddleware<SharedRateLimitMiddleware>();
+            if (builder.Configuration.GetValue<bool>("Iam:EnterpriseSsoEnabled"))
+                app.UseMiddleware<EnterpriseIdentityGuardMiddleware>();
             app.MapOnboarding();
             app.MapCurrentUser();
             if (builder.Configuration.GetValue<bool>("Iam:ManagedVerificationEnabled"))
                 app.MapVerificationHandoffs();
             app.MapOrganizations();
             app.MapOrganizationMutations();
+            if (builder.Configuration.GetValue<bool>("Iam:EnterpriseSsoEnabled"))
+                app.MapSsoLogin();
+            if (builder.Configuration.GetValue<bool>("Iam:EnterpriseSsoSetupEnabled"))
+                app.MapSsoSetup();
             var accountDeletionMapped = accountDeletionEnabled && app.MapDevelopmentAccountDeletion();
-            app.MapCatalog(invitationsEnabled, accountDeletionMapped, deletionRuntime);
+            app.MapCatalog(invitationsEnabled, accountDeletionMapped, deletionRuntime,
+                builder.Configuration.GetValue<bool>("Iam:EnterpriseSsoSetupEnabled"));
             app.MapTenantUsers();
             app.MapMemberships();
             app.MapAudit();

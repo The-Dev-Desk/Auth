@@ -39,6 +39,28 @@ public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTest
             path: $"/v1/memberships/{Guid.NewGuid():D}")).Status);
     }
 
+    /// <summary>Applies shared quotas before the enterprise client guard across replicas.</summary>
+    [Fact]
+    public async Task SharedBudgetAndEnterpriseClientGuardBothApply()
+    {
+        using var key = RSA.Create(2048);
+        var hashKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        using var baseOne = CreateFactory(key, new FakeIdentityProvider(), authenticatedLimit: 2,
+            invitationKeys: new FakeInvitationKeys(), enterpriseSsoEnabled: true);
+        using var baseTwo = CreateFactory(key, new FakeIdentityProvider(), authenticatedLimit: 2,
+            invitationKeys: new FakeInvitationKeys(), enterpriseSsoEnabled: true);
+        using var one = Configure(baseOne, hashKey, "100");
+        using var two = Configure(baseTwo, hashKey, "100");
+        _ = one.Server;
+        _ = two.Server;
+        await PrepareWindowAsync();
+        var token = Token(key, Guid.NewGuid().ToString("N"), clientId: "untrusted-client");
+
+        Assert.Equal(403, (await SendAsync(one, "198.51.100.1", token)).Status);
+        Assert.Equal(403, (await SendAsync(two, "198.51.100.1", token)).Status);
+        Assert.Equal(429, (await SendAsync(one, "198.51.100.1", token)).Status);
+    }
+
     /// <summary>Enforces a subject budget even when a caller changes source and replica.</summary>
     [Fact]
     public async Task AuthenticatedSubjectCannotBypassQuotaByChangingSource()
