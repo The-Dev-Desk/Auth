@@ -47,7 +47,7 @@ public sealed class MembershipMutationServiceTests
         var removal = await Assert.ThrowsAnyAsync<ArgumentException>(async () => await new RemoveMembershipService(fake)
             .RemoveAsync(new(issuer, subject, organizationId, membershipId, version, "test")));
         var roleChange = await Assert.ThrowsAnyAsync<ArgumentException>(async () => await new ChangeMembershipRoleService(fake)
-            .ChangeAsync(new(issuer, subject, organizationId, membershipId, RoleCodes.User, version, "test")));
+            .ChangeAsync(new(issuer, subject, organizationId, membershipId, RoleCodes.Member, version, "test")));
 
         Assert.Equal(field, removal.ParamName);
         Assert.Equal(field, roleChange.ParamName);
@@ -141,7 +141,7 @@ public sealed class MembershipMutationServiceTests
             case "owner-role": role = RoleCodes.Owner; break;
             case "owner-membership": fake.State = new MembershipState(new Membership(fake.MemberId, fake.OrganizationId, fake.UserId, RoleCodes.Owner, true), 3); break;
             case "grants": fake.RolePermissions = [PermissionCodes.Tenant.OrganizationWrite]; break;
-            case "unchanged": role = RoleCodes.User; break;
+            case "unchanged": role = RoleCodes.Member; break;
         }
 
         var result = await new ChangeMembershipRoleService(fake).ChangeAsync(new("issuer", "subject", fake.OrganizationId, fake.MemberId, role, version, "test"));

@@ -11,7 +11,26 @@ bearer credentials and do not grant membership. Tenant routes additionally
 require `X-Tenant-Id`; the header selects a tenant and does **not** grant access.
 Bearer authentication also checks the current local account status: a linked
 disabled account is rejected even when its token has not expired. A provider
-identity not yet linked to an account may still access onboarding.
+identity not yet linked to an account may still register, onboard, or accept
+an invitation.
+
+`POST /v1/me/registration` creates or retrieves the authenticated verified
+account without an organization. It uses the trusted provider profile, is
+safe to retry, and does not link identities by email. A pending initial
+organization attempt must be resumed or cancelled first. This endpoint is
+rate-limited and may return `403` for an unverified identity or a restricted
+connection, `409` for an email conflict or pending attempt, and `503` when
+the identity provider is unavailable.
+
+When enabled, `GET /v1/me/display-name` and `PUT /v1/me/display-name`
+read and update the current account's Auth0-backed display name. PUT accepts
+`{"displayName":"Example name"}`, trims whitespace, and rejects empty names,
+control characters, and values longer than 100 UTF-16 code units. The target
+is derived from the bearer token; client-supplied identity fields are ignored.
+These operations require an active local account and are rate-limited.
+`GET /v1/capabilities` reports `displayName`; disabled or unavailable provider
+access returns `503`. Updates are last-write-wins across clients. A failed or
+interrupted request may have reached the provider; read again before retrying.
 
 | Header | When to supply it |
 |---|---|
@@ -37,7 +56,7 @@ $createHeaders['Idempotency-Key'] = 'first-organization-setup'
 $created = Invoke-RestMethod -Method Post -Uri "$baseUri/v1/onboarding/organizations" -Headers $createHeaders -ContentType 'application/json' -Body '{"organizationName":"Example organization"}'
 ```
 
-The response includes `userId`, `organizationId`, and `membershipId`. Onboarding creates the user, trusted external-identity mapping, organization, owner membership, audit, and idempotency result atomically. The same key and request replay the result; changing the request with that key conflicts. A registered user creates further organizations through `POST /v1/organizations`, not repeated onboarding with a new key. This endpoint permits any active registered user to create an independent organization, including an existing member; the marketing entry point and Owner-only portal shortcut are presentation choices, not API authorization boundaries.
+The response includes `userId`, `organizationId`, and `membershipId`. Onboarding creates the user, trusted external-identity mapping, organization, owner membership, audit, and idempotency result atomically. The same key and request replay the result; changing the request with that key conflicts. A registered user creates organizations through `POST /v1/organizations`, not repeated onboarding with a new key. Any active registered user, including an existing member, can create an independent organization.
 
 #### Recoverable organization creation
 
@@ -65,11 +84,9 @@ records. The worker's normal idempotency cleanup deletes expired records when
 it runs, so retention can exceed 30 days if cleanup is delayed.
 
 After expiry, automatic recovery is unavailable: check accessible and archived
-organizations before starting again. Legacy direct creation requests remain
-supported and do not participate in this coordination; clients must opt in by
-using attempt keys. Keys beginning `organization-attempt.` are reserved for
-this protocol. Rolling out older API instances alongside this version can
-defeat fencing and must be avoided.
+organizations before starting again. Direct creation requests do not participate
+in this coordination; clients must use attempt keys for recoverable creation.
+Keys beginning `organization-attempt.` are reserved for this protocol.
 
 ### 2. Discover and select a tenant
 
@@ -85,8 +102,8 @@ $organizationResponse = Invoke-WebRequest -Uri $organizationUri -Headers $tenant
 Discovery and onboarding are pre-tenant exceptions; they do not authorize access to other tenants. Current user status, organization status, membership, permission, and required MFA are checked server-side.
 
 `GET /v1/me` includes `ownsOrganization`, true when the user owns an active or
-archived organization. This is used to show an in-app creation shortcut; it does
-not confer tenant permissions or restrict the public creation entry point.
+archived organization. It does not confer tenant permissions or restrict
+organization creation.
 
 ### 3. Update using the current ETag
 
@@ -98,7 +115,8 @@ $updated = Invoke-RestMethod -Method Patch -Uri $organizationUri -Headers $updat
 
 A stale version returns `412`; a missing required precondition returns `428`. Read current state before retrying a versioned mutation, especially after an uncertain network failure. Archiving blocks tenant access but preserves ownership, memberships, and audit.
 
-User names are not stored or exposed. The tenant-user name update endpoint has been removed.
+Display names are not stored in the application database or exposed through
+tenant-user endpoints. The tenant-user name update endpoint has been removed.
 The name-removal migration permanently deletes stored names and cannot be rolled back;
 back up the database before applying it.
 
@@ -114,7 +132,7 @@ After enabling invitations and verifying worker access:
 
 ```powershell
 $roles = Invoke-RestMethod -Uri "$baseUri/v1/roles" -Headers $tenantHeaders
-$role = $roles | Where-Object { $_.code -eq 'User' }
+$role = $roles | Where-Object { $_.code -eq 'Member' }
 $invitationHeaders = $tenantHeaders.Clone()
 $invitationHeaders['Idempotency-Key'] = 'invite-example-user'
 $body = @{ email = 'invited-user@example.com'; roleId = $role.id; expiresAt = [DateTimeOffset]::UtcNow.AddDays(1).ToString('O') } | ConvertTo-Json
@@ -122,6 +140,11 @@ $invitation = Invoke-RestMethod -Method Post -Uri "$baseUri/v1/invitations" -Hea
 ```
 
 Expiry must be in the future and no more than seven days away. Invitations cannot assign `Owner`, and grants cannot exceed the actor's current permissions. Creation returns metadata, not the secret. The worker emails the acceptance link; acceptance requires a matching provider-verified identity. Use the returned/current ETag when revoking an invitation.
+
+The active catalog contains `Owner`, `Admin`, and `Member`. The old
+`Manager`, `User`, and `ReadOnly` roles are not returned or assignable. See
+[migration precautions](operations.md#azure-infrastructure) before upgrading
+or rolling back a database.
 
 For a valid pending invitation, preparation returns its organization name along
 with authentication guidance so the recipient can review it before accepting.
@@ -132,7 +155,7 @@ An accepted invitation does not disclose its organization name or invited email.
 | Area | Routes |
 |---|---|
 | Onboarding | `POST /v1/onboarding/organizations`; `GET/POST /v1/organization-creation-attempt`; `DELETE /v1/organization-creation-attempt/{key}` |
-| Current user | `GET /v1/me`, `GET /v1/me/organizations`, `GET /v1/me/organizations/{organizationId}`, `GET /v1/me/archived-organizations`, `POST /v1/me/verification-email`, optional `POST /v1/me/verification-handoff`, optional `DELETE /v1/me` |
+| Current user | `GET /v1/me`, `POST /v1/me/registration`, `GET/PUT /v1/me/display-name`, `GET /v1/me/organizations`, `GET /v1/me/organizations/{organizationId}`, `GET /v1/me/archived-organizations`, optional `POST /v1/me/verification-handoff`, optional `DELETE /v1/me` |
 | Verification | Optional `POST /v1/verification-handoffs/resolve` |
 | Organizations | `POST /v1/organizations`; `GET/PATCH /v1/organizations/{organizationId}`; `POST .../{organizationId}/archive`; `POST .../{organizationId}/restore`; `POST .../{organizationId}/ownership-transfers` |
 | Catalog | `GET /v1/capabilities`, `GET /v1/roles`, `GET /v1/permissions` |
@@ -141,17 +164,16 @@ An accepted invitation does not disclose its organization name or invited email.
 | Invitations | `GET/POST /v1/invitations`; `POST /v1/invitations/{invitationId}/revoke`; `POST /v1/invitations/{invitationId}/resend`; `POST /v1/invitations/prepare`; `POST /v1/invitations/accept` |
 | Audit | `GET /v1/audit-records` |
 
-`GET /v1/capabilities` reports whether invitation routes are enabled and whether
-the guarded account and organization deletion workflows are currently available.
-`POST /v1/me/verification-email` is the separate legacy Auth0 verification-job
-endpoint; it returns `503` when its resend flag is disabled. It is not used by
-the managed SPA flow.
+`GET /v1/capabilities` reports whether invitation routes, display-name
+settings, and `managedVerification` are enabled and whether the guarded account and organization deletion
+workflows are currently available. Display-name capability is configuration,
+not proof that provider access works.
 When managed verification is enabled, `POST /v1/me/verification-handoff` sends
 to the authenticated provider identity and optionally associates a matching
 invitation. `POST /v1/verification-handoffs/resolve` accepts the opaque
 credential in its JSON body and checks the provider before returning account
-or invitation details. The first request and resends share a SQL quota with the
-legacy endpoint. See the [managed verification guide](auth0.md#optional-managed-verification-handoff)
+or invitation details. The first request and resends share a SQL quota across
+API replicas. See the [managed verification guide](auth0.md#optional-managed-verification-handoff)
 for configuration, limits, and delivery limitations. Treat the handoff and
 invitation as secrets; never log request bodies, email links, or provider tickets.
 

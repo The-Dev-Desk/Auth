@@ -29,24 +29,24 @@ API keys, webhooks, impersonation, complex platform HTTP/recovery features and c
 * Use Auth0 Universal Login and hosted password reset. Public clients use OIDC authorization code with PKCE; do not collect passwords in the API. Validate token signature, allowed algorithms, issuer, audience and lifetime, including signing-key rotation. Map identities by trusted `(issuer, subject)`, never email alone.
 * MFA is a release requirement for administrators, including tenant owners and administrators and operators with administrative privileges. Enforce it in Auth0 and require trustworthy provider-issued assurance for administrative access; fail closed when it cannot be verified. Apply the same protection to other users exercising delegated administrative permissions. For test-only MVP development, `Iam:TenantMfaRequired=false` permits allowed human clients without MFA, increasing account-takeover risk; do not use real users or data in that mode.
 * Every tenant operation resolves an explicit tenant and checks current user status, organization status, active membership and permission server-side. A client-supplied tenant ID is a selector, not proof of access. Tenant-owned queries and relationships must be tenant-scoped; global query filters alone are insufficient. Prevent cross-tenant disclosure and access.
-* Onboarding, authenticated tenant discovery and invitation acceptance are explicit pre-tenant exceptions and do not grant access to existing tenant data. Onboarding and invitation acceptance require a verified identity/email from a trusted provider signal or server-side verification; failure or absence fails closed.
+* Standalone account registration, onboarding, authenticated tenant discovery and invitation acceptance are explicit pre-tenant exceptions and do not grant access to existing tenant data. Registration, onboarding and invitation acceptance require a verified identity/email from a trusted provider signal or server-side verification; failure or absence fails closed.
 * Anonymous invitation preparation is a rate-limited pre-authentication exception. It validates the invitation secret and active organization before returning recipient-specific login guidance; it never creates membership or replaces verified-identity checks during acceptance. Previously accepted invitations disclose no email during preparation.
 * Managed verification uses a short-lived encrypted handoff and checks Auth0's current profile and any invitation before continuing. The link and handoff are bearer secrets; do not put them in logs, analytics, or email tracking. Verification does not itself grant membership.
 
 ## Organizations, membership and permissions
 
-Retain the fixed, seeded roles `Owner`, `Admin`, `Manager`, `User` and `ReadOnly`; no tenant-defined roles. Authorization uses permission keys and current membership, not untrusted token role claims. The first-release tenant permission catalog is:
+The active fixed roles are `Owner`, `Admin`, and `Member`; there are no tenant-defined roles. `Manager`, `User`, and `ReadOnly` are not returned by the current role catalog or assignable. The role transition requires a reviewed migration and coordinated rollout, not an automatic conversion; see [operations](docs/identity/operations.md#azure-infrastructure). Authorization uses permission keys and current membership, not untrusted token role claims. The tenant permission catalog is:
 
-| Permission | Owner | Admin | Manager | User | ReadOnly |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `organization.read` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `organization.write` | ✓ | ✓ | | | |
-| `user.read` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `user.write`, `user.delete` | ✓ | ✓ | | | |
-| `membership.read` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `membership.write` | ✓ | ✓ | ✓ | | |
-| `invitation.read`, `invitation.write` | ✓ | ✓ | ✓ | | |
-| `audit.read` | ✓ | ✓ | | | |
+| Permission | Owner | Admin | Member |
+|---|:---:|:---:|:---:|
+| `organization.read` | ✓ | ✓ | ✓ |
+| `organization.write` | ✓ | ✓ | |
+| `user.read` | ✓ | ✓ | ✓ |
+| `user.write`, `user.delete` | ✓ | ✓ | |
+| `membership.read` | ✓ | ✓ | ✓ |
+| `membership.write` | ✓ | ✓ | |
+| `invitation.read`, `invitation.write` | ✓ | ✓ | |
+| `audit.read` | ✓ | ✓ | |
 
 `audit.write` is internal only. `user.delete` is required to remove a user's membership from an organization; it permits tenant-scoped removal or disabling, not physical deletion of a global identity or audit history. `membership.write` covers other membership administration, including permitted role changes, but does not permit removal. Ordinary tenant operations cannot globally disable a user across organizations. Grants must not exceed the actor's effective permissions; `Owner` cannot be assigned by ordinary role editing.
 
@@ -54,6 +54,7 @@ Retain the fixed, seeded roles `Owner`, `Admin`, `Manager`, `User` and `ReadOnly
 * Membership is unique per organization and user. The owner cannot be removed. Removing a user's final membership leaves their account and external identity intact; it does not delete the account. Archiving or disabling an organization preserves ownership, memberships and audit history while blocking ordinary tenant access.
 * Onboarding atomically creates the local user and external-identity mapping, organization, owner membership and audit record. Creating another organization similarly creates its owner membership. Retriable creation is idempotent; database and Auth0 operations cannot share a transaction, so handle failures and reconciliation explicitly.
 * An invitation specifies an organization, normalized email, non-owner role, expiry, state and single-use secret hash. Creating it does not create membership. Acceptance requires the secret and an authenticated, verified identity matching the invitation email; acceptance, membership creation and audit are atomic. Existing and new users may accept. Expiry, revocation and concurrent acceptance must be handled safely.
+* Optional display-name settings update only the authenticated account's dedicated Auth0 user metadata. The application stores no authoritative local name. Provider writes are last-write-wins and cannot be committed atomically with local data.
 
 Enforce these invariants transactionally and with appropriate Azure SQL Database controls, including concurrent and direct-SQL paths accessible to runtime identities. Core mutations use stored procedures and a transaction-owned database-wide application lock; runtime roles cannot directly mutate protected core tables. Procedures reject snapshot-isolation transactions. Database administrators and migration credentials remain a separately controlled trust boundary.
 

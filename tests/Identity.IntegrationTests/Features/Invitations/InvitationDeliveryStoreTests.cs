@@ -35,7 +35,7 @@ public sealed class InvitationDeliveryStoreTests(DatabaseFixture fixture) : ICla
         {
             await using var db = Context();
             var service = new CreateInvitationService(new InvitationCreationStore(db, new InvitationSecretProtector(keys), TimeProvider.System), TimeProvider.System);
-            var result = await service.CreateAsync(new(profile.Issuer, profile.Subject, organizationId, email, RoleCodes.User,
+            var result = await service.CreateAsync(new(profile.Issuer, profile.Subject, organizationId, email, RoleCodes.Member,
                 DateTimeOffset.UtcNow.AddDays(1), idempotencyKey, "test"));
             return result.Invitation!.Id;
         }
@@ -117,7 +117,7 @@ public sealed class InvitationDeliveryStoreTests(DatabaseFixture fixture) : ICla
         await using var db = Context();
         var owner = await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, "R&D <Partners>", Guid.NewGuid().ToString("N"), "test", CancellationToken.None);
         var created = await new CreateInvitationService(new InvitationCreationStore(db, new InvitationSecretProtector(keys), TimeProvider.System), TimeProvider.System)
-            .CreateAsync(new(profile.Issuer, profile.Subject, owner.OrganizationId, "recipient@example.invalid", RoleCodes.User,
+            .CreateAsync(new(profile.Issuer, profile.Subject, owner.OrganizationId, "recipient@example.invalid", RoleCodes.Member,
                 DateTimeOffset.UtcNow.AddDays(1), "deliver", "test"));
         var store = new InvitationDeliveryStore(db);
         var lease = Assert.Single(await store.ClaimAsync("test-worker", 1, 3, TimeSpan.FromMinutes(2), CancellationToken.None));

@@ -22,6 +22,18 @@ removing a user's final membership. Rolling that migration back is blocked
 while any user has no memberships; reconcile those users before attempting a
 downgrade. Do not delete user accounts or data merely to make rollback possible.
 
+The Owner/Admin/Member role migration stops with error 51220 when legacy
+`Manager`, `User`, or `ReadOnly` memberships or invitations of any status exist.
+Inventory each target database and migration history, preserve audit data and
+backups, and establish a reviewed transition before retrying; do not assume a
+database is empty or discard assignments. The migration removes the legacy
+role rows and their grants; historical migrations remain intact. Rollback stops
+with error 51221
+if any membership or invitation references `Member`; a reviewed transition is
+required. Coordinate deployment so old and new application versions do not
+serve traffic against the catalog concurrently. Verify backup, migration,
+runtime permissions, and deployment order in the target environment.
+
 The API, web, worker, and migration images update their OS packages during the build. Rebuild all images regularly with fresh base images and without cached package-update layers (for example, `docker build --pull --no-cache` with the appropriate Dockerfile), then scan and review each resulting image before deploying its digest. Previously built images are not patched automatically.
 
 ### Deployment automation
@@ -301,7 +313,7 @@ that role by the migration. It removes memberships, invitations, outbox secrets,
 and the organization after at least 30 days, but keeps users and audit records.
 An audit-only key retains the original organization ID; existing audit content
 may still identify people or the organization. Both the injected and SQL Server
-clocks must pass the deadline, and null legacy archive times are ineligible.
+clocks must pass the deadline, and organizations without an archive time are ineligible.
 EF callers inserting organizations directly must save them before inserting
 their audit events, so the database trigger can create the audit key first.
 The purge and operation marker commit in the same SQL transaction. The journal

@@ -122,7 +122,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 EXEC dbo.usp_CreateUserAndMembership @UserId={replacement}, @Email={email},
                     @NormalizedEmail={email.ToUpperInvariant()}, @OrganizationId={organization},
-                    @MembershipId={Guid.NewGuid()}, @RoleCode={"User"};
+                    @MembershipId={Guid.NewGuid()}, @RoleCode={"Member"};
                 """);
             Assert.True(await db.Users.AnyAsync(x => x.Id == replacement && x.Email == email));
         }
@@ -148,7 +148,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
             OrganizationId = organization,
             Email = "member@example.invalid",
             NormalizedEmail = "MEMBER@EXAMPLE.INVALID",
-            RoleCode = "User",
+            RoleCode = "Member",
             CreatedByUserId = user,
             AcceptedByUserId = user,
             Status = "accepted",
@@ -329,7 +329,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.Users SET Status = N'disabled' WHERE Id = {user}");
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT dbo.Memberships (Id, OrganizationId, UserId, RoleCode, IsActive)
-                VALUES ({Guid.NewGuid()}, {organization}, {user}, N'User', 1)
+                VALUES ({Guid.NewGuid()}, {organization}, {user}, N'Member', 1)
                 """);
             await Assert.ThrowsAsync<SqlException>(() => store.VerifyAsync(operation, user, CancellationToken.None));
             await Assert.ThrowsAsync<SqlException>(() => store.ListRequestsAsync(CancellationToken.None));
@@ -529,7 +529,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
                 """);
         else await db.Database.ExecuteSqlInterpolatedAsync($"""
             EXEC dbo.usp_CreateUserAndMembership @UserId={user}, @Email={email},
-                @NormalizedEmail={email.ToUpperInvariant()}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()}, @RoleCode={"User"};
+                @NormalizedEmail={email.ToUpperInvariant()}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()}, @RoleCode={"Member"};
             """);
         db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = subject });
         await db.SaveChangesAsync();

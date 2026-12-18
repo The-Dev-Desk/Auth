@@ -30,7 +30,8 @@ internal static class CatalogEndpoints
             return Results.Ok(new CapabilitiesResponse(invitationsEnabled,
                 accountDeletionMapped && app.Environment.IsDevelopment() && DevelopmentAccountDeletionEndpoints.Available(gate),
                 organizationRuntime is not null && await organizationRuntime.IsOrganizationPurgeEnabledAsync(context.RequestAborted),
-                ssoSetupEnabled));
+                ssoSetupEnabled, app.Configuration.GetValue<bool>("Iam:DisplayNameEnabled"),
+                app.Configuration.GetValue<bool>("Iam:ManagedVerificationEnabled")));
         })
             .WithSummary("Get enabled API capabilities")
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })

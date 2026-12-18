@@ -12,7 +12,6 @@ import { LoadingState } from '../../shared/LoadingState'
 import { delegableRoles } from './delegableRoles'
 import { MemberTable, OrganizationAdministration, type AdminSection } from './OrganizationAdministration'
 import { OrganizationId } from './OrganizationId'
-import { roleLabel } from './roleLabel'
 import { usePagedSearch } from './usePagedSearch'
 
 const permissionDescriptions: Record<string, string> = {
@@ -108,7 +107,7 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
           <Typography component="h1" variant="h4" sx={{ overflowWrap: 'anywhere', fontSize: { xs: '1.75rem', sm: '2.125rem' } }}>{selected.name}</Typography>
           <Stack direction="row" spacing={2} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
             <OrganizationId id={selected.id} />
-            <Chip label={`Your role: ${roleLabel(selected.role)}`} size="small" color="primary" variant="outlined" />
+            <Chip label={`Your role: ${selected.role}`} size="small" color="primary" variant="outlined" />
           </Stack>
         </Stack>
         {canInvite && capabilities.data?.invitationsEnabled === true &&
@@ -168,7 +167,7 @@ export function OrganizationPage({ api, subject }: { api: ApiRequest; subject: s
             <Typography color="text.secondary">The invitation expires in six days. They must use the email address that received it.</Typography>
             <TextField label="Email" type="email" required value={email} onChange={(event) => { setEmail(event.target.value); setSent(false) }} sx={{ width: '100%', maxWidth: 400 }} />
             <TextField select label="Role" required value={selectedRole ? roleId : ''} onChange={(event) => { setRoleId(event.target.value); setSent(false) }} sx={{ width: '100%', maxWidth: 400 }}>
-              {assignableRoles.map((role) => <MenuItem key={role.id} value={role.id}>{roleLabel(role.code)}</MenuItem>)}
+              {assignableRoles.map((role) => <MenuItem key={role.id} value={role.id}>{role.code}</MenuItem>)}
             </TextField>
             {selectedRole && <Typography variant="body2" color="text.secondary">{selectedRole.permissions.length
               ? `Permissions: ${selectedRole.permissions.map((permission) => permissionDescriptions[permission] ?? permission).join(', ')}.`

@@ -42,7 +42,8 @@ export function AccountDeletion({ api, subject, signOut }: { api: ApiRequest; su
       {signOutFailed && <Button onClick={() => void signOut().then(() => setSignOutFailed(false)).catch(() => setSignOutFailed(true))}>Sign out</Button>}
     </Alert>
   )
-  if (!profile.isSuccess) return null
+  if (profile.isLoading) return <Typography>Loading account settings…</Typography>
+  if (profile.error) return <ErrorAlert error={profile.error} onRetry={() => void profile.refetch()} />
   if (capabilities.error) return <Alert severity="warning">Could not check whether account deletion is available.</Alert>
   if (capabilities.data !== true) return null
 

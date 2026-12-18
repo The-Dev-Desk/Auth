@@ -163,7 +163,7 @@ public sealed class OperationalCleanupTests(DatabaseFixture fixture) : IClassFix
             CreatedByUserId = userId,
             Email = $"{id:N}@example.invalid",
             NormalizedEmail = $"{id:N}@EXAMPLE.INVALID",
-            RoleCode = "User",
+            RoleCode = "Member",
             TokenHash = RandomNumberGenerator.GetBytes(32),
             Status = "pending",
             ExpiresAt = expiresAt

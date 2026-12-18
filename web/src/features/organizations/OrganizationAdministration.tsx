@@ -7,7 +7,6 @@ import { ApiError, type ApiRequest, type Organization, type Page, type Role, typ
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { pendingRequest } from '../../shared/idempotency'
 import { delegableRoles } from './delegableRoles'
-import { roleLabel } from './roleLabel'
 import { SsoSetup } from './SsoSetup'
 import { usePagedSearch } from './usePagedSearch'
 
@@ -284,7 +283,7 @@ function MemberRow({ api, subject, organizationId, user, membership, roles, show
       '& > .MuiTableCell-root:first-of-type': { pt: { xs: 2, sm: 1 } }, '& > .MuiTableCell-root:last-child': { pb: { xs: 2, sm: 1 } } }}>
       <TableCell component="th" scope="row" sx={{ overflowWrap: 'anywhere', fontWeight: 600 }}>{user.email}</TableCell>
       <TableCell><Chip size="small" label={user.status === 'active' ? 'Active' : user.status} variant="outlined" /></TableCell>
-      {showRole && <TableCell><Box component="span" sx={{ display: { xs: 'inline', sm: 'none' }, color: 'text.secondary' }}>Role: </Box>{membership ? roleLabel(membership.role) : '—'}</TableCell>}
+      {showRole && <TableCell><Box component="span" sx={{ display: { xs: 'inline', sm: 'none' }, color: 'text.secondary' }}>Role: </Box>{membership ? membership.role : '—'}</TableCell>}
       {showActions && <TableCell>
         <Stack direction="row" sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
         {membership?.isActive && membership.role !== 'Owner' && canChangeRole && (
@@ -304,8 +303,8 @@ function MemberRow({ api, subject, organizationId, user, membership, roles, show
             <Typography color="text.secondary" sx={{ mb: 2 }}>{user.email}</Typography>
             <TextField select fullWidth label={`Role for ${user.email}`} value={roleChange?.code ?? ''}
               onChange={(event) => setRoleChange((previous) => previous && { ...previous, code: event.target.value })}>
-              {roleChange && !roles.some((role) => role.code === roleChange.code) && <MenuItem value={roleChange.code} disabled>{roleLabel(roleChange.code)}</MenuItem>}
-              {roles.map((role) => <MenuItem key={role.id} value={role.code}>{roleLabel(role.code)}</MenuItem>)}
+              {roleChange && !roles.some((role) => role.code === roleChange.code) && <MenuItem value={roleChange.code} disabled>{roleChange.code}</MenuItem>}
+              {roles.map((role) => <MenuItem key={role.id} value={role.code}>{role.code}</MenuItem>)}
             </TextField>
             {action.error && <ErrorAlert error={action.error} />}
           </DialogContent>
@@ -388,7 +387,7 @@ function InvitationManagement({ api, subject, organizationId, canRevoke }: { api
               <Chip size="small" variant="outlined" label={invitation.status.replace(/^./, (letter) => letter.toUpperCase())} />
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              Role: {roleLabel(invitation.role)}
+              Role: {invitation.role}
               {invitation.status === 'pending' && ` · Expires: ${new Date(invitation.expiresAt).toLocaleString()}`}
               {invitation.status === 'expired' && ` · Expired: ${new Date(invitation.expiresAt).toLocaleString()}`}
             </Typography>

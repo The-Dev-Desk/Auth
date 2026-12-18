@@ -37,6 +37,7 @@ public sealed class ApiOpenApiTests
         Assert.Equal("http", bearer.GetProperty("type").GetString());
         Assert.Equal("bearer", bearer.GetProperty("scheme").GetString());
         Assert.Equal("JWT", bearer.GetProperty("bearerFormat").GetString());
+        Assert.False(root.GetProperty("paths").TryGetProperty("/v1/me/verification-email", out _));
 
         Operation[] operations =
         [
@@ -67,8 +68,10 @@ public sealed class ApiOpenApiTests
             new("/v1/users", "get", ["200"], true, Pagination: true),
             new("/v1/users/{userId}", "get", ["200"], true, ETags: ["200"]),
             new("/v1/me", "get", ["200"], false),
+            new("/v1/me/display-name", "get", ["200"], false),
+            new("/v1/me/display-name", "put", ["200"], false),
+            new("/v1/me/registration", "post", ["200"], false),
             new("/v1/me/archived-organizations", "get", ["200"], false, Pagination: true),
-            new("/v1/me/verification-email", "post", ["202"], false),
             new("/v1/me/verification-handoff", "post", ["202"], false),
             new("/v1/me/organizations", "get", ["200"], false, Pagination: true),
             new("/v1/me/organizations/{organizationId}", "get", ["200"], false)
@@ -170,19 +173,20 @@ public sealed class ApiOpenApiTests
         Assert.True(paths.TryGetProperty("/v1/organizations", out _));
     }
 
-    /// <summary>Capabilities report the mapped invitation feature only to authenticated users.</summary>
+    /// <summary>Capabilities report mapped features only to authenticated users.</summary>
     /// <param name="invitationsEnabled">Whether invitation routes are enabled.</param>
+    /// <param name="managedVerificationEnabled">Whether managed verification routes are enabled.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CapabilitiesReflectInvitationRouteConfiguration(bool invitationsEnabled)
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task CapabilitiesReflectInvitationRouteConfiguration(bool invitationsEnabled, bool managedVerificationEnabled)
     {
         using var key = RSA.Create(2048);
         var signingKey = new RsaSecurityKey(key) { KeyId = "test-key" };
         var metadata = new OpenIdConnectConfiguration { Issuer = "https://identity.example.invalid/" };
         metadata.SigningKeys.Add(signingKey);
-        using var factory = CreateFactory(invitationsEnabled).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        using var factory = CreateFactory(invitationsEnabled, managedVerificationEnabled: managedVerificationEnabled).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IIdentityAccessStore>();
             services.AddSingleton<IIdentityAccessStore, UnblockedIdentityAccessStore>();
@@ -203,6 +207,7 @@ public sealed class ApiOpenApiTests
         Assert.Equal(invitationsEnabled, capabilities?.InvitationsEnabled);
         Assert.False(capabilities?.AccountDeletion);
         Assert.False(capabilities?.OrganizationDeletion);
+        Assert.Equal(managedVerificationEnabled, capabilities?.ManagedVerification);
     }
 
     /// <summary>Verifies the API accepts explicitly configured Azure CLI credentials in Development.</summary>

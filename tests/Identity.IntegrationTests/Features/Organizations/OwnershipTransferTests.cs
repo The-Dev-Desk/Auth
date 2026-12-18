@@ -149,7 +149,7 @@ public sealed class OwnershipTransferTests(DatabaseFixture fixture)
         Assert.Equal(organizationVersion, organization.Version);
         Assert.Equal(RoleCodes.Owner, memberships[owner.UserId].RoleCode);
         Assert.Equal(ownerVersion, memberships[owner.UserId].Version);
-        Assert.Equal(RoleCodes.User, memberships[target.UserId].RoleCode);
+        Assert.Equal(RoleCodes.Member, memberships[target.UserId].RoleCode);
         Assert.Equal(targetVersion, memberships[target.UserId].Version);
         Assert.False(await db.AuditRecords.AnyAsync(x => x.OrganizationId == owner.OrganizationId && x.Action == "organization.ownership_transferred"));
     }
@@ -178,7 +178,7 @@ public sealed class OwnershipTransferTests(DatabaseFixture fixture)
         Assert.Equal(0, organization.Version);
         Assert.Equal(RoleCodes.Owner, memberships[owner.UserId].RoleCode);
         Assert.Equal(0, memberships[owner.UserId].Version);
-        Assert.Equal(RoleCodes.User, memberships[target.UserId].RoleCode);
+        Assert.Equal(RoleCodes.Member, memberships[target.UserId].RoleCode);
         Assert.Equal(0, memberships[target.UserId].Version);
         Assert.False(await verify.AuditRecords.AnyAsync(x => x.OrganizationId == owner.OrganizationId && x.Action == "organization.ownership_transferred"));
     }
@@ -207,7 +207,7 @@ public sealed class OwnershipTransferTests(DatabaseFixture fixture)
             Assert.Equal(0, organization.Version);
             var memberships = await db.Memberships.AsNoTracking().Where(x => x.OrganizationId == owner.OrganizationId).ToDictionaryAsync(x => x.UserId);
             Assert.Equal(RoleCodes.Owner, memberships[owner.UserId].RoleCode);
-            Assert.Equal(RoleCodes.User, memberships[target.UserId].RoleCode);
+            Assert.Equal(RoleCodes.Member, memberships[target.UserId].RoleCode);
             Assert.Equal(0, memberships[owner.UserId].Version);
             Assert.Equal(0, memberships[target.UserId].Version);
             Assert.False(await db.AuditRecords.AnyAsync(x => x.OrganizationId == owner.OrganizationId && x.Action == "organization.ownership_transferred"));
@@ -235,7 +235,7 @@ public sealed class OwnershipTransferTests(DatabaseFixture fixture)
     private async Task AddMember(Guid organizationId, Guid userId)
     {
         await using var db = CreateContext();
-        db.Memberships.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = organizationId, UserId = userId, RoleCode = RoleCodes.User, IsActive = true });
+        db.Memberships.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = organizationId, UserId = userId, RoleCode = RoleCodes.Member, IsActive = true });
         await db.SaveChangesAsync();
     }
 

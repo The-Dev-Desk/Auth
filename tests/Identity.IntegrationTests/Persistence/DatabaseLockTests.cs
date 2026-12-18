@@ -10,18 +10,18 @@ using Xunit;
 
 namespace Identity.IntegrationTests.Persistence;
 
-/// <summary>Verifies renamed locks continue to synchronize with legacy database clients.</summary>
+/// <summary>Verifies database mutations acquire their transaction locks.</summary>
 /// <param name="fixture">The shared database fixture used by the tests.</param>
 [Collection(DatabaseCollection.Name)]
-public sealed class DatabaseLockCompatibilityTests(DatabaseFixture fixture)
+public sealed class DatabaseLockTests(DatabaseFixture fixture)
 {
-    /// <summary>Both core mutation entry points acquire legacy and renamed transaction locks.</summary>
+    /// <summary>Both core mutation entry points acquire the same transaction lock.</summary>
     /// <param name="useProcedure">Whether to use the database procedure instead of the application lock.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CoreMutationAcquiresBothLocks(bool useProcedure)
+    public async Task CoreMutationAcquiresLock(bool useProcedure)
     {
         await using var db = fixture.CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
@@ -30,14 +30,14 @@ public sealed class DatabaseLockCompatibilityTests(DatabaseFixture fixture)
         else
             await CoreLock.AcquireAsync(db, CancellationToken.None);
 
-        Assert.Equal("Exclusive", await LockModeAsync(db, "Auth.Database.Core"));
+        Assert.Equal("NoLock", await LockModeAsync(db, "Auth.Database.Core"));
         Assert.Equal("Exclusive", await LockModeAsync(db, "Identity.Database.Core"));
     }
 
-    /// <summary>Provider checkpoints acquire both issuer-specific transaction locks.</summary>
+    /// <summary>Provider checkpoints acquire an issuer-specific transaction lock.</summary>
     /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
-    public async Task ProviderCheckpointAcquiresBothLocks()
+    public async Task ProviderCheckpointAcquiresLock()
     {
         var issuer = $"https://issuer-{Guid.NewGuid():N}.example.invalid/";
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(issuer)));
@@ -46,7 +46,7 @@ public sealed class DatabaseLockCompatibilityTests(DatabaseFixture fixture)
         var store = new ProviderLogStore(db, TimeProvider.System, new Auth0ProviderLogUrlValidator());
         await store.LockCheckpointAsync(issuer, CancellationToken.None);
 
-        Assert.Equal("Exclusive", await LockModeAsync(db, "Auth.ProviderLog." + hash));
+        Assert.Equal("NoLock", await LockModeAsync(db, "Auth.ProviderLog." + hash));
         Assert.Equal("Exclusive", await LockModeAsync(db, "Identity.ProviderLog." + hash));
     }
 

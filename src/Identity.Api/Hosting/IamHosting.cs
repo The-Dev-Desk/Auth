@@ -15,6 +15,7 @@ using Identity.Application.Features.Memberships;
 using Identity.Application.Features.Memberships.ChangeRole;
 using Identity.Application.Features.Memberships.Remove;
 using Identity.Application.Features.Onboarding;
+using Identity.Application.Features.Users.Current;
 using Identity.Application.Features.Organizations;
 using Identity.Application.Features.Organizations.Create;
 using Identity.Application.Features.Organizations.Sso;
@@ -59,7 +60,7 @@ internal static class IamHosting
         var audience = Required(builder.Configuration, "Iam:Audience");
         var settings = new Auth0Settings(issuer, Required(builder.Configuration, "Iam:Auth0ClientId"),
             Required(builder.Configuration, "Iam:Auth0ClientSecret"), builder.Configuration["Iam:Auth0ManagementIssuer"],
-            builder.Configuration["Iam:Auth0VerificationEmailClientId"], builder.Configuration["Iam:Auth0InvitationConnection"]);
+            invitationConnection: builder.Configuration["Iam:Auth0InvitationConnection"]);
         var mfa = new Auth0StepUpEvidence(issuer, Required(builder.Configuration, "Iam:TenantMfaClaimNamespace"),
             builder.Configuration.GetSection("Iam:TenantMfaAllowedClients").Get<string[]>() ?? [], TimeProvider.System,
             TimeSpan.FromHours(12));
@@ -74,10 +75,19 @@ internal static class IamHosting
         builder.Services.AddSingleton(settings);
         builder.Services.AddSingleton(mfa);
         builder.Services.AddSingleton<IIdentityProvider, Auth0IdentityProvider>();
-        builder.Services.AddSingleton<IVerificationEmailProvider, Auth0IdentityProvider>();
+        if (builder.Configuration.GetValue<bool>("Iam:DisplayNameEnabled"))
+        {
+            var displayNameClientId = Required(builder.Configuration, "Iam:DisplayNameAuth0ClientId");
+            if (string.Equals(displayNameClientId, Required(builder.Configuration, "Iam:Auth0ClientId"), StringComparison.Ordinal))
+                throw new InvalidOperationException("Display-name management requires a separate Auth0 client.");
+            var displayNameSettings = new Auth0Settings(issuer, displayNameClientId,
+                Required(builder.Configuration, "Iam:DisplayNameAuth0ClientSecret"), builder.Configuration["Iam:Auth0ManagementIssuer"]);
+            builder.Services.AddSingleton<IDisplayNameProvider>(_ => new Auth0IdentityProvider(displayNameSettings));
+        }
         builder.Services.AddApiDatabase(connectionString);
         builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("database", timeout: TimeSpan.FromSeconds(4));
         builder.Services.AddScoped<OnboardingService>();
+        builder.Services.AddScoped<AccountRegistrationService>();
         if (builder.Configuration.GetValue<bool>("Iam:EnterpriseSsoSetupEnabled") &&
             !builder.Configuration.GetValue<bool>("Iam:EnterpriseSsoEnabled"))
             throw new InvalidOperationException("Enterprise SSO setup requires enterprise SSO isolation.");

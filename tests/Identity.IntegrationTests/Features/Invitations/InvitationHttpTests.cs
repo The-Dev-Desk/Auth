@@ -43,7 +43,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
             OrganizationId = owner.OrganizationId,
             Email = "member@example.invalid",
             NormalizedEmail = "MEMBER@EXAMPLE.INVALID",
-            RoleCode = RoleCodes.User,
+            RoleCode = RoleCodes.Member,
             CreatedByUserId = owner.UserId,
             TokenHash = SHA256.HashData(secret),
             Status = "pending",
@@ -122,7 +122,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
             OrganizationId = owner.OrganizationId,
             Email = "sso-member@example.invalid",
             NormalizedEmail = "SSO-MEMBER@EXAMPLE.INVALID",
-            RoleCode = RoleCodes.User,
+            RoleCode = RoleCodes.Member,
             CreatedByUserId = owner.UserId,
             TokenHash = SHA256.HashData(secret),
             Status = "pending",
@@ -212,7 +212,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
             OrganizationId = owner.OrganizationId,
             Email = "member@outside.invalid",
             NormalizedEmail = "MEMBER@OUTSIDE.INVALID",
-            RoleCode = RoleCodes.User,
+            RoleCode = RoleCodes.Member,
             CreatedByUserId = owner.UserId,
             TokenHash = SHA256.HashData(unverifiedSecret),
             Status = "pending",
@@ -248,7 +248,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
             OrganizationId = owner.OrganizationId,
             Email = "Expired@Example.invalid",
             NormalizedEmail = "EXPIRED@EXAMPLE.INVALID",
-            RoleCode = RoleCodes.User,
+            RoleCode = RoleCodes.Member,
             CreatedByUserId = owner.UserId,
             TokenHash = new byte[32],
             Status = "pending",
@@ -260,7 +260,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
             OrganizationId = owner.OrganizationId,
             Email = "Revoked@Example.invalid",
             NormalizedEmail = "REVOKED@EXAMPLE.INVALID",
-            RoleCode = RoleCodes.User,
+            RoleCode = RoleCodes.Member,
             CreatedByUserId = owner.UserId,
             TokenHash = new byte[32],
             Status = "revoked",
@@ -307,7 +307,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
         var unrelatedToken = Token(key, unrelatedSubject);
         using var rolesResponse = await GetTenant(client, "/v1/roles", "Bearer", ownerToken, owner.OrganizationId);
         var roles = (await rolesResponse.Content.ReadFromJsonAsync<RoleResponse[]>())!;
-        var request = new CreateInvitationRequest(invitedEmail, roles.Single(x => x.Code == RoleCodes.User).Id, DateTimeOffset.UtcNow.AddDays(1));
+        var request = new CreateInvitationRequest(invitedEmail, roles.Single(x => x.Code == RoleCodes.Member).Id, DateTimeOffset.UtcNow.AddDays(1));
         using var created = await Mutate(client, HttpMethod.Post, "/v1/invitations", ownerToken, owner.OrganizationId, null, request, "conflict-invitation");
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var invitation = (await created.Content.ReadFromJsonAsync<InvitationResponse>())!;
@@ -356,7 +356,7 @@ public sealed class InvitationHttpTests(DatabaseFixture fixture) : HttpTestBase(
         var permissions = (await permissionsResponse.Content.ReadFromJsonAsync<PermissionResponse[]>())!;
         Assert.Contains(permissions, permission => permission.Code == PermissionCodes.Tenant.InvitationWrite);
         Assert.DoesNotContain(permissions, permission => permission.Code.StartsWith("apikey.", StringComparison.Ordinal) || permission.Code.StartsWith("webhook.", StringComparison.Ordinal));
-        var request = new CreateInvitationRequest(invitedEmail, roles.Single(x => x.Code == RoleCodes.User).Id, DateTimeOffset.UtcNow.AddDays(1));
+        var request = new CreateInvitationRequest(invitedEmail, roles.Single(x => x.Code == RoleCodes.Member).Id, DateTimeOffset.UtcNow.AddDays(1));
         using var invalidRole = await Mutate(client, HttpMethod.Post, "/v1/invitations", ownerToken, owner.OrganizationId, null,
             request with { RoleId = roles.Single(x => x.Code == RoleCodes.Owner).Id }, "bad-role");
         Assert.Equal(HttpStatusCode.BadRequest, invalidRole.StatusCode);

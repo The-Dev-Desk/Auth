@@ -27,11 +27,11 @@ function setup(grants = permissions, mutationError?: ApiError, roleCatalog = rol
     if (path.startsWith('/invitations?')) return {
       items: path.includes('view=history')
         ? [
-            { id: 'invite-1', email: 'invited@example.test', role: 'ReadOnly', status: 'accepted', expiresAt: '2099-01-01T00:00:00Z', version: 5 },
+            { id: 'invite-1', email: 'invited@example.test', role: 'Member', status: 'accepted', expiresAt: '2099-01-01T00:00:00Z', version: 5 },
             { id: 'invite-2', email: 'expired@example.test', role: 'User', status: 'expired', expiresAt: '2020-01-01T00:00:00Z', version: 1 },
             { id: 'invite-3', email: 'revoked@example.test', role: 'User', status: 'revoked', expiresAt: '2099-01-01T00:00:00Z', version: 1 },
           ]
-        : [{ id: 'invite-1', email: 'invited@example.test', role: 'ReadOnly', status: 'pending', expiresAt: '2099-01-01T00:00:00Z', version: 5 }],
+        : [{ id: 'invite-1', email: 'invited@example.test', role: 'Member', status: 'pending', expiresAt: '2099-01-01T00:00:00Z', version: 5 }],
       nextCursor: null,
     }
     if (path.startsWith('/audit-records?')) return { items: [
@@ -161,7 +161,7 @@ it('requests pending invitations by default and switches to history', async () =
   const api = setup()
   await screen.findByRole('button', { name: 'Revoke invited@example.test' })
   expect(within(screen.getByRole('tabpanel', { name: 'Pending' })).getByText('Pending')).toBeTruthy()
-  expect(screen.getByText(/Role: Read only · Expires:/)).toBeTruthy()
+  expect(screen.getByText(/Role: Member · Expires:/)).toBeTruthy()
   expect(api).toHaveBeenCalledWith('/invitations?pageSize=25&view=pending', expect.objectContaining({ tenantId: 'org', signal: expect.any(AbortSignal) }))
   fireEvent.click(screen.getByRole('tab', { name: 'History' }))
   await waitFor(() => expect(api).toHaveBeenCalledWith('/invitations?pageSize=25&view=history', expect.objectContaining({ tenantId: 'org', signal: expect.any(AbortSignal) })))
@@ -169,7 +169,7 @@ it('requests pending invitations by default and switches to history', async () =
   const accepted = screen.getByText('invited@example.test').closest<HTMLElement>('.MuiPaper-root')!
   const expired = screen.getByText('expired@example.test').closest<HTMLElement>('.MuiPaper-root')!
   const revoked = screen.getByText('revoked@example.test').closest<HTMLElement>('.MuiPaper-root')!
-  expect(within(accepted).getByText('Role: Read only')).toBeTruthy()
+  expect(within(accepted).getByText('Role: Member')).toBeTruthy()
   expect(within(accepted).queryByText(/Expires|expiration/i)).toBeNull()
   expect(within(expired).getByText(/Expired:/)).toBeTruthy()
   expect(within(revoked).queryByText(/Expires|expiration/i)).toBeNull()
@@ -262,12 +262,12 @@ it('warns about conditional permanent deletion before confirming an archive', as
 })
 
 it('formats a read-only membership role without changing its code', async () => {
-  const api: ApiRequest = async <T,>() => ({ items: [{ id: 'member-1', userId: 'user-1', role: 'ReadOnly', isActive: true, version: 3 }], nextCursor: null }) as T
+  const api: ApiRequest = async <T,>() => ({ items: [{ id: 'member-1', userId: 'user-1', role: 'Member', isActive: true, version: 3 }], nextCursor: null }) as T
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={client}><MemoryRouter>
     <MemberTable api={api} subject="subject" organization={organization} users={users} roles={[]} permissions={['membership.read']} />
   </MemoryRouter></QueryClientProvider>)
-  expect(await screen.findByText('Read only')).toBeTruthy()
+  expect(await screen.findByText('Member')).toBeTruthy()
 })
 
 it('provides accessible labels for member and invitation action dialogs', async () => {

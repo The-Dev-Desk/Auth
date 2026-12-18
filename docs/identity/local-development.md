@@ -235,13 +235,13 @@ The API and worker are separate hosts: configure each independently. Feature fla
 | `Iam:Issuer`, `Iam:Audience` | Exact trusted Auth0 issuer and API Identifier |
 | `Iam:Auth0ManagementIssuer` | Canonical Auth0 tenant HTTPS origin for the Management API audience; omit when it matches `Iam:Issuer` |
 | `Iam:Auth0ClientId`, `Iam:Auth0ClientSecret` | Server-only Management API profile-read credentials |
+| `Iam:DisplayNameEnabled` | Enables optional display-name settings; defaults to `false` |
+| `Iam:DisplayNameAuth0ClientId`, `Iam:DisplayNameAuth0ClientSecret` | Separate server-only Management API credentials for display-name settings; see [Auth0 setup and security implications](auth0.md#optional-display-name-settings) |
 | `Iam:Auth0InvitationConnection` | Optional exact Auth0 database connection name for invitation account guidance; for Compose, set `Iam__Auth0InvitationConnection` in the host environment |
 | `Iam:ManagedVerificationEnabled` | Enables application-managed verification endpoints; defaults to `false` |
 | `Iam:VerificationSpaOrigin` | Exact HTTPS SPA origin for managed links and ticket returns |
 | `Iam:VerificationAuth0ClientId`, `Iam:VerificationAuth0ClientSecret` | Server-only ticket-client credentials; grant `create:user_tickets` |
 | `Iam:VerificationSendGridApiKey`, `Iam:VerificationSenderEmail`, `Iam:VerificationTemplateId` | Managed verification sending key, verified sender, and active SendGrid dynamic template ID |
-| `Iam:VerificationEmailResendEnabled` | Enables the separate legacy Auth0 verification-job endpoint; defaults to `false` and is not required for managed resend |
-| `Iam:Auth0VerificationEmailClientId` | Optional SPA client ID for the legacy verification-job endpoint |
 | `Iam:TenantMfaRequired` | Enforces MFA for protected actions; defaults to `true`, but is `false` in local Development |
 | `Iam:TenantMfaClaimNamespace`, `Iam:TenantMfaAllowedClients` | Action namespace and allowed end-user Client IDs |
 | `Iam:InvitationsEnabled` | Enables invitation routes and services |

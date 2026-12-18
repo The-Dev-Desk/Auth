@@ -70,6 +70,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             "GET /v1/capabilities",
             "GET /v1/invitations",
             "GET /v1/me/",
+            "GET /v1/me/display-name",
             "GET /v1/me/archived-organizations",
             "GET /v1/me/organizations",
             "GET /v1/me/organizations/{organizationId:guid}",
@@ -87,13 +88,14 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             "POST /v1/invitations/prepare",
             "POST /v1/invitations/{invitationId:guid}/resend",
             "POST /v1/invitations/{invitationId:guid}/revoke",
-            "POST /v1/me/verification-email",
+            "POST /v1/me/registration",
             "POST /v1/onboarding/organizations",
             "POST /v1/organization-creation-attempt/",
             "POST /v1/organizations",
             "POST /v1/organizations/{organizationId:guid}/archive",
             "POST /v1/organizations/{organizationId:guid}/ownership-transfers",
-            "POST /v1/organizations/{organizationId:guid}/restore"
+            "POST /v1/organizations/{organizationId:guid}/restore",
+            "PUT /v1/me/display-name"
         ];
 
     /// <summary>Applies consistent organization-name and problem-response validation across onboarding and organization endpoints.</summary>
@@ -410,7 +412,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
         var admin = (await adminResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
         await using var db = CreateContext();
         db.Memberships.AddRange(
-            new Membership { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, UserId = manager.UserId, RoleCode = RoleCodes.Manager, IsActive = true },
+            new Membership { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, UserId = manager.UserId, RoleCode = RoleCodes.Member, IsActive = true },
             new Membership { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, UserId = admin.UserId, RoleCode = RoleCodes.Admin, IsActive = true });
         await db.SaveChangesAsync();
 
@@ -436,7 +438,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
         var managerWithoutMfa = Token(key, managerSubject, includeMfa: false);
         using var ordinaryRead = await GetTenant(client, organizationPath, "Bearer", managerWithoutMfa, owner.OrganizationId);
         using var delegatedDenied = await GetTenant(client, "/v1/invitations", "Bearer", managerWithoutMfa, owner.OrganizationId);
-        using var delegatedAllowed = await GetTenant(client, "/v1/invitations", "Bearer", managerToken, owner.OrganizationId);
+        using var delegatedAllowed = await GetTenant(client, "/v1/invitations", "Bearer", adminToken, owner.OrganizationId);
         Assert.Equal(HttpStatusCode.OK, ordinaryRead.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, delegatedDenied.StatusCode);
         Assert.Equal(HttpStatusCode.OK, delegatedAllowed.StatusCode);

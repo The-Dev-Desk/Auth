@@ -59,9 +59,9 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
             ("@UserId", owner), ("@OrganizationId", secondOrganization), ("@OrganizationName", "Second"), ("@MembershipId", Guid.NewGuid()));
         await CreateMemberAsync(connection, target, organization, targetMembership);
         await ExecuteProcedureAsync(connection, "usp_AddMembership",
-            ("@UserId", target), ("@OrganizationId", secondOrganization), ("@MembershipId", targetSecondMembership), ("@RoleCode", RoleCodes.User));
+            ("@UserId", target), ("@OrganizationId", secondOrganization), ("@MembershipId", targetSecondMembership), ("@RoleCode", RoleCodes.Member));
         await ExecuteProcedureAsync(connection, "usp_ChangeMembershipRole",
-            ("@OrganizationId", organization), ("@MembershipId", targetMembership), ("@ExpectedVersion", 0L), ("@RoleCode", RoleCodes.Manager));
+            ("@OrganizationId", organization), ("@MembershipId", targetMembership), ("@ExpectedVersion", 0L), ("@RoleCode", RoleCodes.Admin));
         await ExecuteProcedureAsync(connection, "usp_TransferOwnership",
             ("@OrganizationId", organization), ("@CurrentOwnerUserId", owner), ("@TargetUserId", target), ("@ExpectedVersion", 0L));
 
@@ -99,7 +99,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
         await CreateMemberAsync(connection, target, organization, targetMembership);
 
         var ownerChange = await Assert.ThrowsAsync<SqlException>(() => ExecuteProcedureAsync(connection, "usp_ChangeMembershipRole",
-            ("@OrganizationId", organization), ("@MembershipId", ownerMembership), ("@ExpectedVersion", 0L), ("@RoleCode", RoleCodes.User)));
+            ("@OrganizationId", organization), ("@MembershipId", ownerMembership), ("@ExpectedVersion", 0L), ("@RoleCode", RoleCodes.Member)));
         Assert.Equal(51002, ownerChange.Number);
         foreach (var role in new[] { "Owner", "Owner ", "owner" })
         {
@@ -114,7 +114,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
         await using var context = fixture.CreateContext();
         Assert.Equal(owner, (await context.Set<Organization>().AsNoTracking().SingleAsync(x => x.Id == organization)).OwnerUserId);
         Assert.Equal(RoleCodes.Owner, (await context.Set<Membership>().AsNoTracking().SingleAsync(x => x.Id == ownerMembership)).RoleCode);
-        Assert.Equal(RoleCodes.User, (await context.Set<Membership>().AsNoTracking().SingleAsync(x => x.Id == targetMembership)).RoleCode);
+        Assert.Equal(RoleCodes.Member, (await context.Set<Membership>().AsNoTracking().SingleAsync(x => x.Id == targetMembership)).RoleCode);
     }
 
     /// <summary>Rolls back failed creation, including user rows and the caller's ambient transaction.</summary>
@@ -239,7 +239,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
             ("@UserId", owner), ("@OrganizationId", secondOrganization), ("@OrganizationName", "Second"), ("@MembershipId", Guid.NewGuid()));
         await CreateMemberAsync(connection, user, firstOrganization, firstMembership);
         await ExecuteProcedureAsync(connection, "usp_AddMembership",
-            ("@UserId", user), ("@OrganizationId", secondOrganization), ("@MembershipId", secondMembership), ("@RoleCode", RoleCodes.User));
+            ("@UserId", user), ("@OrganizationId", secondOrganization), ("@MembershipId", secondMembership), ("@RoleCode", RoleCodes.Member));
 
         async Task RemoveAsync(Guid organizationId, Guid membershipId)
         {
@@ -287,7 +287,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
         => ExecuteProcedureAsync(connection, "usp_CreateUserAndMembership",
             ("@UserId", userId), ("@Email", $"{userId:N}@example.invalid"),
             ("@NormalizedEmail", $"{userId:N}@example.invalid".ToUpperInvariant()), ("@OrganizationId", organizationId),
-            ("@MembershipId", membershipId), ("@RoleCode", RoleCodes.User));
+            ("@MembershipId", membershipId), ("@RoleCode", RoleCodes.Member));
 
     /// <summary>Executes a stored procedure with the supplied named parameter values.</summary>
     /// <param name="connection">The open connection on which to execute the procedure.</param>

@@ -34,10 +34,10 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         var owner = await CreateUser(profile);
         var keys = new TestKeyProvider();
         var expires = DateTimeOffset.UtcNow.AddDays(1);
-        var first = await Create(profile, owner.OrganizationId, "person@example.invalid", RoleCodes.User, expires, "invitation-1", keys);
-        var replay = await Create(profile, owner.OrganizationId, "person@example.invalid", RoleCodes.User, expires, "invitation-1", keys);
-        var conflict = await Create(profile, owner.OrganizationId, "other@example.invalid", RoleCodes.User, expires, "invitation-1", keys);
-        var duplicate = await Create(profile, owner.OrganizationId, "PERSON@example.invalid", RoleCodes.User, expires, "invitation-2", keys);
+        var first = await Create(profile, owner.OrganizationId, "person@example.invalid", RoleCodes.Member, expires, "invitation-1", keys);
+        var replay = await Create(profile, owner.OrganizationId, "person@example.invalid", RoleCodes.Member, expires, "invitation-1", keys);
+        var conflict = await Create(profile, owner.OrganizationId, "other@example.invalid", RoleCodes.Member, expires, "invitation-1", keys);
+        var duplicate = await Create(profile, owner.OrganizationId, "PERSON@example.invalid", RoleCodes.Member, expires, "invitation-2", keys);
         Assert.Equal(InvitationCreationStatus.Created, first.Status);
         Assert.Equal(InvitationCreationStatus.Replayed, replay.Status);
         Assert.Equal(first.Invitation, replay.Invitation);
@@ -68,15 +68,15 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         var owner = await CreateUser(profile);
         var keys = new TestKeyProvider();
         var expires = DateTimeOffset.UtcNow.AddDays(1);
-        var created = await Create(profile, owner.OrganizationId, "replay@example.invalid", RoleCodes.User, expires, "key-replay", keys);
+        var created = await Create(profile, owner.OrganizationId, "replay@example.invalid", RoleCodes.Member, expires, "key-replay", keys);
         keys.Fail = true;
 
-        var replay = await Create(profile, owner.OrganizationId, "replay@example.invalid", RoleCodes.User, expires, "key-replay", keys);
+        var replay = await Create(profile, owner.OrganizationId, "replay@example.invalid", RoleCodes.Member, expires, "key-replay", keys);
         Assert.Equal(InvitationCreationStatus.Replayed, replay.Status);
         Assert.Equal(created.Invitation, replay.Invitation);
         await Assert.ThrowsAsync<InvitationEncryptionKeyUnavailableException>(() => Create(profile, owner.OrganizationId,
-            "new@example.invalid", RoleCodes.User, expires, "new-key", keys));
-        var conflict = await Create(profile, owner.OrganizationId, "changed@example.invalid", RoleCodes.User, expires, "key-replay", keys);
+            "new@example.invalid", RoleCodes.Member, expires, "new-key", keys));
+        var conflict = await Create(profile, owner.OrganizationId, "changed@example.invalid", RoleCodes.Member, expires, "key-replay", keys);
         Assert.Equal(InvitationCreationStatus.IdempotencyConflict, conflict.Status);
 
         await using var db = CreateContext();
@@ -95,8 +95,8 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         var keys = new TestKeyProvider { Synchronize = true };
         var expires = DateTimeOffset.UtcNow.AddDays(1);
         var results = await Task.WhenAll(
-            Create(profile, owner.OrganizationId, "concurrent@example.invalid", RoleCodes.User, expires, "concurrent-key", keys),
-            Create(profile, owner.OrganizationId, "concurrent@example.invalid", RoleCodes.User, expires, "concurrent-key", keys));
+            Create(profile, owner.OrganizationId, "concurrent@example.invalid", RoleCodes.Member, expires, "concurrent-key", keys),
+            Create(profile, owner.OrganizationId, "concurrent@example.invalid", RoleCodes.Member, expires, "concurrent-key", keys));
         Assert.Single(results, result => result.Status == InvitationCreationStatus.Created);
         Assert.Single(results, result => result.Status == InvitationCreationStatus.Replayed);
         Assert.Equal(results[0].Invitation, results[1].Invitation);
@@ -120,7 +120,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         Task<InvitationCreationResult>? operation = null;
         try
         {
-            operation = Create(profile, owner.OrganizationId, "recheck@example.invalid", RoleCodes.User,
+            operation = Create(profile, owner.OrganizationId, "recheck@example.invalid", RoleCodes.Member,
                 DateTimeOffset.UtcNow.AddDays(1), "recheck", keys);
             await keys.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
             Assert.Equal(1, await db.RolePermissions.Where(x => x.RoleId == ownerRole && x.PermissionId == invitationWrite)
@@ -165,7 +165,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
             await setup.ExecuteNonQueryAsync();
         try
         {
-            await Assert.ThrowsAsync<DbUpdateException>(() => Create(profile, owner.OrganizationId, "rollback@example.invalid", RoleCodes.User,
+            await Assert.ThrowsAsync<DbUpdateException>(() => Create(profile, owner.OrganizationId, "rollback@example.invalid", RoleCodes.Member,
                 DateTimeOffset.UtcNow.AddDays(1), "creation-rollback", new TestKeyProvider()));
             await using var db = CreateContext();
             Assert.False(await db.Invitations.AnyAsync(x => x.OrganizationId == owner.OrganizationId));
@@ -188,7 +188,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         var profile = Profile();
         var owner = await CreateUser(profile);
         var other = await CreateUser(Profile());
-        var created = await Create(profile, owner.OrganizationId, "tenant-isolation@example.invalid", RoleCodes.User,
+        var created = await Create(profile, owner.OrganizationId, "tenant-isolation@example.invalid", RoleCodes.Member,
             DateTimeOffset.UtcNow.AddDays(1), "tenant-isolation", new TestKeyProvider());
         await using var db = CreateContext();
         var invitationId = created.Invitation!.Id;
@@ -208,7 +208,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         var owner = await CreateUser(profile);
         var keys = new TestKeyProvider();
         var expires = DateTimeOffset.UtcNow.AddDays(1);
-        var first = await Create(profile, owner.OrganizationId, "replace@example.invalid", RoleCodes.User, expires, "replace-first", keys);
+        var first = await Create(profile, owner.OrganizationId, "replace@example.invalid", RoleCodes.Member, expires, "replace-first", keys);
         var firstId = first.Invitation!.Id;
         await using var db = CreateContext();
         var originalMessageId = await db.OutboxSecrets.Where(x => x.InvitationId == firstId).Select(x => x.MessageId).SingleAsync();
@@ -220,7 +220,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
             await setup.ExecuteNonQueryAsync();
         try
         {
-            await Assert.ThrowsAsync<DbUpdateException>(() => Create(profile, owner.OrganizationId, "REPLACE@example.invalid", RoleCodes.User, expires, "replace-second", keys));
+            await Assert.ThrowsAsync<DbUpdateException>(() => Create(profile, owner.OrganizationId, "REPLACE@example.invalid", RoleCodes.Member, expires, "replace-second", keys));
             var unchanged = await db.Invitations.AsNoTracking().SingleAsync(x => x.Id == firstId);
             Assert.Equal("pending", unchanged.Status);
             Assert.Equal(0, unchanged.Version);
@@ -235,9 +235,9 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
             await cleanup.ExecuteNonQueryAsync();
         }
 
-        var replacement = await Create(profile, owner.OrganizationId, "REPLACE@example.invalid", RoleCodes.User, expires, "replace-second", keys);
+        var replacement = await Create(profile, owner.OrganizationId, "REPLACE@example.invalid", RoleCodes.Member, expires, "replace-second", keys);
         Assert.Equal(InvitationCreationStatus.Created, replacement.Status);
-        var replay = await Create(profile, owner.OrganizationId, "REPLACE@example.invalid", RoleCodes.User, expires, "replace-second", keys);
+        var replay = await Create(profile, owner.OrganizationId, "REPLACE@example.invalid", RoleCodes.Member, expires, "replace-second", keys);
         Assert.Equal(InvitationCreationStatus.Replayed, replay.Status);
         Assert.Equal(replacement.Invitation, replay.Invitation);
         var expired = await db.Invitations.AsNoTracking().SingleAsync(x => x.Id == firstId);
@@ -272,7 +272,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         var keys = new TestKeyProvider();
         var expires = DateTimeOffset.UtcNow.AddDays(1);
         Assert.Equal(InvitationCreationStatus.Inaccessible,
-            (await Create(outsider, owner.OrganizationId, "person@example.invalid", RoleCodes.User, expires, "outside", keys)).Status);
+            (await Create(outsider, owner.OrganizationId, "person@example.invalid", RoleCodes.Member, expires, "outside", keys)).Status);
         await using var db = CreateContext();
         var ownerRole = await db.Roles.Where(x => x.Code == RoleCodes.Owner).Select(x => x.Id).SingleAsync();
         var userRead = await db.Permissions.Where(x => x.Code == PermissionCodes.Tenant.UserRead).Select(x => x.Id).SingleAsync();
@@ -281,7 +281,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         {
             await db.RolePermissions.Where(x => x.RoleId == ownerRole && x.PermissionId == userRead).ExecuteDeleteAsync();
             Assert.Equal(InvitationCreationStatus.Forbidden,
-                (await Create(profile, owner.OrganizationId, "person@example.invalid", RoleCodes.User, expires, "escalation", keys)).Status);
+                (await Create(profile, owner.OrganizationId, "person@example.invalid", RoleCodes.Member, expires, "escalation", keys)).Status);
             Assert.False(await db.Invitations.AnyAsync(x => x.OrganizationId == owner.OrganizationId));
         }
         finally
@@ -303,7 +303,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         var ownerProfile = Profile();
         var owner = await CreateUser(ownerProfile);
         var keys = new TestKeyProvider();
-        var created = await Create(ownerProfile, owner.OrganizationId, "new@example.invalid", RoleCodes.User,
+        var created = await Create(ownerProfile, owner.OrganizationId, "new@example.invalid", RoleCodes.Member,
             DateTimeOffset.UtcNow.AddDays(1), "accept-create", keys);
         var invitationId = created.Invitation!.Id;
         var token = await ReadToken(owner.OrganizationId, invitationId, keys);
@@ -324,7 +324,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         await using var db = CreateContext();
         Assert.False(await db.Organizations.AnyAsync(x => x.OwnerUserId == accepted.UserId));
         Assert.Equal(1, await db.Memberships.CountAsync(x => x.UserId == accepted.UserId));
-        Assert.Equal(RoleCodes.User, (await db.Memberships.SingleAsync(x => x.UserId == accepted.UserId)).RoleCode);
+        Assert.Equal(RoleCodes.Member, (await db.Memberships.SingleAsync(x => x.UserId == accepted.UserId)).RoleCode);
         var invitation = await db.Invitations.SingleAsync(x => x.Id == invitationId);
         Assert.Equal("accepted", invitation.Status);
         Assert.Equal(accepted.UserId, invitation.AcceptedByUserId);
@@ -342,7 +342,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         var existingProfile = Profile() with { Email = "existing@example.invalid" };
         var existing = await CreateUser(existingProfile);
         var keys = new TestKeyProvider();
-        var created = await Create(ownerProfile, owner.OrganizationId, existingProfile.Email, RoleCodes.User,
+        var created = await Create(ownerProfile, owner.OrganizationId, existingProfile.Email, RoleCodes.Member,
             DateTimeOffset.UtcNow.AddDays(1), "existing-invite", keys);
         var invitationId = created.Invitation!.Id;
         var token = await ReadToken(owner.OrganizationId, invitationId, keys);
@@ -385,7 +385,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         var ownerProfile = Profile();
         var owner = await CreateUser(ownerProfile);
         var keys = new TestKeyProvider();
-        var created = await Create(ownerProfile, owner.OrganizationId, "target@example.invalid", RoleCodes.User,
+        var created = await Create(ownerProfile, owner.OrganizationId, "target@example.invalid", RoleCodes.Member,
             DateTimeOffset.UtcNow.AddDays(1), "inactive-invite", keys);
         var id = created.Invitation!.Id;
         var token = await ReadToken(owner.OrganizationId, id, keys);
@@ -413,7 +413,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         var existing = await CreateUser(existingProfile);
         var invited = Profile() with { Email = existingProfile.Email };
         var keys = new TestKeyProvider();
-        var created = await Create(ownerProfile, owner.OrganizationId, invited.Email, RoleCodes.User,
+        var created = await Create(ownerProfile, owner.OrganizationId, invited.Email, RoleCodes.Member,
             DateTimeOffset.UtcNow.AddDays(1), "shared-email", keys);
         var token = await ReadToken(owner.OrganizationId, created.Invitation!.Id, keys);
         var accepted = await Accept(invited, token);
@@ -464,9 +464,9 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         var secondOwner = await CreateUser(secondOwnerProfile);
         var invited = Profile() with { Email = "concurrent@example.invalid" };
         var keys = new TestKeyProvider();
-        var first = await Create(firstOwnerProfile, firstOwner.OrganizationId, invited.Email, RoleCodes.User,
+        var first = await Create(firstOwnerProfile, firstOwner.OrganizationId, invited.Email, RoleCodes.Member,
             DateTimeOffset.UtcNow.AddDays(1), "first-concurrent", keys);
-        var second = await Create(secondOwnerProfile, secondOwner.OrganizationId, invited.Email, RoleCodes.User,
+        var second = await Create(secondOwnerProfile, secondOwner.OrganizationId, invited.Email, RoleCodes.Member,
             DateTimeOffset.UtcNow.AddDays(1), "second-concurrent", keys);
         var firstToken = await ReadToken(firstOwner.OrganizationId, first.Invitation!.Id, keys);
         var secondToken = await ReadToken(secondOwner.OrganizationId, second.Invitation!.Id, keys);
@@ -501,13 +501,13 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
                 Id = Guid.NewGuid(),
                 OrganizationId = owner.OrganizationId,
                 UserId = reader.UserId,
-                RoleCode = RoleCodes.ReadOnly,
+                RoleCode = RoleCodes.Member,
                 IsActive = true
             });
             await db.SaveChangesAsync();
         }
         var keys = new TestKeyProvider();
-        var created = await Create(ownerProfile, owner.OrganizationId, "revoke@example.invalid", RoleCodes.User,
+        var created = await Create(ownerProfile, owner.OrganizationId, "revoke@example.invalid", RoleCodes.Member,
             DateTimeOffset.UtcNow.AddDays(1), "revoke-create", keys);
         var id = created.Invitation!.Id;
         var token = await ReadToken(owner.OrganizationId, id, keys);
@@ -534,7 +534,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         var profile = Profile();
         var owner = await CreateUser(profile);
         var keys = new TestKeyProvider();
-        var created = await Create(profile, owner.OrganizationId, "expired-revoke@example.invalid", RoleCodes.User,
+        var created = await Create(profile, owner.OrganizationId, "expired-revoke@example.invalid", RoleCodes.Member,
             DateTimeOffset.UtcNow.AddDays(1), "expired-revoke", keys);
         var id = created.Invitation!.Id;
         await using (var db = CreateContext())
@@ -561,7 +561,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         var owner = await CreateUser(profile);
         var invited = Profile() with { Email = "race@example.invalid" };
         var keys = new TestKeyProvider();
-        var created = await Create(profile, owner.OrganizationId, invited.Email, RoleCodes.User,
+        var created = await Create(profile, owner.OrganizationId, invited.Email, RoleCodes.Member,
             DateTimeOffset.UtcNow.AddDays(1), "race-create", keys);
         var id = created.Invitation!.Id;
         var token = await ReadToken(owner.OrganizationId, id, keys);
@@ -589,7 +589,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         var profile = Profile();
         var owner = await CreateUser(profile);
         var keys = new TestKeyProvider();
-        var created = await Create(profile, owner.OrganizationId, "rollback@example.invalid", RoleCodes.User,
+        var created = await Create(profile, owner.OrganizationId, "rollback@example.invalid", RoleCodes.Member,
             DateTimeOffset.UtcNow.AddDays(1), "revoke-rollback", keys);
         var id = created.Invitation!.Id;
         await using var connection = new SqlConnection(fixture.ConnectionString);

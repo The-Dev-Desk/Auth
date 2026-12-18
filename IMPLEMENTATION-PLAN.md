@@ -1,8 +1,15 @@
 # Identity workflow implementation plan
 
-This is a resumable implementation plan, not product workflow documentation.
-Status: application workflows are implemented, but provider-side registration
-enforcement remains unresolved. This is not a production approval.
+> **Historical plan:** Later account, organization-navigation, and role design
+> discussions supersede parts of the scope below. For the implemented portal
+> work and remaining release checks, see
+> [ORGANIZATION-PORTAL-PLAN.md](ORGANIZATION-PORTAL-PLAN.md).
+
+This is a historical implementation record, not current product workflow
+documentation. The later portal supports verified standalone registration and
+optional display names; the former proposed restriction of signup to creation
+or invitation flows is no longer the current product scope. Provider-side
+signup-origin enforcement was not implemented. This is not a production approval.
 
 ## Agreed scope
 
@@ -56,7 +63,7 @@ enforcement remains unresolved. This is not a production approval.
 - [x] Run appropriate build, tests, lint, and other relevant validation; record
   unresolved failures and production constraints here.
 
-## Resumption notes
+## Historical resumption notes
 
 - Repository: `The-Dev-Desk/Identity`; work started on
   `docs/improve-portal-readiness` at `fa5950a`.
@@ -81,10 +88,11 @@ enforcement remains unresolved. This is not a production approval.
   distinguish callers securely. Invitations require explicit acceptance after
   showing the organization name; mismatched accounts require a user-initiated
   switch. Organization deep links survive interactive sign-in.
-- Provider-identity signup-origin enforcement is not implemented. An Auth0
-  identity can exist without an application user or organization. The API
-  creates local users only during verified onboarding or valid invitation
-  acceptance. Recoverable organization creation attempts are now persisted for
+- Provider-identity signup-origin enforcement was not implemented. At this
+  phase, the API created local users only during verified onboarding or valid
+  invitation acceptance; standalone registration was added later. An Auth0
+  identity can still exist without an application user or organization.
+  Recoverable organization creation attempts were persisted for
   30 days and scoped to the authenticated issuer and subject. Returning devices
   can resume an unfinished request or review its atomic committed result.
   Closing a reviewed or cancelled attempt fences delayed submissions. Existing

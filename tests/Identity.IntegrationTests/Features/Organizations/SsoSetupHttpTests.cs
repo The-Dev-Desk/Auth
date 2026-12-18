@@ -49,7 +49,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
         Assert.Equal(0, provider.Calls);
 
         await using var db = CreateContext();
-        db.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, UserId = other.UserId, RoleCode = RoleCodes.User, IsActive = true });
+        db.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, UserId = other.UserId, RoleCode = RoleCodes.Member, IsActive = true });
         await db.SaveChangesAsync();
         using var forbidden = await Mutate(client, HttpMethod.Post, path, otherToken, owner.OrganizationId, null, null);
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
@@ -499,7 +499,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
         {
             var membershipPath = $"/v1/memberships/{membershipId:D}";
             using var demoted = await Mutate(client, HttpMethod.Patch, membershipPath, ownerToken, owner.OrganizationId,
-                "\"0\"", new ChangeMembershipRoleRequest(RoleCodes.User));
+                "\"0\"", new ChangeMembershipRoleRequest(RoleCodes.Member));
             Assert.Equal(HttpStatusCode.OK, demoted.StatusCode);
             using var restored = await Mutate(client, HttpMethod.Patch, membershipPath, ownerToken, owner.OrganizationId,
                 "\"1\"", new ChangeMembershipRoleRequest(RoleCodes.Admin));
@@ -549,7 +549,7 @@ public sealed class SsoSetupHttpTests(DatabaseFixture fixture) : HttpTestBase(fi
 
         var path = $"/v1/memberships/{membershipId:D}";
         using var demoted = await Mutate(client, HttpMethod.Patch, path, ownerToken, owner.OrganizationId, "\"0\"",
-            new ChangeMembershipRoleRequest(RoleCodes.User));
+            new ChangeMembershipRoleRequest(RoleCodes.Member));
         Assert.Equal(HttpStatusCode.OK, demoted.StatusCode);
         using var restored = await Mutate(client, HttpMethod.Patch, path, ownerToken, owner.OrganizationId, "\"1\"",
             new ChangeMembershipRoleRequest(RoleCodes.Admin));

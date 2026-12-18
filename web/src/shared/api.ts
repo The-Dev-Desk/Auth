@@ -33,7 +33,7 @@ export type TenantUser = { id: string; email: string; status: string; version: n
 export type Role = { id: string; code: string; permissions: string[] }
 
 type RequestOptions = {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: object
   tenantId?: string
   idempotencyKey?: string
@@ -59,6 +59,7 @@ export function retryTime(response: Response): number | undefined {
 
 function policyGroup(path: string, method: string): string | undefined {
   const endpoint = path.split('?')[0]
+  if (endpoint === '/me/display-name') return 'onboarding-policy'
   if (endpoint === '/invitations' || endpoint.startsWith('/invitations/')) return 'onboarding-policy'
   if (endpoint === '/organization-creation-attempt' || endpoint.startsWith('/organization-creation-attempt/')) return 'onboarding-policy'
   if (method === 'GET' && (
@@ -66,7 +67,7 @@ function policyGroup(path: string, method: string): string | undefined {
     endpoint === '/audit-records' || endpoint === '/roles' || endpoint === '/permissions' ||
     /^\/organizations\/[^/]+$/.test(endpoint)
   )) return 'onboarding-policy'
-  if (method === 'POST' && (endpoint === '/organizations' || endpoint === '/onboarding/organizations')) return 'onboarding-policy'
+  if (method === 'POST' && (endpoint === '/organizations' || endpoint === '/onboarding/organizations' || endpoint === '/me/registration')) return 'onboarding-policy'
   return undefined
 }
 

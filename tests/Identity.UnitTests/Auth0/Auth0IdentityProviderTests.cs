@@ -13,6 +13,67 @@ public sealed class Auth0IdentityProviderTests
 {
     private const string Issuer = "https://identity.example.invalid/";
 
+    /// <summary>Reads and updates only the dedicated user metadata field for the authenticated subject.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Fact]
+    public async Task DisplayNameUsesOnlyDedicatedMetadataAndTrustedSubject()
+    {
+        var handler = new Handler(async request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/oauth/token")
+                return Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""");
+            Assert.Equal("/api/v2/users/auth0%7Csubject", request.RequestUri.AbsolutePath);
+            Assert.True(request.Options.TryGetValue(Auth0IdentityProvider.SensitiveRequestKey, out var sensitive) && sensitive);
+            if (request.Method == HttpMethod.Get)
+            {
+                Assert.Equal("?fields=user_id,user_metadata&include_fields=true", request.RequestUri.Query);
+                return Json(HttpStatusCode.OK, """{"user_id":"auth0|subject","user_metadata":{"identity_display_name":"Initial","other":"retained"}}""");
+            }
+            Assert.Equal(HttpMethod.Patch, request.Method);
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            Assert.Single(body.RootElement.EnumerateObject());
+            var metadata = body.RootElement.GetProperty("user_metadata");
+            Assert.Single(metadata.EnumerateObject());
+            Assert.Equal("Updated", metadata.GetProperty("identity_display_name").GetString());
+            return Json(HttpStatusCode.OK, """{"user_id":"auth0|subject","user_metadata":{"identity_display_name":"Updated","other":"retained"}}""");
+        });
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
+        Assert.Equal("Initial", await provider.GetDisplayNameAsync(Issuer, "auth0|subject", CancellationToken.None));
+        await provider.SetDisplayNameAsync(Issuer, "auth0|subject", "Updated", CancellationToken.None);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetDisplayNameAsync(Issuer, "../other", CancellationToken.None));
+    }
+
+    /// <summary>Preserves the distinction between an unset display name and an invalid provider response.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Fact]
+    public async Task DisplayNameReadAllowsMissingMetadata()
+    {
+        var handler = new Handler(request => Task.FromResult(request.RequestUri!.AbsolutePath == "/oauth/token"
+            ? Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""")
+            : Json(HttpStatusCode.OK, """{"user_id":"auth0|subject"}""")));
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
+        Assert.Null(await provider.GetDisplayNameAsync(Issuer, "auth0|subject", CancellationToken.None));
+    }
+
+    /// <summary>Surfaces provider failures and unconfirmed writes without exposing provider response details.</summary>
+    /// <param name="status">The simulated provider response status.</param>
+    /// <param name="body">The simulated provider response body.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, "private provider detail")]
+    [InlineData(HttpStatusCode.OK, """{"user_id":"different","user_metadata":{"identity_display_name":"Updated"}}""")]
+    [InlineData(HttpStatusCode.OK, """{"user_id":"auth0|subject","user_metadata":{"identity_display_name":"Other"}}""")]
+    public async Task DisplayNameUpdateRequiresProviderConfirmation(HttpStatusCode status, string body)
+    {
+        var handler = new Handler(request => Task.FromResult(request.RequestUri!.AbsolutePath == "/oauth/token"
+            ? Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""")
+            : Json(status, body)));
+        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
+        var error = await Assert.ThrowsAsync<IdentityProviderUnavailableException>(
+            () => provider.SetDisplayNameAsync(Issuer, "auth0|subject", "Updated", CancellationToken.None));
+        Assert.DoesNotContain("private", error.Message);
+    }
+
     /// <summary>Checks that account detection is scoped to the configured connection.</summary>
     /// <param name="users">The provider's users-by-email response JSON.</param>
     /// <param name="expected">The expected invitation account status.</param>
@@ -51,61 +112,6 @@ public sealed class Auth0IdentityProviderTests
             new Auth0Settings(Issuer, "client", "test-secret", invitationConnection: "invited"), handler);
 
         await Assert.ThrowsAsync<IdentityProviderUnavailableException>(() => provider.FindAsync("member@example.test", CancellationToken.None));
-    }
-
-    /// <summary>Checks that verification jobs contain only the trusted subject and sanitize errors.</summary>
-    /// <param name="status">The simulated provider response status.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    [Theory]
-    [InlineData(HttpStatusCode.Created)]
-    [InlineData(HttpStatusCode.OK)]
-    [InlineData(HttpStatusCode.Unauthorized)]
-    [InlineData(HttpStatusCode.Forbidden)]
-    [InlineData(HttpStatusCode.TooManyRequests)]
-    public async Task VerificationJobUsesSubjectAndHandlesProviderErrors(HttpStatusCode status)
-    {
-        var handler = new Handler(async request =>
-        {
-            if (request.RequestUri!.AbsolutePath == "/oauth/token")
-                return Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""");
-            Assert.Equal("/api/v2/jobs/verification-email", request.RequestUri.AbsolutePath);
-            Assert.Equal(HttpMethod.Post, request.Method);
-            Assert.True(request.Options.TryGetValue(Auth0IdentityProvider.SensitiveRequestKey, out var sensitive) && sensitive);
-            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
-            Assert.Equal("auth0|subject", body.RootElement.GetProperty("user_id").GetString());
-            Assert.Single(body.RootElement.EnumerateObject());
-            return Json(status, "private provider detail");
-        });
-        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
-        if (status == HttpStatusCode.Created)
-            await provider.RequestVerificationAsync(Issuer, "auth0|subject", CancellationToken.None);
-        else
-        {
-            var error = await Assert.ThrowsAsync<IdentityProviderUnavailableException>(
-                () => provider.RequestVerificationAsync(Issuer, "auth0|subject", CancellationToken.None));
-            Assert.DoesNotContain("private", error.Message);
-        }
-    }
-
-    /// <summary>Checks that configured verification jobs use the environment's application.</summary>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    [Fact]
-    public async Task VerificationJobUsesConfiguredApplication()
-    {
-        var handler = new Handler(async request =>
-        {
-            if (request.RequestUri!.AbsolutePath == "/oauth/token")
-                return Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""");
-            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
-            Assert.Equal("auth0|subject", body.RootElement.GetProperty("user_id").GetString());
-            Assert.Equal("browser-client", body.RootElement.GetProperty("client_id").GetString());
-            Assert.Equal(2, body.RootElement.EnumerateObject().Count());
-            return Json(HttpStatusCode.Created, "{}");
-        });
-        using var provider = new Auth0IdentityProvider(
-            new Auth0Settings(Issuer, "management-client", "test-secret", verificationEmailClientId: "browser-client"), handler);
-
-        await provider.RequestVerificationAsync(Issuer, "auth0|subject", CancellationToken.None);
     }
 
     /// <summary>Checks ticket creation uses the authenticated subject and configured return URL.</summary>
@@ -362,7 +368,6 @@ public sealed class Auth0IdentityProviderTests
     {
         Assert.Throws<ArgumentException>(() => new Auth0Settings("http://identity.example.invalid/", "client", "test-secret"));
         Assert.Throws<ArgumentException>(() => new Auth0Settings("https://identity.example.invalid/path", "client", "test-secret"));
-        Assert.Throws<ArgumentException>(() => new Auth0Settings(Issuer, "client", "test-secret", verificationEmailClientId: " "));
         Assert.DoesNotContain("test-secret", new Auth0Settings(Issuer, "client", "test-secret").ToString());
     }
 

@@ -19,11 +19,11 @@ it('organizes member actions and administration into accessible sections', async
     ], nextCursor: null } as T
     if (path.startsWith('/memberships?')) return { items: [
       { id: 'owner-membership', userId: 'owner', role: 'Owner', isActive: true, version: 1 },
-      { id: 'member-membership', userId: 'member', role: 'User', isActive: true, version: 2 },
+      { id: 'member-membership', userId: 'member', role: 'Member', isActive: true, version: 2 },
     ], nextCursor: null } as T
     if (path === '/roles') return [
       { id: 'owner', code: 'Owner', permissions: ['membership.read', 'membership.write', 'user.delete', 'invitation.read', 'invitation.write', 'organization.write', 'audit.read'] },
-      { id: 'user', code: 'User', permissions: [] },
+      { id: 'member', code: 'Member', permissions: [] },
     ] as T
     if (path === '/capabilities') return { invitationsEnabled: true } as T
     if (path.startsWith('/invitations?') || path.startsWith('/audit-records?')) return { items: [], nextCursor: null } as T
@@ -64,11 +64,11 @@ it('organizes member actions and administration into accessible sections', async
 
 it('searches and pages members on the server', async () => {
   const mockApi = vi.fn(async (path: string) => {
-    if (path === '/me/organizations/org') return { id: 'org', name: 'Example', role: 'ReadOnly' }
+    if (path === '/me/organizations/org') return { id: 'org', name: 'Example', role: 'Member' }
     if (path.startsWith('/users')) return path.includes('cursor=next')
       ? { items: [{ id: 'second', email: 'second@example.test', status: 'active' }], nextCursor: null }
       : { items: [{ id: 'first', email: 'first@example.test', status: 'active' }], nextCursor: 'next' }
-    if (path === '/roles') return [{ id: 'user', code: 'ReadOnly', permissions: [] }]
+    if (path === '/roles') return [{ id: 'member', code: 'Member', permissions: [] }]
     throw new Error(`Unexpected request: ${path}`)
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -77,7 +77,7 @@ it('searches and pages members on the server', async () => {
   </MemoryRouter></QueryClientProvider>)
 
   expect(await screen.findByText('first@example.test')).toBeTruthy()
-  expect(screen.getByText('Your role: Read only')).toBeTruthy()
+  expect(screen.getByText('Your role: Member')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Next members' }))
   expect(await screen.findByText('second@example.test')).toBeTruthy()
   fireEvent.change(screen.getByRole('textbox', { name: 'Search members by email' }), { target: { value: 'Fir' } })
@@ -93,8 +93,8 @@ it('searches and pages members on the server', async () => {
 it('does not replace newer member results with an older search response', async () => {
   let resolveOld: ((value: unknown) => void) | undefined
   const api: ApiRequest = async <T,>(path: string) => {
-    if (path === '/me/organizations/org') return { id: 'org', name: 'Example', role: 'User' } as T
-    if (path === '/roles') return [{ id: 'user', code: 'User', permissions: [] }] as T
+    if (path === '/me/organizations/org') return { id: 'org', name: 'Example', role: 'Member' } as T
+    if (path === '/roles') return [{ id: 'member', code: 'Member', permissions: [] }] as T
     if (path.includes('search=old')) return await new Promise<unknown>((resolve) => { resolveOld = resolve }) as T
     if (path.includes('search=new')) return { items: [{ id: 'new', email: 'new@example.test', status: 'active' }], nextCursor: null } as T
     if (path.startsWith('/users?')) return { items: [], nextCursor: null } as T
@@ -123,8 +123,7 @@ it('creates an invitation for the selected tenant with a non-owner role', async 
     }
     if (path === '/roles') return [
       { id: 'owner', code: 'Owner', permissions: ['invitation.write', 'user.read'] },
-      { id: 'user', code: 'User', permissions: ['user.read'] },
-      { id: 'read-only', code: 'ReadOnly', permissions: [] },
+      { id: 'member', code: 'Member', permissions: ['user.read'] },
     ]
     if (path === '/capabilities') return { invitationsEnabled: true }
     return {}
@@ -147,31 +146,29 @@ it('creates an invitation for the selected tenant with a non-owner role', async 
   fireEvent.change(await screen.findByRole('textbox', { name: /Email/ }), { target: { value: 'member@example.test' } })
   fireEvent.mouseDown(screen.getByRole('combobox', { name: /Role/ }))
   expect(screen.queryByRole('option', { name: 'Owner' })).toBeNull()
-  expect(screen.getByRole('option', { name: 'Read only' })).toBeTruthy()
-  fireEvent.click(screen.getByRole('option', { name: 'User' }))
+  expect(screen.queryByRole('option', { name: 'Read only' })).toBeNull()
+  fireEvent.click(screen.getByRole('option', { name: 'Member' }))
   expect(screen.getByText('Permissions: view users.')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Send invitation' }))
   await waitFor(() => expect(mockApi).toHaveBeenCalledWith('/invitations', expect.objectContaining({
     method: 'POST',
     tenantId: 'org',
     idempotencyKey: expect.any(String),
-    body: expect.objectContaining({ email: 'member@example.test', roleId: 'user', expiresAt: expect.any(String) }),
+    body: expect.objectContaining({ email: 'member@example.test', roleId: 'member', expiresAt: expect.any(String) }),
   })))
   expect(await screen.findByText(/invitation queued/i)).toBeTruthy()
   expect(screen.queryByRole('tab', { name: 'Invitations' })).toBeNull()
 })
 
 it('only offers delegable invitation roles and disables a selection when grants change', async () => {
-  const manager = { id: 'manager', code: 'Manager', permissions: ['invitation.write', 'user.read'] }
+  const admin = { id: 'admin', code: 'Admin', permissions: ['invitation.write', 'user.read'] }
   const roles = [
     { id: 'owner', code: 'Owner', permissions: [] },
-    { id: 'admin', code: 'Admin', permissions: ['user.delete'] },
-    manager,
-    { id: 'user', code: 'User', permissions: ['user.read'] },
-    { id: 'read-only', code: 'ReadOnly', permissions: [] },
+    admin,
+    { id: 'member', code: 'Member', permissions: ['user.read'] },
   ]
   const api: ApiRequest = async <T,>(path: string) => {
-    if (path === '/me/organizations/org') return { id: 'org', name: 'Example', role: 'Manager' } as T
+    if (path === '/me/organizations/org') return { id: 'org', name: 'Example', role: 'Admin' } as T
     if (path.startsWith('/users')) return { items: [], nextCursor: null } as T
     if (path === '/roles') return roles as T
     if (path === '/capabilities') return { invitationsEnabled: true } as T
@@ -190,13 +187,13 @@ it('only offers delegable invitation roles and disables a selection when grants 
   fireEvent.change(await screen.findByRole('textbox', { name: /Email/ }), { target: { value: 'member@example.test' } })
   fireEvent.mouseDown(screen.getByRole('combobox', { name: /Role/ }))
   expect(screen.queryByRole('option', { name: 'Owner' })).toBeNull()
-  expect(screen.queryByRole('option', { name: 'Admin' })).toBeNull()
-  expect(screen.getByRole('option', { name: 'Read only' })).toBeTruthy()
-  fireEvent.click(screen.getByRole('option', { name: 'User' }))
+  expect(screen.getByRole('option', { name: 'Admin' })).toBeTruthy()
+  expect(screen.queryByRole('option', { name: 'Manager' })).toBeNull()
+  fireEvent.click(screen.getByRole('option', { name: 'Member' }))
   expect(screen.getByRole('button', { name: 'Send invitation' }).hasAttribute('disabled')).toBe(false)
 
   act(() => client.setQueryData(['roles', 'test-subject', 'org'], roles.map((role) =>
-    role.id === 'manager' ? { ...role, permissions: ['invitation.write'] } : role)))
+    role.id === 'admin' ? { ...role, permissions: ['invitation.write'] } : role)))
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send invitation' }).hasAttribute('disabled')).toBe(true))
 })
 
@@ -206,7 +203,7 @@ it('explains when invitation creation is unavailable', async () => {
     if (path.startsWith('/users')) return { items: [], nextCursor: null } as T
     if (path === '/roles') return [
       { id: 'owner', code: 'Owner', permissions: ['invitation.write'] },
-      { id: 'user', code: 'User', permissions: [] },
+      { id: 'member', code: 'Member', permissions: [] },
     ] as T
     if (path === '/capabilities') return { invitationsEnabled: true } as T
     throw new ApiError(404, undefined, 'Request failed (404)')
@@ -224,7 +221,7 @@ it('explains when invitation creation is unavailable', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Invite user' }))
   fireEvent.change(await screen.findByRole('textbox', { name: /Email/ }), { target: { value: 'member@example.test' } })
   fireEvent.mouseDown(screen.getByRole('combobox', { name: /Role/ }))
-  fireEvent.click(screen.getByRole('option', { name: 'User' }))
+  fireEvent.click(screen.getByRole('option', { name: 'Member' }))
   fireEvent.click(screen.getByRole('button', { name: 'Send invitation' }))
   expect(await screen.findByText(/Invitations are unavailable or your access has changed/)).toBeTruthy()
 })

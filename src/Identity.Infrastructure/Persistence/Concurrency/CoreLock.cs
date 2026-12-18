@@ -15,12 +15,8 @@ internal static class CoreLock
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("The core mutation lock requires an active transaction.");
 
-        // Keep the legacy lock first so older instances and already-installed procedures still serialize.
         return db.Database.ExecuteSqlRawAsync("""
             DECLARE @result int;
-            EXEC @result = sys.sp_getapplock @Resource = N'Auth.Database.Core',
-                @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000, @DbPrincipal = 'public';
-            IF @result < 0 THROW 51000, 'Could not acquire the foundation mutation lock.', 1;
             EXEC @result = sys.sp_getapplock @Resource = N'Identity.Database.Core',
                 @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000, @DbPrincipal = 'public';
             IF @result < 0 THROW 51000, 'Could not acquire the foundation mutation lock.', 1;

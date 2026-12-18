@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import axe from 'axe-core'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ApiRequest } from '../../shared/api'
-import { pendingRequest } from '../../shared/idempotency'
 import { OrganizationHome } from './OrganizationHome'
+import { OrganizationNavigation } from './OrganizationNavigation'
 import { Organizations } from './Organizations'
 import { OrganizationSwitcher } from './OrganizationSwitcher'
 
@@ -22,15 +23,38 @@ function renderWithRouter(children: React.ReactNode, path = '/') {
 it.each([
   ['Owner', true],
   ['Admin', true],
-  ['Manager', true],
-  ['User', false],
-  ['ReadOnly', false],
+  ['Member', false],
+  ['Manager', false],
 ])('shows organization settings according to the selected role %s', async (role, canManage) => {
   const api: ApiRequest = async <T,>() => ({ id: 'one', name: 'First', role } as T)
   renderWithRouter(<Routes><Route path="/organizations/:organizationId" element={<OrganizationHome api={api} subject="user" />} /></Routes>, '/organizations/one')
 
   expect(await screen.findByText('First')).toBeTruthy()
   expect(Boolean(screen.queryByRole('link', { name: 'Organization settings' }))).toBe(canManage)
+})
+
+it.each([['Owner', true], ['Admin', true], ['Member', false]])(
+  'provides collapsible navigation for %s with permitted settings',
+  async (role, canManage) => {
+    const api: ApiRequest = async <T,>() => ({ id: 'one', name: 'First', role } as T)
+    renderWithRouter(<OrganizationNavigation api={api} subject="user" organizationId="one" />, '/organizations/one')
+
+    expect(await screen.findByRole('link', { name: 'Dashboard' })).toBeTruthy()
+    expect(Boolean(screen.queryByRole('link', { name: 'Organization settings' }))).toBe(canManage)
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }))
+    expect(screen.getByRole('link', { name: 'Dashboard' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Expand navigation' })).toBeTruthy()
+  },
+)
+
+it('keeps expanded and collapsed organization navigation accessible', async () => {
+  const api: ApiRequest = async <T,>() => ({ id: 'one', name: 'First', role: 'Owner' } as T)
+  const { baseElement } = renderWithRouter(<OrganizationNavigation api={api} subject="user" organizationId="one" />, '/organizations/one')
+  await screen.findByRole('link', { name: 'Dashboard' })
+  const options = { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } }
+  expect((await axe.run(baseElement, options)).violations).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }))
+  expect((await axe.run(baseElement, options)).violations).toEqual([])
 })
 
 it('switches organization context and offers the complete paged selector', async () => {
@@ -110,9 +134,9 @@ it('does not auto-select stale results while a search is pending', async () => {
 })
 
 it.each([
-  [true, true],
-  [false, false],
-])('shows in-app creation only to an existing owner', async (ownsOrganization, showCreate) => {
+  true,
+  false,
+])('allows organization creation regardless of ownership (%s)', async (ownsOrganization) => {
   const api: ApiRequest = async <T,>(path: string) => {
     if (path === '/me') return { id: 'user', ownsOrganization } as T
     if (path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null } as T
@@ -120,7 +144,7 @@ it.each([
   }
   renderWithRouter(<Organizations api={api} subject="user" emailVerified />)
   await screen.findByText('First')
-  expect(Boolean(screen.queryByRole('button', { name: 'Create organization' }))).toBe(showCreate)
+  expect(screen.getByRole('button', { name: 'Create organization' })).toBeTruthy()
 })
 
 it('allows a member to create their own organization from the creation entry', async () => {
@@ -154,28 +178,6 @@ it('offers a way to reconcile a previous creation on another device', async () =
 
   fireEvent.click(await screen.findByRole('link', { name: 'Check your organizations' }))
   expect(await screen.findByText('Organization selector')).toBeTruthy()
-})
-
-it('replays a pending onboarding request after the local profile was created', async () => {
-  const pending = pendingRequest('organization.user', JSON.stringify([true, 'New']), () => ({ organizationName: 'New' }))
-  const calls = vi.fn()
-  const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => {
-    calls(path, options)
-    if (path === '/me') return { id: 'user', ownsOrganization: true } as T
-    if (path === '/organization-creation-attempt') return { attempt: null } as T
-    if (path === '/onboarding/organizations') return { organizationId: 'new-org' } as T
-    throw new Error(`Unexpected request: ${path}`)
-  }
-  renderWithRouter(<Routes>
-    <Route path="/create-organization" element={<Organizations api={api} subject="user" emailVerified createRequested />} />
-    <Route path="/organizations/:organizationId" element={<span>New organization</span>} />
-  </Routes>, '/create-organization')
-
-  fireEvent.change(await screen.findByRole('textbox', { name: 'Organization name' }), { target: { value: 'New' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
-  expect(await screen.findByText('New organization')).toBeTruthy()
-  expect(calls).toHaveBeenCalledWith('/onboarding/organizations', expect.objectContaining({ idempotencyKey: pending.key }))
-  expect(calls).not.toHaveBeenCalledWith('/organizations', expect.anything())
 })
 
 it('resumes an unfinished onboarding attempt from another device using its original key', async () => {

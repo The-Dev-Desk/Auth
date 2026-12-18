@@ -568,7 +568,7 @@ public sealed class AccountDeletionCoordinatorTests(DatabaseFixture fixture)
         var subject = $"subject-{Guid.NewGuid():N}";
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             EXEC dbo.usp_CreateUserAndMembership @UserId={user}, @Email={$"{user:N}@example.invalid"},
-                @NormalizedEmail={$"{user:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()}, @RoleCode={"User"};
+                @NormalizedEmail={$"{user:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()}, @RoleCode={"Member"};
             """);
         db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = subject });
         await db.SaveChangesAsync();

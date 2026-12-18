@@ -27,21 +27,21 @@ public sealed class MembershipRoleChangeTests(DatabaseFixture fixture)
         var owner = await Create(ownerProfile);
         var manager = await Create(managerProfile);
         var target = await Create(targetProfile);
-        await AddMembership(owner.OrganizationId, manager.UserId, RoleCodes.Manager);
-        var targetMembership = await AddMembership(owner.OrganizationId, target.UserId, RoleCodes.User);
+        await AddMembership(owner.OrganizationId, manager.UserId, RoleCodes.Admin);
+        var targetMembership = await AddMembership(owner.OrganizationId, target.UserId, RoleCodes.Member);
 
-        Assert.Equal(MembershipRoleChangeStatus.Inaccessible, (await Change(targetProfile, manager.OrganizationId, targetMembership, RoleCodes.User, 0)).Status);
-        Assert.Equal(MembershipRoleChangeStatus.Forbidden, (await Change(targetProfile, owner.OrganizationId, targetMembership, RoleCodes.ReadOnly, 0)).Status);
-        Assert.Equal(MembershipRoleChangeStatus.Forbidden, (await Change(managerProfile, owner.OrganizationId, targetMembership, RoleCodes.Admin, 0)).Status);
+        Assert.Equal(MembershipRoleChangeStatus.Inaccessible, (await Change(targetProfile, manager.OrganizationId, targetMembership, RoleCodes.Member, 0)).Status);
+        Assert.Equal(MembershipRoleChangeStatus.Forbidden, (await Change(targetProfile, owner.OrganizationId, targetMembership, RoleCodes.Member, 0)).Status);
+        Assert.Equal(MembershipRoleChangeStatus.Forbidden, (await Change(targetProfile, owner.OrganizationId, targetMembership, RoleCodes.Admin, 0)).Status);
         Assert.Equal(MembershipRoleChangeStatus.OwnerRoleReserved, (await Change(managerProfile, owner.OrganizationId, targetMembership, RoleCodes.Owner, 0)).Status);
-        Assert.Equal(MembershipRoleChangeStatus.OwnerMembershipProtected, (await Change(managerProfile, owner.OrganizationId, owner.MembershipId, RoleCodes.User, 0)).Status);
-        Assert.Equal(MembershipRoleChangeStatus.PreconditionFailed, (await Change(managerProfile, owner.OrganizationId, targetMembership, RoleCodes.ReadOnly, 5)).Status);
+        Assert.Equal(MembershipRoleChangeStatus.OwnerMembershipProtected, (await Change(managerProfile, owner.OrganizationId, owner.MembershipId, RoleCodes.Member, 0)).Status);
+        Assert.Equal(MembershipRoleChangeStatus.PreconditionFailed, (await Change(managerProfile, owner.OrganizationId, targetMembership, RoleCodes.Member, 5)).Status);
 
-        Assert.Equal(new MembershipRoleChangeResult(MembershipRoleChangeStatus.Updated, 1), await Change(managerProfile, owner.OrganizationId, targetMembership, RoleCodes.ReadOnly, 0));
-        Assert.Equal(new MembershipRoleChangeResult(MembershipRoleChangeStatus.Unchanged, 1), await Change(managerProfile, owner.OrganizationId, targetMembership, RoleCodes.ReadOnly, 1));
+        Assert.Equal(new MembershipRoleChangeResult(MembershipRoleChangeStatus.Updated, 1), await Change(managerProfile, owner.OrganizationId, targetMembership, RoleCodes.Admin, 0));
+        Assert.Equal(new MembershipRoleChangeResult(MembershipRoleChangeStatus.Unchanged, 1), await Change(managerProfile, owner.OrganizationId, targetMembership, RoleCodes.Admin, 1));
         await using var db = CreateContext();
         var membership = await db.Memberships.SingleAsync(x => x.Id == targetMembership);
-        Assert.Equal(RoleCodes.ReadOnly, membership.RoleCode);
+        Assert.Equal(RoleCodes.Admin, membership.RoleCode);
         Assert.Equal(1, membership.Version);
         Assert.Equal(1, await db.AuditRecords.CountAsync(x => x.OrganizationId == owner.OrganizationId && x.Action == "membership.role_changed"));
     }
@@ -57,22 +57,25 @@ public sealed class MembershipRoleChangeTests(DatabaseFixture fixture)
         var owner = await Create(ownerProfile);
         var manager = await Create(managerProfile);
         var target = await Create(targetProfile);
-        await AddMembership(owner.OrganizationId, manager.UserId, RoleCodes.Manager);
-        var membershipId = await AddMembership(owner.OrganizationId, target.UserId, RoleCodes.ReadOnly);
+        await AddMembership(owner.OrganizationId, manager.UserId, RoleCodes.Admin);
+        var membershipId = await AddMembership(owner.OrganizationId, target.UserId, RoleCodes.Member);
 
         await using var db = CreateContext();
-        var userRole = await db.Roles.Where(x => x.Code == RoleCodes.User).Select(x => x.Id).SingleAsync();
-        var extraPermission = await db.Permissions.Where(x => x.Code == PermissionCodes.Tenant.OrganizationWrite).Select(x => x.Id).SingleAsync();
-        db.RolePermissions.Add(new RolePermission { RoleId = userRole, PermissionId = extraPermission });
-        await db.SaveChangesAsync();
+        var adminRole = await db.Roles.Where(x => x.Code == RoleCodes.Admin).Select(x => x.Id).SingleAsync();
+        var permission = await db.Permissions.Where(x => x.Code == PermissionCodes.Tenant.MembershipRead).Select(x => x.Id).SingleAsync();
         await db.Database.ExecuteSqlRawAsync("DISABLE TRIGGER dbo.TR_RolePermissions_Protect ON dbo.RolePermissions");
         try
         {
-            Assert.Equal(MembershipRoleChangeStatus.Forbidden, (await Change(managerProfile, owner.OrganizationId, membershipId, RoleCodes.User, 0)).Status);
+            await db.RolePermissions.Where(x => x.RoleId == adminRole && x.PermissionId == permission).ExecuteDeleteAsync();
+            Assert.Equal(MembershipRoleChangeStatus.Forbidden, (await Change(managerProfile, owner.OrganizationId, membershipId, RoleCodes.Member, 0)).Status);
         }
         finally
         {
-            try { await db.RolePermissions.Where(x => x.RoleId == userRole && x.PermissionId == extraPermission).ExecuteDeleteAsync(); }
+            try
+            {
+                db.RolePermissions.Add(new RolePermission { RoleId = adminRole, PermissionId = permission });
+                await db.SaveChangesAsync();
+            }
             finally { await db.Database.ExecuteSqlRawAsync("ENABLE TRIGGER dbo.TR_RolePermissions_Protect ON dbo.RolePermissions"); }
         }
     }
@@ -85,7 +88,7 @@ public sealed class MembershipRoleChangeTests(DatabaseFixture fixture)
         var ownerProfile = Profile();
         var owner = await Create(ownerProfile);
         var target = await Create(Profile());
-        var membershipId = await AddMembership(owner.OrganizationId, target.UserId, RoleCodes.User);
+        var membershipId = await AddMembership(owner.OrganizationId, target.UserId, RoleCodes.Member);
 
         await using (var db = CreateContext())
         {
@@ -96,7 +99,7 @@ public sealed class MembershipRoleChangeTests(DatabaseFixture fixture)
         }
 
         await using var verify = CreateContext();
-        Assert.True(await verify.Memberships.AsNoTracking().AnyAsync(x => x.Id == membershipId && x.RoleCode == RoleCodes.User && x.Version == 0));
+        Assert.True(await verify.Memberships.AsNoTracking().AnyAsync(x => x.Id == membershipId && x.RoleCode == RoleCodes.Member && x.Version == 0));
         Assert.False(await verify.AuditRecords.AsNoTracking().AnyAsync(x => x.OrganizationId == owner.OrganizationId && x.Action == "membership.role_changed"));
     }
 

@@ -5,6 +5,21 @@
 @userId = 00000000-0000-0000-0000-000000000003
 @attemptKey = replace-with-attempt-key
 
+### Create or retrieve the verified current account without an organization
+POST {{baseUrl}}/v1/me/registration
+Authorization: Bearer {{accessToken}}
+
+### Read the authenticated account's optional display name
+GET {{baseUrl}}/v1/me/display-name
+Authorization: Bearer {{accessToken}}
+
+### Update the authenticated account's optional display name
+PUT {{baseUrl}}/v1/me/display-name
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{"displayName":"Example name"}
+
 ### Find the current recoverable organization-creation attempt
 GET {{baseUrl}}/v1/organization-creation-attempt
 Authorization: Bearer {{accessToken}}
@@ -103,10 +118,6 @@ Authorization: Bearer {{accessToken}}
 POST {{baseUrl}}/v1/organizations/00000000-0000-0000-0000-000000000001/restore
 Authorization: Bearer {{accessToken}}
 If-Match: "1"
-
-### Request a verification job for the authenticated subject (when explicitly enabled)
-POST {{baseUrl}}/v1/me/verification-email
-Authorization: Bearer {{accessToken}}
 
 ### Request a managed verification email (when explicitly enabled)
 POST {{baseUrl}}/v1/me/verification-handoff

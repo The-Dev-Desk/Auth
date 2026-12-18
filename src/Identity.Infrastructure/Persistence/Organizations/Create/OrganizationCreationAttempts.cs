@@ -66,7 +66,7 @@ internal static class OrganizationCreationAttempts
     /// <param name="onboarding">Whether this is initial onboarding.</param>
     /// <param name="now">The current time.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The attempt expiry, or null for a legacy request.</returns>
+    /// <returns>The attempt expiry, or null for a direct idempotent request without an attempt.</returns>
     internal static async Task<DateTimeOffset?> ValidateAsync(IdentityDbContext db, byte[] principal, string key,
         string name, bool onboarding, DateTimeOffset now, CancellationToken cancellationToken)
     {

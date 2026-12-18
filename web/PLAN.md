@@ -1,6 +1,9 @@
 # Identity web MVP plan
 
-This plan is the agreed scope. Changes to the scope require approval before implementation.
+This records the earlier agreed MVP scope. The later
+[account and organization portal plan](../ORGANIZATION-PORTAL-PLAN.md)
+supersedes conflicting onboarding, navigation, and role assumptions and
+records the implemented work and remaining release checks.
 
 ## Stack
 
@@ -38,8 +41,8 @@ This plan is the agreed scope. Changes to the scope require approval before impl
 
 ## Approved onboarding refinements
 
-- Owners verify their email before organization setup, with resend and
-  different-email recovery.
+- Owners verify their email before organization setup, with managed resend
+  when enabled and different-email recovery.
 - Invitees should go directly to the appropriate hosted sign-in or signup,
   with the invited email prefilled and contextual guidance. If account
   detection is unavailable, offer both choices. After verification, the user

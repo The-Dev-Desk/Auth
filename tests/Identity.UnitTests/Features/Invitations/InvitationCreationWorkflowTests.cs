@@ -19,7 +19,7 @@ public sealed class InvitationCreationWorkflowTests
     public async Task ReplayedRequestDoesNotPrepareASecret()
     {
         var store = new Store();
-        var expected = new InvitationMetadata(Guid.NewGuid(), "person@example.invalid", RoleCodes.User, DateTimeOffset.UtcNow.AddDays(1), "pending", 0);
+        var expected = new InvitationMetadata(Guid.NewGuid(), "person@example.invalid", RoleCodes.Member, DateTimeOffset.UtcNow.AddDays(1), "pending", 0);
         store.Preflight.Existing = new(InvitationCreationStatus.Replayed, expected);
         var result = await Service(store).CreateAsync(Input(expected.ExpiresAt));
         Assert.Equal(InvitationCreationStatus.Replayed, result.Status);
@@ -88,7 +88,7 @@ public sealed class InvitationCreationWorkflowTests
 
     private static CreateInvitationService Service(Store store) => new(store, TimeProvider.System);
     private static CreateInvitationInput Input(DateTimeOffset expires) =>
-        new("issuer", "subject", OrganizationId, "person@example.invalid", RoleCodes.User, expires, "key", "test");
+        new("issuer", "subject", OrganizationId, "person@example.invalid", RoleCodes.Member, expires, "key", "test");
 
     private sealed class Store : IInvitationCreationStore
     {
@@ -138,7 +138,7 @@ public sealed class InvitationCreationWorkflowTests
         public Task<TenantActor?> FindActorAsync(CancellationToken cancellationToken) => Task.FromResult(Actor);
         /// <inheritdoc />
         public Task<IReadOnlyList<string>> ReadRolePermissionsAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<string>>([.. DefaultRolePermissions.Catalog[RoleCodes.User]]);
+            Task.FromResult<IReadOnlyList<string>>([.. DefaultRolePermissions.Catalog[RoleCodes.Member]]);
         /// <inheritdoc />
         public Task<InvitationCreationResult?> FindExistingAsync(CancellationToken cancellationToken) => Task.FromResult(Existing);
         /// <inheritdoc />
