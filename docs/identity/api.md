@@ -37,7 +37,39 @@ $createHeaders['Idempotency-Key'] = 'first-organization-setup'
 $created = Invoke-RestMethod -Method Post -Uri "$baseUri/v1/onboarding/organizations" -Headers $createHeaders -ContentType 'application/json' -Body '{"organizationName":"Example organization"}'
 ```
 
-The response includes `userId`, `organizationId`, and `membershipId`. Onboarding creates the user, trusted external-identity mapping, organization, owner membership, audit, and idempotency result atomically. The same key and request replay the result; changing the request with that key conflicts. A registered user creates further organizations through `POST /v1/organizations`, not repeated onboarding with a new key.
+The response includes `userId`, `organizationId`, and `membershipId`. Onboarding creates the user, trusted external-identity mapping, organization, owner membership, audit, and idempotency result atomically. The same key and request replay the result; changing the request with that key conflicts. A registered user creates further organizations through `POST /v1/organizations`, not repeated onboarding with a new key. This endpoint permits any active registered user to create an independent organization, including an existing member; the marketing entry point and Owner-only portal shortcut are presentation choices, not API authorization boundaries.
+
+#### Recoverable organization creation
+
+The SPA uses authenticated `GET` and `POST /v1/organization-creation-attempt`
+and `DELETE /v1/organization-creation-attempt/{key}?completed={true|false}`.
+These routes require the same MFA policy and rate limit as creation. A `GET`
+returns `{ "attempt": null }` or the current attempt. `POST` accepts
+`organizationName` and returns the attempt plus `started`: if false, the
+caller must review the existing attempt rather than assume it started a new
+one. The attempt includes the name, key, initial-onboarding flag, expiry, and
+the organization ID after a successful commit.
+
+Submit the attempt's exact name and key to the indicated onboarding or
+additional-organization endpoint. Creation and its idempotency result commit
+atomically; the attempt and result are recoverable by the same issuer and
+subject from another device for 30 days. A completed attempt must be reviewed
+before closing with `completed=true`; use `completed=false` to cancel an
+unfinished attempt. A concurrent completion causes cancellation to return
+`409`, requiring a fresh read. Closing fences delayed submissions. After
+closure a new attempt may deliberately use the same name. The API retains
+attempt, closure, and result records, including the requested organization
+name, until they become eligible for cleanup after 30 days; account blocking
+prevents further access but does not immediately erase these operational
+records. The worker's normal idempotency cleanup deletes expired records when
+it runs, so retention can exceed 30 days if cleanup is delayed.
+
+After expiry, automatic recovery is unavailable: check accessible and archived
+organizations before starting again. Legacy direct creation requests remain
+supported and do not participate in this coordination; clients must opt in by
+using attempt keys. Keys beginning `organization-attempt.` are reserved for
+this protocol. Rolling out older API instances alongside this version can
+defeat fencing and must be avoided.
 
 ### 2. Discover and select a tenant
 
@@ -51,6 +83,10 @@ $organizationResponse = Invoke-WebRequest -Uri $organizationUri -Headers $tenant
 ```
 
 Discovery and onboarding are pre-tenant exceptions; they do not authorize access to other tenants. Current user status, organization status, membership, permission, and required MFA are checked server-side.
+
+`GET /v1/me` includes `ownsOrganization`, true when the user owns an active or
+archived organization. This is used to show an in-app creation shortcut; it does
+not confer tenant permissions or restrict the public creation entry point.
 
 ### 3. Update using the current ETag
 
@@ -87,11 +123,15 @@ $invitation = Invoke-RestMethod -Method Post -Uri "$baseUri/v1/invitations" -Hea
 
 Expiry must be in the future and no more than seven days away. Invitations cannot assign `Owner`, and grants cannot exceed the actor's current permissions. Creation returns metadata, not the secret. The worker emails the acceptance link; acceptance requires a matching provider-verified identity. Use the returned/current ETag when revoking an invitation.
 
+For a valid pending invitation, preparation returns its organization name along
+with authentication guidance so the recipient can review it before accepting.
+An accepted invitation does not disclose its organization name or invited email.
+
 ### Endpoint overview
 
 | Area | Routes |
 |---|---|
-| Onboarding | `POST /v1/onboarding/organizations` |
+| Onboarding | `POST /v1/onboarding/organizations`; `GET/POST /v1/organization-creation-attempt`; `DELETE /v1/organization-creation-attempt/{key}` |
 | Current user | `GET /v1/me`, `GET /v1/me/organizations`, `GET /v1/me/organizations/{organizationId}`, `GET /v1/me/archived-organizations`, `POST /v1/me/verification-email`, optional `POST /v1/me/verification-handoff`, optional `DELETE /v1/me` |
 | Verification | Optional `POST /v1/verification-handoffs/resolve` |
 | Organizations | `POST /v1/organizations`; `GET/PATCH /v1/organizations/{organizationId}`; `POST .../{organizationId}/archive`; `POST .../{organizationId}/restore`; `POST .../{organizationId}/ownership-transfers` |

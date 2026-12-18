@@ -14,6 +14,7 @@ public sealed class InvitationCreationWorkflowTests
     private static readonly Guid ActorId = Guid.NewGuid();
 
     /// <summary>Checks replay returns existing metadata without preparing a secret.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReplayedRequestDoesNotPrepareASecret()
     {
@@ -29,6 +30,7 @@ public sealed class InvitationCreationWorkflowTests
     }
 
     /// <summary>Checks authorization is rechecked after preparation before any commit.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task AuthorizationIsRecheckedBeforeCommittingAfterSecretPreparation()
     {
@@ -45,6 +47,7 @@ public sealed class InvitationCreationWorkflowTests
     }
 
     /// <summary>Checks an existing pending invitation prevents creation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task PendingInvitationDoesNotCommitCreation()
     {
@@ -58,6 +61,7 @@ public sealed class InvitationCreationWorkflowTests
     }
 
     /// <summary>Checks membership is rechecked after preparation under the final transaction.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ActiveMemberCannotBeInvitedEvenWhenMembershipAppearsAfterPreflight()
     {
@@ -69,6 +73,7 @@ public sealed class InvitationCreationWorkflowTests
     }
 
     /// <summary>Checks creation commits using the rechecked actor and prepared secret material.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task NewInvitationCommitsWithRecheckedActorAndPreparedMaterial()
     {

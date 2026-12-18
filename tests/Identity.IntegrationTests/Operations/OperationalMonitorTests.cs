@@ -14,6 +14,7 @@ namespace Identity.IntegrationTests.Operations;
 public sealed class OperationalMonitorTests(DatabaseFixture fixture) : IClassFixture<DatabaseFixture>
 {
     /// <summary>Counts due or abandoned invitation work separately from dead letters and excludes disabled tenants.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task InvitationCountsOnlyDueOrAbandonedWorkAndSeparatelyCountsDeadLetters()
     {

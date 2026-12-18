@@ -11,7 +11,7 @@ internal static class UserResponseMapping
     /// <param name="value">The current-user details.</param>
     /// <returns>The corresponding current-user response.</returns>
     internal static CurrentUserResponse ToResponse(this CurrentUserDetails value) =>
-        new(value.Id, value.Email);
+        new(value.Id, value.Email, value.OwnsOrganization);
 
     /// <summary>Converts current-user organization details to their API response.</summary>
     /// <param name="value">The organization details.</param>

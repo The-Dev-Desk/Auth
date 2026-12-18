@@ -19,7 +19,7 @@ internal sealed class InvitationPreparationStore(IdentityDbContext db, TimeProvi
                 where invitation.Id == invitationId &&
                     ((invitation.Status == "pending" && invitation.ExpiresAt > now) || invitation.Status == "accepted") &&
                     organization.Status == "active"
-                select new InvitationPreparationData(invitation.Email, invitation.TokenHash, invitation.Status == "accepted", invitation.OrganizationId))
+                select new InvitationPreparationData(invitation.Email, invitation.TokenHash, invitation.Status == "accepted", invitation.OrganizationId, organization.Name))
             .SingleOrDefaultAsync(cancellationToken);
     }
 }

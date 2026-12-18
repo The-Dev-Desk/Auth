@@ -17,6 +17,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
     private static readonly int[] PermissionErrorNumbers = [229, 1088];
 
     /// <summary>Allows the restricted API role to restore only the matching archived organization version.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RestrictedRuntimeCanRestoreArchivedOrganization()
     {
@@ -41,6 +42,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
     }
 
     /// <summary>Creates, changes, transfers, and removes memberships through atomic runtime operations.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RuntimeOperationsCreateChangeTransferAndRemoveAtomically()
     {
@@ -83,6 +85,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
     }
 
     /// <summary>Rejects protected or stale mutations without changing persisted ownership or roles.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ProtectedOrStaleMutationsFailWithoutChangingState()
     {
@@ -115,6 +118,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
     }
 
     /// <summary>Rolls back failed creation, including user rows and the caller's ambient transaction.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task FailedCreationRollsBackUserAndAmbientTransaction()
     {
@@ -135,6 +139,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
     }
 
     /// <summary>Enlists a successful procedure in the caller's transaction so its changes can be rolled back.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SuccessfulProcedureParticipatesInCallerRollback()
     {
@@ -148,6 +153,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
     }
 
     /// <summary>Rejects snapshot-isolation transactions before creating a user or organization.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SnapshotTransactionIsRejectedBeforeMutation()
     {
@@ -162,6 +168,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
 
     /// <summary>Denies direct data and schema mutations against core tables for the runtime role.</summary>
     /// <param name="table">The protected core table to attempt to mutate or alter.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("Users")]
     [InlineData("Organizations")]
@@ -186,6 +193,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
     }
 
     /// <summary>Denies direct data and schema mutations against role grants for the runtime role.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RuntimeCannotMutateOrAlterRoleGrantsDirectly()
     {
@@ -205,6 +213,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
     }
 
     /// <summary>Denies the runtime role access to internal database helper procedures.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RuntimeCannotExecuteInternalHelpers()
     {
@@ -214,6 +223,7 @@ public sealed class DatabaseOperationsTests(DatabaseFixture fixture)
     }
 
     /// <summary>Serializes concurrent removal of a user's memberships without deleting the user.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentRemovalsCanLeaveAUserWithoutMembership()
     {

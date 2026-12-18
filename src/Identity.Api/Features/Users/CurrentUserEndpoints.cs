@@ -1,11 +1,11 @@
+using System.Data.Common;
 using Identity.Api.Hosting;
 using Identity.Api.Http;
 using Identity.Application.Features.Organizations.Recovery;
 using Identity.Application.Features.Users.Current;
+using Identity.Application.Identity;
 using Identity.Contracts.V1.Organizations;
 using Identity.Contracts.V1.Users;
-using Identity.Application.Identity;
-using System.Data.Common;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 

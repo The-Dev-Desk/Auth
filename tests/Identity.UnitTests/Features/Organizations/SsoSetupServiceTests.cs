@@ -14,6 +14,9 @@ public sealed class SsoSetupServiceTests
     private static readonly Guid OrganizationId = Guid.NewGuid();
 
     /// <summary>Only an authorized organization administrator can issue a setup ticket.</summary>
+    /// <param name="scenario">The authorization or binding scenario.</param>
+    /// <param name="expected">The expected setup status.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("missing", SsoSetupStatus.Inaccessible)]
     [InlineData("member", SsoSetupStatus.Forbidden)]
@@ -35,6 +38,10 @@ public sealed class SsoSetupServiceTests
     }
 
     /// <summary>Starts a new connection or resumes exactly the reserved existing connection.</summary>
+    /// <param name="storedId">The stored provider connection identifier, if any.</param>
+    /// <param name="foundId">The connection identifier discovered at the provider, if any.</param>
+    /// <param name="existing">Whether the provider should issue a ticket for an existing connection.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(null, null, false)]
     [InlineData(null, "con_existing", true)]
@@ -52,6 +59,8 @@ public sealed class SsoSetupServiceTests
     }
 
     /// <summary>Does not issue a ticket for a replaced or missing provider connection.</summary>
+    /// <param name="foundId">The connection identifier discovered at the provider, if any.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(null)]
     [InlineData("con_other")]
@@ -67,6 +76,7 @@ public sealed class SsoSetupServiceTests
     }
 
     /// <summary>A ticket is not returned if authorization is revoked while the provider is called.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RechecksAuthorizationAfterProviderCall()
     {
@@ -83,6 +93,7 @@ public sealed class SsoSetupServiceTests
     }
 
     /// <summary>A failed revocation is surfaced instead of reporting a clean denial.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReportsFailureToRevokeUnreturnedTicket()
     {
@@ -96,6 +107,8 @@ public sealed class SsoSetupServiceTests
     }
 
     /// <summary>Still attempts provider revocation if the durable queue is unavailable.</summary>
+    /// <param name="failRevocation">Whether provider revocation also fails.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -122,6 +135,7 @@ public sealed class SsoSetupServiceTests
     }
 
     /// <summary>A concurrent binding change causes the unreturned ticket to be revoked.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RevokesTicketWhenBindingChangesDuringCreation()
     {
@@ -134,6 +148,8 @@ public sealed class SsoSetupServiceTests
     }
 
     /// <summary>A restored administrator cannot receive a ticket issued across an authorization change.</summary>
+    /// <param name="membershipChanged">Whether the membership, rather than the organization, changed.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -154,6 +170,7 @@ public sealed class SsoSetupServiceTests
     }
 
     /// <summary>A ticket claimed by recovery cannot be delivered by the setup request.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RevokesTicketWhenDeliveryLeaseIsLost()
     {
@@ -168,6 +185,7 @@ public sealed class SsoSetupServiceTests
     }
 
     /// <summary>A ticket is withheld and revoked when it cannot be protected for recovery.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RevokesTicketWhenProtectionFails()
     {
@@ -182,6 +200,7 @@ public sealed class SsoSetupServiceTests
     }
 
     /// <summary>Activation fails when the binding changes while provider readiness is checked.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ActivationRejectsConcurrentBindingChange()
     {
@@ -198,6 +217,7 @@ public sealed class SsoSetupServiceTests
     }
 
     /// <summary>Activation rejects an administrator whose authorization changed during readiness checks.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ActivationRejectsConcurrentAuthorizationChange()
     {
@@ -220,16 +240,20 @@ public sealed class SsoSetupServiceTests
 
     private sealed class Protector : ISsoTicketProtector
     {
+        /// <inheritdoc />
         public Task<ProtectedSsoTicket> ProtectAsync(Guid organizationId, Guid actorUserId, Guid ticketId, Uri ticket,
             CancellationToken cancellationToken) => Task.FromResult(new ProtectedSsoTicket("v1", new byte[12], [1], new byte[16]));
+        /// <inheritdoc />
         public Task<Uri> UnprotectAsync(Guid organizationId, Guid actorUserId, Guid ticketId, ProtectedSsoTicket ticket,
             CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class FailingProtector : ISsoTicketProtector
     {
+        /// <inheritdoc />
         public Task<ProtectedSsoTicket> ProtectAsync(Guid organizationId, Guid actorUserId, Guid ticketId, Uri ticket,
             CancellationToken cancellationToken) => throw new InvalidOperationException("key unavailable");
+        /// <inheritdoc />
         public Task<Uri> UnprotectAsync(Guid organizationId, Guid actorUserId, Guid ticketId, ProtectedSsoTicket ticket,
             CancellationToken cancellationToken) => throw new NotSupportedException();
     }
@@ -246,13 +270,16 @@ public sealed class SsoSetupServiceTests
         public bool RevocationRecorded { get; private set; }
         public bool FailQueue { get; set; }
         public bool CompleteAllowed { get; set; } = true;
+        /// <inheritdoc />
         public Task<DateTimeOffset> TrackIssuedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken)
         {
             Assert.Equal(ticket.Id, Binding.IssuanceOperationId);
             Binding = Binding with { IssuanceOperationId = null };
             return Task.FromResult(DateTimeOffset.UtcNow);
         }
+        /// <inheritdoc />
         public Task DeleteExpiredTicketsAsync(int maximumCount, CancellationToken cancellationToken) => Task.CompletedTask;
+        /// <inheritdoc />
         public Task ClearRejectedIssuanceAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken)
         {
             if (Binding.IssuanceOperationId != operationId)
@@ -260,37 +287,49 @@ public sealed class SsoSetupServiceTests
             Binding = Binding with { IssuanceOperationId = null };
             return Task.CompletedTask;
         }
+        /// <inheritdoc />
         public Task QueueUnreturnedTicketAsync(StoredSsoTicket ticket, CancellationToken cancellationToken)
         {
             if (FailQueue) throw new InvalidOperationException("queue unavailable");
             QueuedTicket = ticket;
             return Task.CompletedTask;
         }
+        /// <inheritdoc />
         public Task<IReadOnlyList<StoredSsoTicket>> FindUnrevokedTicketsAsync(Guid organizationId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<StoredSsoTicket>>([]);
+        /// <inheritdoc />
         public Task<IReadOnlyList<StoredSsoTicket>> FindRevocationCandidatesAsync(int limit, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<StoredSsoTicket>>([]);
+        /// <inheritdoc />
         public Task<bool> ClaimRevocationAttemptAsync(Guid ticketId, CancellationToken cancellationToken) => Task.FromResult(true);
+        /// <inheritdoc />
         public Task MarkRevocationRequestedAsync(Guid ticketId, CancellationToken cancellationToken)
         {
             Assert.Equal(QueuedTicket?.Id, ticketId);
             RevocationRecorded = true;
             return Task.CompletedTask;
         }
+        /// <inheritdoc />
         public Task<ISsoSetupTransaction> BeginAsync(CancellationToken cancellationToken) => Task.FromResult<ISsoSetupTransaction>(this);
+        /// <inheritdoc />
         public Task<SsoSetupActor?> FindActorAsync(string issuer, string subject, Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(Actor);
+        /// <inheritdoc />
         public Task<SsoSetupBinding> GetOrReserveAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult(Binding);
+        /// <inheritdoc />
         public Task<SsoSetupBinding?> FindBindingAsync(Guid organizationId, CancellationToken cancellationToken) => Task.FromResult<SsoSetupBinding?>(Binding);
+        /// <inheritdoc />
         public Task CommitReservationAsync(Guid organizationId, Guid actorUserId, string correlationId, CancellationToken cancellationToken)
         {
             Reserved = true;
             return Task.CompletedTask;
         }
+        /// <inheritdoc />
         public Task CommitIssuanceAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken)
         {
             Binding = Binding with { Version = Binding.Version + 1, IssuanceOperationId = operationId };
             return Task.CompletedTask;
         }
+        /// <inheritdoc />
         public Task<bool> CompleteAsync(Guid organizationId, Guid actorUserId, string? connectionId, Guid ticketId,
             DateTimeOffset lease, string correlationId, CancellationToken cancellationToken)
         {
@@ -299,12 +338,14 @@ public sealed class SsoSetupServiceTests
             Committed = true;
             return Task.FromResult(true);
         }
+        /// <inheritdoc />
         public Task ActivateAsync(Guid organizationId, Guid actorUserId, string connectionId, string correlationId, CancellationToken cancellationToken)
         {
             Binding = Binding with { Id = connectionId, Status = "active", Version = Binding.Version + 1 };
             Committed = true;
             return Task.CompletedTask;
         }
+        /// <inheritdoc />
         public Task DisableAsync(Guid organizationId, Guid actorUserId, string correlationId, CancellationToken cancellationToken)
         {
             Binding = Binding with { Status = "disabled", Version = Binding.Version + 1 };
@@ -323,17 +364,20 @@ public sealed class SsoSetupServiceTests
         public Uri? Revoked { get; private set; }
         public Action? BeforeReturn { get; set; }
         public Action? BeforeReadiness { get; set; }
+        /// <inheritdoc />
         public Task<bool> IsReadyAsync(InvitationConnection connection, string clientId, CancellationToken cancellationToken)
         {
             BeforeReadiness?.Invoke();
             return Task.FromResult(true);
         }
+        /// <inheritdoc />
         public Task<string?> FindConnectionIdAsync(string connectionName, CancellationToken cancellationToken)
         {
             Calls++;
             Assert.Equal("identity-test", connectionName);
             return Task.FromResult(FoundId);
         }
+        /// <inheritdoc />
         public Task<Uri> CreateAsync(string profileId, string connectionName, string enabledClientId, Guid operationId, CancellationToken cancellationToken)
         {
             Calls++;
@@ -342,6 +386,7 @@ public sealed class SsoSetupServiceTests
             BeforeReturn?.Invoke();
             return Task.FromResult(Ticket);
         }
+        /// <inheritdoc />
         public Task<Uri> CreateForExistingAsync(string profileId, string connectionId, Guid operationId, CancellationToken cancellationToken)
         {
             Calls++;
@@ -350,6 +395,7 @@ public sealed class SsoSetupServiceTests
             BeforeReturn?.Invoke();
             return Task.FromResult(Ticket);
         }
+        /// <inheritdoc />
         public Task RevokeAsync(string profileId, Uri ticket, CancellationToken cancellationToken)
         {
             if (FailRevocation) throw new IdentityProviderUnavailableException("revocation failed");

@@ -4,6 +4,11 @@ namespace Identity.Application.Features.Users.Deletion;
 public interface IDevelopmentAccountDeletionRecovery
 {
     /// <summary>Retries a page of requests while trusted recovery coordination is active.</summary>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="afterOperationId">The last operation identifier from the previous page, if any.</param>
+    /// <param name="limit">The maximum number of items.</param>
+    /// <param name="perRequestTimeout">The timeout for each deletion request.</param>
+    /// <returns>The result of the recovery batch.</returns>
     Task<DevelopmentAccountDeletionBatch> ProcessBatchAsync(Guid? afterOperationId, int limit,
         TimeSpan perRequestTimeout, CancellationToken cancellationToken);
 }

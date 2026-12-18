@@ -1,6 +1,14 @@
+function pendingStorageKey(scope: string, fingerprint: string) {
+  return `identity.pending.${encodeURIComponent(scope)}.${encodeURIComponent(fingerprint)}`
+}
+
+export function hasPendingRequest(scope: string, fingerprint: string) {
+  return sessionStorage.getItem(pendingStorageKey(scope, fingerprint)) !== null
+}
+
 // Keep the same key and payload across retries, including a page reload.
 export function pendingRequest<T>(scope: string, fingerprint: string, makeBody: () => T) {
-  const storageKey = `identity.pending.${encodeURIComponent(scope)}.${encodeURIComponent(fingerprint)}`
+  const storageKey = pendingStorageKey(scope, fingerprint)
   const stored = sessionStorage.getItem(storageKey)
   if (stored) {
     const pending = JSON.parse(stored) as { key: string; body: T; createdAt: number }

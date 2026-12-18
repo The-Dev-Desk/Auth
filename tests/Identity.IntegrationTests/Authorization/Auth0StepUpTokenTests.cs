@@ -13,6 +13,7 @@ namespace Identity.IntegrationTests.Authorization;
 public sealed class Auth0StepUpTokenTests
 {
     /// <summary>Checks signatures, audience, and unique MFA claims before accepting step-up evidence.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task EvidenceRequiresAValidatedSignedBearerWithTheExpectedAudienceAndUniqueClaims()
     {

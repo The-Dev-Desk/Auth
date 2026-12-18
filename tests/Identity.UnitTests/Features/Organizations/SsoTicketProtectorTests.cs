@@ -9,6 +9,7 @@ namespace Identity.UnitTests.Features.Organizations;
 public sealed class SsoTicketProtectorTests
 {
     /// <summary>Ticket URLs round-trip without storing their plaintext and use fresh nonces.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ProtectsAndRecoversTicket()
     {
@@ -28,6 +29,7 @@ public sealed class SsoTicketProtectorTests
     }
 
     /// <summary>Changing the owner, record, or ciphertext fails authenticated decryption.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsChangedOwnershipAndTampering()
     {
@@ -48,11 +50,13 @@ public sealed class SsoTicketProtectorTests
     {
         private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
         public byte[]? LastIssued { get; private set; }
+        /// <inheritdoc />
         public Task<InvitationEncryptionKey> GetOwnedActiveKeyAsync(CancellationToken cancellationToken)
         {
             LastIssued = (byte[])key.Clone();
             return Task.FromResult(new InvitationEncryptionKey("v1", LastIssued));
         }
+        /// <inheritdoc />
         public Task<byte[]> GetOwnedKeyAsync(string version, CancellationToken cancellationToken)
         {
             Assert.Equal("v1", version);

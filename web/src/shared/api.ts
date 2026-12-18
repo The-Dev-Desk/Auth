@@ -60,6 +60,7 @@ export function retryTime(response: Response): number | undefined {
 function policyGroup(path: string, method: string): string | undefined {
   const endpoint = path.split('?')[0]
   if (endpoint === '/invitations' || endpoint.startsWith('/invitations/')) return 'onboarding-policy'
+  if (endpoint === '/organization-creation-attempt' || endpoint.startsWith('/organization-creation-attempt/')) return 'onboarding-policy'
   if (method === 'GET' && (
     endpoint === '/users' || endpoint.startsWith('/users/') || endpoint === '/memberships' ||
     endpoint === '/audit-records' || endpoint === '/roles' || endpoint === '/permissions' ||

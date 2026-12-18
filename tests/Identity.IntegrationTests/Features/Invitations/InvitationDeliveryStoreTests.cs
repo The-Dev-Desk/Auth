@@ -22,6 +22,7 @@ namespace Identity.IntegrationTests.Features.Invitations;
 public sealed class InvitationDeliveryStoreTests(DatabaseFixture fixture) : IClassFixture<DatabaseFixture>
 {
     /// <summary>Verifies lease fencing, bounded retries, completion, and expired-secret cleanup.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DeliveryClaimsFenceRetriesCompletionAndExpiry()
     {
@@ -107,6 +108,7 @@ public sealed class InvitationDeliveryStoreTests(DatabaseFixture fixture) : ICla
     }
 
     /// <summary>Verifies delivery sends a valid acceptance token and removes its retained encrypted secret.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ProcessorDeliversDecryptableInvitationAndDeletesOnlyDeliverySecret()
     {

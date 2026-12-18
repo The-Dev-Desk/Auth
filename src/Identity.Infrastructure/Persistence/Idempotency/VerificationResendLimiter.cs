@@ -1,5 +1,5 @@
-using Identity.Application.Identity;
 using System.Security.Cryptography;
+using Identity.Application.Identity;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Identifiers;
 using Microsoft.Data.SqlClient;
@@ -7,11 +7,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Identity.Infrastructure.Persistence.Idempotency;
 
+/// <summary>Limits verification email resend attempts using shared reservations.</summary>
+/// <param name="db">The identity database context.</param>
 internal sealed class VerificationResendLimiter(IdentityDbContext db) : IVerificationResendLimiter
 {
     private static readonly byte[] GlobalPrincipal = SHA256.HashData("identity-verification-email-global-v1"u8);
     private static readonly byte[] GlobalOperation = OrdinalString.Encode("verification-email-global");
 
+    /// <inheritdoc />
     public async Task<VerificationResendReservation> TryAcquireAsync(string issuer, string subject, CancellationToken cancellationToken)
     {
         var principal = IdempotencyHash.ForPrincipal(issuer, subject);

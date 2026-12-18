@@ -25,6 +25,16 @@ public sealed class DevelopmentAccountDeletionRetryWorker : BackgroundService
     private readonly Action? onStop;
 
     /// <summary>Creates an unscheduled retry loop. Registration and the worker lease are the host's responsibility.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="scopes">The service scope factory.</param>
+    /// <param name="gate">The guarded deletion and recovery gate.</param>
+    /// <param name="lifetime">The host application lifetime.</param>
+    /// <param name="batchSize">The maximum number of requests per batch.</param>
+    /// <param name="perRequestTimeout">The timeout for each deletion request.</param>
+    /// <param name="pollInterval">The delay between recovery scans.</param>
+    /// <param name="onStart">An optional callback invoked when the worker starts.</param>
+    /// <param name="onProgress">An optional callback invoked as the worker progresses.</param>
+    /// <param name="onStop">An optional callback invoked when the worker stops.</param>
     public DevelopmentAccountDeletionRetryWorker(IServiceScopeFactory scopes, IDevelopmentAccountDeletionGate gate,
         IHostApplicationLifetime lifetime, ILogger<DevelopmentAccountDeletionRetryWorker> logger,
         int batchSize, TimeSpan perRequestTimeout, TimeSpan pollInterval,

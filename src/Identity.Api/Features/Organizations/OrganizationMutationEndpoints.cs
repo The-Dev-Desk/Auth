@@ -1,8 +1,8 @@
 using Identity.Api.Hosting;
 using Identity.Api.Http;
 using Identity.Api.Security;
-using Identity.Application.Features.Organizations.TransferOwnership;
 using Identity.Application.Features.Organizations.Recovery;
+using Identity.Application.Features.Organizations.TransferOwnership;
 using Identity.Application.Features.Organizations.Update;
 using Identity.Contracts.V1.Organizations;
 using Identity.Domain;

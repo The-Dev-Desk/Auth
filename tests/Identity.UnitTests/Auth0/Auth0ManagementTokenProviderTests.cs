@@ -16,6 +16,7 @@ public sealed class Auth0ManagementTokenProviderTests
     /// <summary>Checks cached tokens expire at the safety margin or five-minute cap.</summary>
     /// <param name="expiresIn">The provider token lifetime in seconds.</param>
     /// <param name="cacheSeconds">The expected cache lifetime in seconds.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(60, 30)]
     [InlineData(3600, 300)]
@@ -35,6 +36,7 @@ public sealed class Auth0ManagementTokenProviderTests
 
     /// <summary>Checks missing or short token lifetimes do not result in caching.</summary>
     /// <param name="expires">The optional JSON lifetime property.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("")]
     [InlineData(",\"expires_in\":30")]
@@ -48,6 +50,7 @@ public sealed class Auth0ManagementTokenProviderTests
     }
 
     /// <summary>Checks concurrent callers share refresh and waiter cancellation does not cancel it.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentRefreshIsSharedAndCanceledWaiterDoesNotCancelRefresh()
     {
@@ -75,6 +78,7 @@ public sealed class Auth0ManagementTokenProviderTests
     }
 
     /// <summary>Checks stale invalidation preserves newer tokens and expired tokens are rejected.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task InvalidationDoesNotRemoveANewerTokenAndExpiredTokensFailClosed()
     {
@@ -97,6 +101,7 @@ public sealed class Auth0ManagementTokenProviderTests
     }
 
     /// <summary>Checks tokens expiring during retrieval are rejected and later refresh can succeed.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsTokenThatExpiresDuringRequestAndAllowsSubsequentRefresh()
     {

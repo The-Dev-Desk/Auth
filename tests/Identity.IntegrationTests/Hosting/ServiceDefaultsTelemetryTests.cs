@@ -17,6 +17,7 @@ namespace Identity.IntegrationTests.Hosting;
 public sealed class ServiceDefaultsTelemetryTests
 {
     /// <summary>Verifies sensitive HTTP activity is excluded while ordinary requests remain traceable.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task TracingExcludesSensitiveRequestsAndRetainsOrdinaryRequests()
     {

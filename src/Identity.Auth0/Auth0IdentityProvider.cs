@@ -3,8 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Identity.Application.Identity;
 using Identity.Application.Features.Invitations.Prepare;
+using Identity.Application.Identity;
 
 namespace Identity.Auth0;
 

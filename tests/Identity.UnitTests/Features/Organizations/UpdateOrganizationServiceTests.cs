@@ -8,6 +8,7 @@ namespace Identity.UnitTests.Features.Organizations;
 public sealed class UpdateOrganizationServiceTests
 {
     /// <summary>Checks rename normalizes the name and propagates cancellation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RenameCompletesWithNormalizedNameAndPropagatesCancellation()
     {
@@ -26,6 +27,7 @@ public sealed class UpdateOrganizationServiceTests
     }
 
     /// <summary>Checks archival completes without a replacement name.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ArchiveCompletesWithNoReplacementName()
     {
@@ -38,6 +40,7 @@ public sealed class UpdateOrganizationServiceTests
     }
 
     /// <summary>Checks an authorized non-owner can rename but cannot archive.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task NonOwnerCannotArchive()
     {
@@ -52,6 +55,7 @@ public sealed class UpdateOrganizationServiceTests
     /// <summary>Checks rejected or unchanged requests do not complete an update.</summary>
     /// <param name="scenario">The update scenario.</param>
     /// <param name="expected">The expected update status.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData("inaccessible", OrganizationUpdateStatus.Inaccessible)]
     [InlineData("forbidden", OrganizationUpdateStatus.Forbidden)]
@@ -76,6 +80,7 @@ public sealed class UpdateOrganizationServiceTests
     }
 
     /// <summary>Checks overflow and persistence failures propagate after transaction disposal.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task OverflowAndPersistenceErrorsDisposeTheTransactionAndPropagate()
     {

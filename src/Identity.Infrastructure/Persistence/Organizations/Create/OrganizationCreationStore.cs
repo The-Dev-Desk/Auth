@@ -33,6 +33,8 @@ internal sealed class OrganizationCreationStore(IdentityDbContext db, TimeProvid
 
         var principalHash = IdempotencyHash.ForPrincipal(issuer, subject);
         var requestHash = SHA256.HashData(Encoding.UTF8.GetBytes(name));
+        var attemptExpiry = await OrganizationCreationAttempts.ValidateAsync(db, principalHash, idempotencyKey,
+            name, false, timeProvider.GetUtcNow(), cancellationToken);
         var existing = await IdempotencyRecords.FindAsync(db, principalHash, Operation, idempotencyKey, cancellationToken);
         if (existing is not null)
         {
@@ -52,7 +54,10 @@ internal sealed class OrganizationCreationStore(IdentityDbContext db, TimeProvid
                 @OrganizationName={name}, @MembershipId={membershipId};
             """, cancellationToken);
         var now = timeProvider.GetUtcNow();
-        db.Add(IdempotencyRecords.Create(principalHash, Operation, idempotencyKey, requestHash, result, now));
+        var receipt = IdempotencyRecords.Create(principalHash, Operation, idempotencyKey, requestHash, result, now);
+        if (attemptExpiry.HasValue)
+            receipt.ExpiresAt = attemptExpiry.Value;
+        db.Add(receipt);
         AddAudit("organization.created", "organization", organizationId);
         AddAudit("membership.created", "membership", membershipId);
         await db.SaveChangesAsync(cancellationToken);

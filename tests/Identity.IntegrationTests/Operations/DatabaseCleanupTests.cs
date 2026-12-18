@@ -17,6 +17,7 @@ namespace Identity.IntegrationTests.Operations;
 public sealed class DatabaseCleanupTests(DatabaseFixture fixture)
 {
     /// <summary>Expires eligible records in bounded batches, records audits, and preserves active work.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CleanupExpiresBoundedBatchesAndAuditsWithoutDeletingActiveWork()
     {

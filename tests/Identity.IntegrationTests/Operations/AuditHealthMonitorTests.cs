@@ -11,6 +11,7 @@ namespace Identity.IntegrationTests.Operations;
 public sealed class AuditHealthMonitorTests(DatabaseFixture fixture) : IClassFixture<DatabaseFixture>
 {
     /// <summary>Detects missing, disabled, or altered append-only triggers while preserving audit records.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DetectsDisabledMissingAndIncorrectlyDefinedTriggerWithoutChangingAuditRecords()
     {

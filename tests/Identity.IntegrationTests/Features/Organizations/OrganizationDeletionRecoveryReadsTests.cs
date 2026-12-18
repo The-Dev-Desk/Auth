@@ -16,6 +16,7 @@ namespace Identity.IntegrationTests.Features.Organizations;
 public sealed class OrganizationDeletionRecoveryReadsTests(DatabaseFixture fixture)
 {
     /// <summary>Upgrades existing markers and verifies that the recovery role cannot delete or mutate data.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RestrictedRecoveryRoleCanOnlyListAndVerify()
     {
@@ -120,6 +121,7 @@ public sealed class OrganizationDeletionRecoveryReadsTests(DatabaseFixture fixtu
     }
 
     /// <summary>Downgrades and re-upgrades the read-only migration without losing existing marker evidence.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MigrationDowngradeAndUpgradePreserveMarkers()
     {

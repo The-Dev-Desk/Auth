@@ -15,6 +15,7 @@ public sealed class VerificationHandoffTests
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     /// <summary>Checks handoffs are encrypted, authenticated, and use fresh nonces.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ProtectedHandoffRoundTripsAndRejectsTampering()
     {
@@ -37,6 +38,7 @@ public sealed class VerificationHandoffTests
     }
 
     /// <summary>Checks that verification must be confirmed by the provider before identity or invitation is returned.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ResolvesOnlyTrustedVerifiedAccountAndInvitation()
     {
@@ -73,6 +75,7 @@ public sealed class VerificationHandoffTests
     }
 
     /// <summary>Checks a changed email, mismatched invitation, and expired credential cannot continue.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsInvalidInvitationChangedEmailAndExpiry()
     {
@@ -99,6 +102,7 @@ public sealed class VerificationHandoffTests
 
     private sealed class Clock : TimeProvider
     {
+        /// <inheritdoc />
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
@@ -106,12 +110,14 @@ public sealed class VerificationHandoffTests
     {
         public bool Verified { get; set; }
         public string Email { get; set; } = "private@example.invalid";
+        /// <inheritdoc />
         public Task<IdentityProfile> GetProfileAsync(string issuer, string subject, CancellationToken cancellationToken) =>
             Task.FromResult(new IdentityProfile(issuer, subject, Email, Verified, "Example"));
     }
 
     private sealed class Tickets : IVerificationTicketProvider
     {
+        /// <inheritdoc />
         public Task<Uri> CreateVerificationTicketAsync(string issuer, string subject, Uri resultUrl, int lifetimeSeconds,
             CancellationToken cancellationToken) => Task.FromResult(new Uri("https://issuer.example.invalid/verify?ticket=private"));
     }
@@ -120,6 +126,7 @@ public sealed class VerificationHandoffTests
     {
         public string? Email { get; private set; }
         public Uri? Link { get; private set; }
+        /// <inheritdoc />
         public Task SendAsync(string email, Uri link, CancellationToken cancellationToken)
         {
             Email = email;
@@ -135,6 +142,7 @@ public sealed class VerificationHandoffTests
         public bool Active { get; set; } = true;
         public bool Accepted { get; set; }
         public string Token => InvitationToken.Encode(id, secret);
+        /// <inheritdoc />
         public Task<InvitationPreparationData?> FindAsync(Guid invitationId, CancellationToken cancellationToken) =>
             Task.FromResult<InvitationPreparationData?>(Active && invitationId == id
                 ? new("private@example.invalid", SHA256.HashData(secret), Accepted) : null);
@@ -145,12 +153,14 @@ public sealed class VerificationHandoffTests
         private const string Version = "0123456789abcdef0123456789abcdef";
         private readonly byte[] value = RandomNumberGenerator.GetBytes(32);
         public byte[]? LastKey { get; private set; }
+        /// <inheritdoc />
         public Task<InvitationEncryptionKey> GetOwnedActiveKeyAsync(CancellationToken cancellationToken)
         {
             LastKey = (byte[])value.Clone();
             return Task.FromResult(new InvitationEncryptionKey(Version, LastKey));
         }
 
+        /// <inheritdoc />
         public Task<byte[]> GetOwnedKeyAsync(string version, CancellationToken cancellationToken)
         {
             Assert.Equal(Version, version);

@@ -7,6 +7,7 @@ using Identity.Infrastructure.Persistence.Concurrency;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Entities;
 using Identity.Infrastructure.Persistence.Idempotency;
+using Identity.Infrastructure.Persistence.Organizations.Create;
 using Identity.Infrastructure.Persistence.Users;
 using Microsoft.EntityFrameworkCore;
 
@@ -32,6 +33,8 @@ internal sealed class OnboardingStore(IdentityDbContext db, TimeProvider timePro
         if (await IdentityAccessStore.IsBlockedAsync(db, profile.Issuer, profile.Subject, cancellationToken))
             throw new IdentityAlreadyRegisteredException();
 
+        var attemptExpiry = await OrganizationCreationAttempts.ValidateAsync(db, principalHash, idempotencyKey,
+            organizationName, true, timeProvider.GetUtcNow(), cancellationToken);
         var existing = await IdempotencyRecords.FindAsync(db, principalHash, Operation, idempotencyKey, cancellationToken);
         if (existing is not null)
         {
@@ -62,7 +65,10 @@ internal sealed class OnboardingStore(IdentityDbContext db, TimeProvider timePro
             """, cancellationToken);
 
         db.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = userId, Issuer = profile.Issuer, Subject = profile.Subject });
-        db.Add(IdempotencyRecords.Create(principalHash, Operation, idempotencyKey, requestHash, response, now));
+        var receipt = IdempotencyRecords.Create(principalHash, Operation, idempotencyKey, requestHash, response, now);
+        if (attemptExpiry.HasValue)
+            receipt.ExpiresAt = attemptExpiry.Value;
+        db.Add(receipt);
         AddAudit("user.created", "user", userId);
         AddAudit("organization.created", "organization", organizationId);
         AddAudit("membership.created", "membership", membershipId);

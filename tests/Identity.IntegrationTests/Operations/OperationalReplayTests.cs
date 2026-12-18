@@ -16,6 +16,7 @@ namespace Identity.IntegrationTests.Operations;
 public sealed class OperationalReplayTests(DatabaseFixture fixture) : IClassFixture<DatabaseFixture>
 {
     /// <summary>Replays only eligible failed delivery while preserving the encrypted invitation secret.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReplaysOnlyUnexpiredFailedInvitationDeliveryAndPreservesSecret()
     {

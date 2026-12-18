@@ -8,6 +8,7 @@ namespace Identity.IntegrationTests.Shared;
 /// <summary>Provides a migrated, disposable SQL Server database for integration tests.</summary>
 public sealed class DatabaseFixture : IAsyncLifetime
 {
+    /// <summary>The pinned SQL Server image used by integration tests.</summary>
     internal const string SqlServerImage = "mcr.microsoft.com/mssql/server:2022-latest@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff";
 
     private readonly MsSqlContainer container = new MsSqlBuilder(SqlServerImage)

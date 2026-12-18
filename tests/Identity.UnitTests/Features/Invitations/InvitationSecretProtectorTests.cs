@@ -9,6 +9,7 @@ namespace Identity.UnitTests.Features.Invitations;
 public sealed class InvitationSecretProtectorTests
 {
     /// <summary>Checks encryption round-trips with fresh nonces and clears owned key buffers.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RoundTripUsesFreshNoncesAndClearsOwnedKeys()
     {
@@ -30,6 +31,7 @@ public sealed class InvitationSecretProtectorTests
     }
 
     /// <summary>Checks tampering or changing associated identifiers fails authentication.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task TamperingOrChangingTenantInvitationOrMessageFailsAuthentication()
     {
@@ -48,6 +50,7 @@ public sealed class InvitationSecretProtectorTests
     }
 
     /// <summary>Checks malformed secrets, identifiers, and incorrect key lengths are rejected.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RejectsMalformedSecretsAndIncorrectKeyLength()
     {

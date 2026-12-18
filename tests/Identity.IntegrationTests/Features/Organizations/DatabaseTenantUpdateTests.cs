@@ -24,6 +24,7 @@ namespace Identity.IntegrationTests.Features.Organizations;
 public sealed class DatabaseTenantUpdateTests(DatabaseFixture fixture)
 {
     /// <summary>Verifies membership and ownership changes enforce permissions and versions and persist matching audit records.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MembershipAndOwnershipChangesEnforcePermissionsAndVersions()
     {
@@ -62,6 +63,7 @@ public sealed class DatabaseTenantUpdateTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies organization updates recheck permissions and versions and audit atomically.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task MutationsRecheckPermissionsVersionsAndAuditAtomically()
     {
@@ -91,6 +93,7 @@ public sealed class DatabaseTenantUpdateTests(DatabaseFixture fixture)
 
     /// <summary>Verifies failed audit preparation rolls back organization rename or archive changes.</summary>
     /// <param name="archive">Whether to exercise archiving rather than renaming.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

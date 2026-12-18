@@ -13,6 +13,12 @@ internal sealed class IdentityAccessStore(IdentityDbContext db) : IIdentityAcces
     public Task<bool> IsBlockedAsync(string issuer, string subject, CancellationToken cancellationToken) =>
         IsBlockedAsync(db, issuer, subject, cancellationToken);
 
+    /// <summary>Checks whether a registered provider identity belongs to a non-active local user.</summary>
+    /// <param name="db">The identity database context.</param>
+    /// <param name="issuer">The identity provider issuer.</param>
+    /// <param name="subject">The provider subject.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>Whether the local user is blocked.</returns>
     internal static Task<bool> IsBlockedAsync(IdentityDbContext db, string issuer, string subject, CancellationToken cancellationToken) =>
         (from identity in db.Set<ExternalIdentity>().AsNoTracking()
          join user in db.Set<User>().AsNoTracking() on identity.UserId equals user.Id

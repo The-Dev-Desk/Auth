@@ -1,6 +1,6 @@
 using System.Data.Common;
-using Identity.Api.Http;
 using Identity.Api.Hosting;
+using Identity.Api.Http;
 using Identity.Api.Security;
 using Identity.Application.Features.Users.Current;
 using Identity.Application.Features.Users.Deletion;
@@ -35,6 +35,9 @@ public static class DevelopmentAccountDeletionEndpoints
         return true;
     }
 
+    /// <summary>Checks whether the development deletion guard and retry worker are active.</summary>
+    /// <param name="gate">The configured deletion gate, if present.</param>
+    /// <returns>Whether deletion requests are currently available.</returns>
     internal static bool Available(IDevelopmentAccountDeletionGate? gate) =>
         gate is not null && gate.IsGuardActive && gate.IsRetryWorkerActive && !gate.RevocationToken.IsCancellationRequested;
 

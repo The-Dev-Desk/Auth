@@ -18,6 +18,7 @@ namespace Identity.IntegrationTests.Features.Organizations;
 public sealed class OrganizationHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
     /// <summary>Verifies ownership transfer requires the selected tenant and current owner and returns the updated version.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task OwnershipTransferRequiresMatchingTenantAndOwnerAndReturnsNewVersion()
     {
@@ -48,6 +49,7 @@ public sealed class OrganizationHttpTests(DatabaseFixture fixture) : HttpTestBas
     }
 
     /// <summary>Verifies registered active users can create additional organizations with idempotent retries.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RegisteredUsersCanCreateAdditionalOrganizationsIdempotently()
     {
@@ -88,6 +90,7 @@ public sealed class OrganizationHttpTests(DatabaseFixture fixture) : HttpTestBas
     }
 
     /// <summary>Verifies versioned organization updates and archiving block tenant access while retaining memberships.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task OrganizationUpdatesAreVersionedAndArchivingBlocksTenantAccessWithoutDeletingMemberships()
     {
@@ -122,6 +125,7 @@ public sealed class OrganizationHttpTests(DatabaseFixture fixture) : HttpTestBas
     }
 
     /// <summary>Verifies owner-only closure and recovery preserve memberships and enforce authentication, MFA, versions, and audit atomicity.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task OnlyOwnerCanArchiveAndRecoverOrganization()
     {
@@ -192,6 +196,7 @@ public sealed class OrganizationHttpTests(DatabaseFixture fixture) : HttpTestBas
     }
 
     /// <summary>Verifies concurrent updates fence stale versions and audit failures roll back organization changes.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ConcurrentOrganizationUpdatesFenceStaleVersionAndAuditFailureRollsBack()
     {

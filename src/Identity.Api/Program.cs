@@ -112,6 +112,7 @@ public class Program
             if (builder.Configuration.GetValue<bool>("Iam:ManagedVerificationEnabled"))
                 app.MapVerificationHandoffs();
             app.MapOrganizations();
+            app.MapOrganizationCreationAttempts();
             app.MapOrganizationMutations();
             if (builder.Configuration.GetValue<bool>("Iam:EnterpriseSsoEnabled"))
                 app.MapSsoLogin();

@@ -1,5 +1,5 @@
-using System.Net;
 using System.Data.Common;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -7,18 +7,20 @@ using Identity.Application.Identity;
 using Identity.Infrastructure.Persistence.Idempotency;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Identity.IntegrationTests.Features.Onboarding;
 
 /// <summary>Exercises verification requests across independent API hosts.</summary>
+/// <param name="fixture">The test fixture.</param>
 [Collection(DatabaseCollection.Name)]
 public sealed class VerificationResendHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
     /// <summary>Checks authentication, shared quota, concurrency, and untrusted request bodies.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ResendIsAuthenticatedAndAtomicAcrossReplicas()
     {
@@ -56,6 +58,7 @@ public sealed class VerificationResendHttpTests(DatabaseFixture fixture) : HttpT
     }
 
     /// <summary>Checks that the default is disabled and failures consume quota without disclosure.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DisabledAndProviderFailureDoNotClaimDelivery()
     {
@@ -81,6 +84,7 @@ public sealed class VerificationResendHttpTests(DatabaseFixture fixture) : HttpT
     }
 
     /// <summary>Checks that the existing restricted API database role can enforce the quota.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task SharedLimiterWorksWithApiRuntimePermissions()
     {
@@ -109,6 +113,7 @@ public sealed class VerificationResendHttpTests(DatabaseFixture fixture) : HttpT
     }
 
     /// <summary>Checks that unavailable shared storage blocks provider calls.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DatabaseFailureFailsClosed()
     {
@@ -129,6 +134,7 @@ public sealed class VerificationResendHttpTests(DatabaseFixture fixture) : HttpT
     }
 
     /// <summary>Checks that distinct accounts cannot exceed the shared provider budget.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ProviderBudgetIsSharedAcrossDistinctAccountsAndHosts()
     {
@@ -206,6 +212,7 @@ public sealed class VerificationResendHttpTests(DatabaseFixture fixture) : HttpT
         public bool Fail { get; set; }
         public (string, string) Identity { get; private set; }
 
+        /// <inheritdoc />
         public Task RequestVerificationAsync(string issuer, string subject, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref calls);
@@ -218,6 +225,7 @@ public sealed class VerificationResendHttpTests(DatabaseFixture fixture) : HttpT
 
     private sealed class BrokenLimiter : IVerificationResendLimiter
     {
+        /// <inheritdoc />
         public Task<VerificationResendReservation> TryAcquireAsync(string issuer, string subject, CancellationToken cancellationToken) =>
             throw new TestDatabaseException();
     }

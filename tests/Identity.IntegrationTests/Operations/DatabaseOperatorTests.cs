@@ -16,6 +16,7 @@ namespace Identity.IntegrationTests.Operations;
 public sealed class DatabaseOperatorTests(DatabaseFixture fixture)
 {
     /// <summary>Audits reconciliation and replay, rewinds checkpoints, and rejects stale provider pages.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReconciliationAndReplayAreAuditedAndFenceStalePages()
     {

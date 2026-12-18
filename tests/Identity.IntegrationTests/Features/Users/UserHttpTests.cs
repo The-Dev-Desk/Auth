@@ -18,6 +18,7 @@ namespace Identity.IntegrationTests.Features.Users;
 public sealed class UserHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
     /// <summary>Verifies user and organization discovery enforce identity scope, pagination, and current status.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task CurrentUserAndOrganizationDiscoveryAreScopedPaginatedAndRespectLiveStatus()
     {
@@ -48,7 +49,7 @@ public sealed class UserHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
         using var me = await Get(client, "/v1/me", token);
         Assert.Equal(HttpStatusCode.OK, me.StatusCode);
         Assert.Equal("no-store", me.Headers.CacheControl!.ToString());
-        Assert.Equal(new CurrentUserResponse(created.UserId, FakeIdentityProvider.EmailFor(subject)),
+        Assert.Equal(new CurrentUserResponse(created.UserId, FakeIdentityProvider.EmailFor(subject), true),
             await me.Content.ReadFromJsonAsync<CurrentUserResponse>());
         using var first = await Get(client, "/v1/me/organizations?pageSize=1", token);
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
@@ -89,6 +90,14 @@ public sealed class UserHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
         Assert.Equal(HttpStatusCode.BadRequest, invalidCursor.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, invalidSize.StatusCode);
 
+        await db.Organizations.Where(x => x.Id == created.OrganizationId).ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "disabled"));
+        using var memberOnly = await Get(client, "/v1/me", token);
+        Assert.False((await memberOnly.Content.ReadFromJsonAsync<CurrentUserResponse>())!.OwnsOrganization);
+        await db.Organizations.Where(x => x.Id == created.OrganizationId).ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "archived"));
+        using var archivedOwner = await Get(client, "/v1/me", token);
+        Assert.True((await archivedOwner.Content.ReadFromJsonAsync<CurrentUserResponse>())!.OwnsOrganization);
+        await db.Organizations.Where(x => x.Id == created.OrganizationId).ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "active"));
+
         await db.Organizations.Where(x => x.Id == other.OrganizationId).ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "disabled"));
         using var activeOnly = await Get(client, "/v1/me/organizations", token);
         var active = (await activeOnly.Content.ReadFromJsonAsync<CurrentUserOrganizationsResponse>())!;
@@ -101,6 +110,7 @@ public sealed class UserHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
     }
 
     /// <summary>Verifies global profile changes invalidate the tenant-user ETag without changing the membership version.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task TenantUserETagTracksGlobalProfileChanges()
     {

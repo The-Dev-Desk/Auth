@@ -3,8 +3,8 @@ using Identity.Application.Features.Invitations;
 using Identity.Application.Features.Invitations.Accept;
 using Identity.Application.Features.Invitations.Create;
 using Identity.Application.Features.Invitations.Delivery;
-using Identity.Application.Features.Invitations.Revoke;
 using Identity.Application.Features.Invitations.Resend;
+using Identity.Application.Features.Invitations.Revoke;
 using Identity.Application.Features.Invitations.Secrets;
 using Identity.Application.Features.Onboarding;
 using Identity.Application.Features.Organizations.Create;
@@ -14,12 +14,12 @@ using Identity.Application.ProviderLogs;
 using Identity.Auth0;
 using Identity.Domain;
 using Identity.Infrastructure.Persistence.Database;
+using Identity.Infrastructure.Persistence.Idempotency;
 using Identity.Infrastructure.Persistence.Invitations;
 using Identity.Infrastructure.Persistence.Invitations.Accept;
 using Identity.Infrastructure.Persistence.Invitations.Create;
 using Identity.Infrastructure.Persistence.Invitations.Delivery;
 using Identity.Infrastructure.Persistence.Invitations.Resend;
-using Identity.Infrastructure.Persistence.Idempotency;
 using Identity.Infrastructure.Persistence.Onboarding;
 using Identity.Infrastructure.Persistence.Operations;
 using Identity.Infrastructure.Persistence.Organizations;
@@ -40,6 +40,7 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
     private static readonly int[] SqlPermissionErrorNumbers = [229, 230, 262, 1088];
 
     /// <summary>Allows quota reservations without granting direct access to quota buckets.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ApiRoleCanReserveSharedQuotaButCannotReadOrModifyBuckets()
     {
@@ -69,6 +70,7 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
     }
 
     /// <summary>Processes invitation creation, acceptance, delivery, retry, completion, and expiry under restricted roles.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RestrictedApiAndWorkerRolesProcessRealInvitationWork()
     {
@@ -137,6 +139,7 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
     }
 
     /// <summary>Allows authorized API workflows while denying direct core-table and audit mutations.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ApiRoleRunsAuthorizedWorkflowsButCannotDirectlyMutateCoreOrAudit()
     {
@@ -194,6 +197,7 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
     }
 
     /// <summary>Verifies worker and provider roles can use only their designated data and procedures.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task WorkerAndProviderRolesAreSeparated()
     {

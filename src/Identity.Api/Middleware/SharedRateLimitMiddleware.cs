@@ -7,12 +7,25 @@ using Microsoft.Data.SqlClient;
 
 namespace Identity.Api.Middleware;
 
+/// <summary>Defines shared rate-limit policies and pseudonymizes identifiers.</summary>
+/// <param name="key">The key used to hash identifiers.</param>
+/// <param name="anonymousLimit">The anonymous request limit for onboarding.</param>
+/// <param name="authenticatedLimit">The authenticated request limit for onboarding.</param>
+/// <param name="mutationAnonymousLimit">The anonymous request limit for mutations.</param>
+/// <param name="mutationAuthenticatedLimit">The authenticated request limit for mutations.</param>
+/// <param name="globalLimit">The global request limit.</param>
 internal sealed class SharedRateLimitSettings(
     byte[] key, int anonymousLimit, int authenticatedLimit, int mutationAnonymousLimit,
     int mutationAuthenticatedLimit, int globalLimit)
 {
+    /// <summary>Hashes a rate-limit identifier using the configured key.</summary>
+    /// <param name="value">The identifier to hash.</param>
+    /// <returns>The keyed hash.</returns>
     public byte[] Hash(string value) => HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(value));
 
+    /// <summary>Resolves the configured limits for a named policy.</summary>
+    /// <param name="name">The rate-limit policy name.</param>
+    /// <returns>The policy identifier and its anonymous and authenticated limits.</returns>
     public (byte Policy, int AnonymousLimit, int AuthenticatedLimit) Policy(string? name) => name switch
     {
         IamHosting.OnboardingRateLimit => (1, anonymousLimit, authenticatedLimit),
@@ -20,12 +33,21 @@ internal sealed class SharedRateLimitSettings(
         _ => (0, 0, 0)
     };
 
+    /// <summary>Gets the global request limit.</summary>
     public int GlobalLimit => globalLimit;
 }
 
+/// <summary>Enforces shared SQL-backed rate limits on API requests.</summary>
+/// <param name="next">The next middleware delegate.</param>
+/// <param name="settings">The rate-limit policy settings.</param>
+/// <param name="logger">The logger.</param>
 internal sealed class SharedRateLimitMiddleware(
     RequestDelegate next, SharedRateLimitSettings settings, ILogger<SharedRateLimitMiddleware> logger)
 {
+    /// <summary>Checks the active policy before passing a request to the next middleware.</summary>
+    /// <param name="context">The current request context.</param>
+    /// <param name="limiter">The shared rate-limit store.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     public async Task InvokeAsync(HttpContext context, ISharedRateLimiter limiter)
     {
         if (!context.Request.Path.StartsWithSegments("/v1"))

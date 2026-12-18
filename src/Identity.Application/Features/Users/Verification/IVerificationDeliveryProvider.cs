@@ -7,5 +7,6 @@ public interface IVerificationDeliveryProvider
     /// <param name="email">The trusted provider email.</param>
     /// <param name="link">The HTTPS verification link.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     Task SendAsync(string email, Uri link, CancellationToken cancellationToken);
 }

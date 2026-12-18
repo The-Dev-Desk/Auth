@@ -16,6 +16,7 @@ namespace Identity.IntegrationTests.Operations;
 public sealed class OperationalCleanupTests(DatabaseFixture fixture) : IClassFixture<DatabaseFixture>
 {
     /// <summary>Deletes expired idempotency records in bounded batches while skipping locks and preserving live rows and audits.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ExpiredIdempotencyCleanupIsBoundedSkipsLocksAndPreservesLiveRecordsAndAudit()
     {
@@ -56,6 +57,7 @@ public sealed class OperationalCleanupTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Expires invitations in bounded batches, removes their secrets, and writes one audit per invitation.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ExpirationIsBoundedDeletesSecretsAndWritesOneAuditPerInvitation()
     {
@@ -92,6 +94,7 @@ public sealed class OperationalCleanupTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Rolls back invitation expiration when the required audit record cannot be written.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ExpirationRollsBackWhenAuditFails()
     {
@@ -120,6 +123,7 @@ public sealed class OperationalCleanupTests(DatabaseFixture fixture) : IClassFix
     }
 
     /// <summary>Skips a tenant locked by another transaction and expires its invitation after the lock is released.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ExpirationSkipsLockedTenantUntilItsTransactionCompletes()
     {

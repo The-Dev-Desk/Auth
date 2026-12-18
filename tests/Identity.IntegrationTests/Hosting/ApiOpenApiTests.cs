@@ -25,6 +25,7 @@ namespace Identity.IntegrationTests.Hosting;
 public sealed class ApiOpenApiTests
 {
     /// <summary>Verifies every feature operation documents its authentication, headers, responses, and schemas.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DocumentDescribesEveryFeatureOperationAndItsBoundaryRequirements()
     {
@@ -54,6 +55,9 @@ public sealed class ApiOpenApiTests
             new("/v1/memberships/{membershipId}", "patch", ["200"], true, Version: true, ETags: ["200"]),
             new("/v1/memberships/{membershipId}", "delete", ["204"], true, Version: true),
             new("/v1/onboarding/organizations", "post", ["201"], false, Idempotency: true),
+            new("/v1/organization-creation-attempt", "get", ["200"], false),
+            new("/v1/organization-creation-attempt", "post", ["200"], false),
+            new("/v1/organization-creation-attempt/{key}", "delete", ["204"], false),
             new("/v1/organizations", "post", ["200", "201"], false, Idempotency: true, ETags: ["200", "201"]),
             new("/v1/organizations/{organizationId}", "get", ["200"], true, ETags: ["200"]),
             new("/v1/organizations/{organizationId}", "patch", ["200"], true, Version: true, ETags: ["200"]),
@@ -154,6 +158,7 @@ public sealed class ApiOpenApiTests
         .EnumerateArray().Single(parameter => parameter.GetProperty("name").GetString() == name).GetProperty("schema");
 
     /// <summary>Verifies disabled invitation routes are omitted from OpenAPI.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DocumentOmitsInvitationRoutesWhenInvitationsAreDisabled()
     {
@@ -166,6 +171,8 @@ public sealed class ApiOpenApiTests
     }
 
     /// <summary>Capabilities report the mapped invitation feature only to authenticated users.</summary>
+    /// <param name="invitationsEnabled">Whether invitation routes are enabled.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -199,6 +206,7 @@ public sealed class ApiOpenApiTests
     }
 
     /// <summary>Verifies the API accepts explicitly configured Azure CLI credentials in Development.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DevelopmentSupportsAzureCliCredentialsForInvitationKeys()
     {
@@ -212,6 +220,7 @@ public sealed class ApiOpenApiTests
     }
 
     /// <summary>Verifies disabling IAM removes feature routes from OpenAPI.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task DocumentOmitsFeatureRoutesWhenIamIsDisabled()
     {
@@ -280,6 +289,7 @@ public sealed class ApiOpenApiTests
 
     private sealed class UnblockedIdentityAccessStore : IIdentityAccessStore
     {
+        /// <inheritdoc />
         public Task<bool> IsBlockedAsync(string issuer, string subject, CancellationToken cancellationToken) => Task.FromResult(false);
     }
 }

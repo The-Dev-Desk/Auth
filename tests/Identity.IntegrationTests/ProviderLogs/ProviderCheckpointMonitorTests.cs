@@ -12,6 +12,7 @@ namespace Identity.IntegrationTests.ProviderLogs;
 public sealed class ProviderCheckpointMonitorTests(DatabaseFixture fixture) : IClassFixture<DatabaseFixture>
 {
     /// <summary>Reports missing, stale, and future checkpoints without exposing issuer values or URLs.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task ReportsMissingOldAndFutureCheckpointsWithoutReturningIssuerOrUrl()
     {

@@ -100,6 +100,7 @@ public sealed class LocalDeletionJournalTests
     }
 
     /// <summary>Rejects pending operations and restored data until committed deletions have been reconciled.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RecoveryRejectsPendingOrUnappliedDeletions()
     {
