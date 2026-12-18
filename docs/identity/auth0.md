@@ -43,21 +43,25 @@ Application organizations are independent of Auth0 Organizations; Auth0's
 [pricing](https://auth0.com/pricing) lists five Auth0 Organizations on Free,
 so do not create one for each application organization.
 
-### Enterprise SSO is not yet supported
+### Enterprise SSO is experimental
 
 Do not enable customer-managed enterprise connections for the Identity SPA
-until organization-to-connection isolation and federated invitation handling
-are implemented and tested. An enterprise identity provider controls its own
-email and verification claims; those claims alone do not prove that the
-identity belongs to the organization that issued an invitation. The SSO setup,
-connection lifecycle, and isolation rollout are not complete.
-Do not turn on `Iam:EnterpriseSsoEnabled` yet. Before any SSO connection is
-enabled, every environment that trusts the same Auth0 tenant must enforce
-compatible connection and client isolation; separate credentials alone do not
-isolate environments. An SSO identity will need an invitation for initial
-registration rather than uninvited organization onboarding. The invitation
-guard checks the email domain against Auth0's current connection aliases, but
-its setup and verification lifecycle has not yet been validated end to end.
+for customer use until the isolation and lifecycle rollout is complete.
+Organization-to-connection isolation, federated invitation handling and
+hosted OIDC setup have been implemented, but not validated end to end with
+the provider. An enterprise identity provider controls its own email and
+verification claims; those claims alone do not prove that the identity
+belongs to the organization that issued an invitation.
+
+`Iam:EnterpriseSsoEnabled` enables the isolation guard and ticket recovery;
+it can be enabled separately in a test-only environment with setup and
+enterprise connections disabled. Before enabling any SSO connection, every
+environment that trusts the same Auth0 tenant must enforce compatible
+connection and client isolation; separate credentials alone do not isolate
+environments. An SSO identity needs an invitation for initial registration
+rather than uninvited organization onboarding. The invitation guard checks
+the email domain against Auth0's current connection aliases, but its setup
+and verification lifecycle has not yet been validated end to end.
 
 An Auth0 self-service profile or setup-ticket client alone does not provide
 that binding. Management API permissions are tenant-wide, including when
@@ -88,8 +92,9 @@ do not assume Entra emits every claim the self-service profile requires.
 
 #### SSO rollout prerequisites
 
-The current implementation is experimental and must remain disabled until
-its lifecycle and live isolation tests are complete. In particular:
+The current implementation is experimental. Keep customer setup and enterprise
+connections disabled outside a safely isolated controlled test until its
+lifecycle and live isolation tests are complete. In particular:
 
 - Apply and verify the SSO database migrations before deploying this API
   version, even with both SSO flags off. Organization and membership mutation
@@ -106,10 +111,12 @@ its lifecycle and live isolation tests are complete. In particular:
   one application's connections. Connection reads can expose sensitive
   settings; restrict credential access and logging.
 - `Iam:EnterpriseSsoEnabled` enables the isolation guard, and
-  `Iam:EnterpriseSsoSetupEnabled` additionally exposes setup. Both must stay
-  off for now. Setup requires invitations, a configured database connection,
-  a self-service profile, server-side management credentials, and an allowed
-  SPA client. Never put management credentials in frontend configuration.
+  `Iam:EnterpriseSsoSetupEnabled` additionally exposes setup. The guard can
+  be enabled on its own for test-only preparation; do not enable setup for
+  customers until the rollout gates are met. Setup requires invitations, a
+  configured database connection, a self-service profile, server-side
+  management credentials, and an allowed SPA client. Never put management
+  credentials in frontend configuration.
 - Disabling SSO requests revocation of tracked setup tickets. If Auth0 rejects
   the request, application access remains disabled and the administrator must
   retry; an accepted request does not prove asynchronous revocation is complete.
@@ -486,5 +493,10 @@ only for a matching audience/client pair; the original settings continue to
 work without the local pair. Verify both environments after deploying changes.
 
 The Action records provider-issued evidence; **it does not itself enable or enforce MFA**. When enforcement is enabled, administrative access, organization creation, and administrator invitation acceptance require supported evidence no older than 12 hours. Refresh-token exchanges do not receive these Action claims; reauthenticate interactively when needed. Missing, stale, future, duplicated, or unsupported evidence fails closed. Verify the actual tenant behavior before release.
+
+MFA is configured by the deployment operator, not through an organization
+settings switch. Users can enroll when the configured Auth0 experience prompts
+them; a customer-managed organization MFA policy would require additional
+design and implementation.
 
 References: [Auth0 API registration](https://auth0.com/docs/get-started/apis), [authorization code with PKCE](https://auth0.com/docs/get-started/authentication-and-authorization-flow/authorization-code-flow-with-pkce/call-your-api-using-the-authorization-code-flow-with-pkce), [Management API access tokens](https://auth0.com/docs/secure/tokens/access-tokens/management-api-access-tokens), and [MFA](https://auth0.com/docs/secure/multi-factor-authentication).

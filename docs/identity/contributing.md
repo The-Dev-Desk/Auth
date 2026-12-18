@@ -27,7 +27,9 @@ navigation entry in `zensical.toml`, and a homepage card. The same Pages workflo
 publishes the whole portal. When moving a published page, add a redirect to
 `zensical.toml`; Zensical's built-in redirects preserve heading fragments when JavaScript
 is enabled. Keep the `docs/assets/mark.svg` copy in sync with the web brand mark
-or replace it with your own branding.
+or replace it with your own branding. Update the site name and logo in
+`zensical.toml` and the documentation colors in `docs/assets/portal.css` when
+adapting the portal.
 
 ### Project map
 
