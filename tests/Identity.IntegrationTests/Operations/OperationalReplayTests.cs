@@ -34,7 +34,7 @@ public sealed class OperationalReplayTests(DatabaseFixture fixture) : IClassFixt
             CreatedByUserId = owner.UserId,
             Email = "invitee@example.invalid",
             NormalizedEmail = "INVITEE@EXAMPLE.INVALID",
-            RoleCode = "User",
+            RoleCode = "Member",
             TokenHash = RandomNumberGenerator.GetBytes(32),
             Status = "pending",
             ExpiresAt = expiresAt

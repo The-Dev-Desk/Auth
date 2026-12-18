@@ -74,7 +74,7 @@ public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(
         var outsider = (await outsiderResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
         var membershipId = Guid.NewGuid();
         await using var db = CreateContext();
-        db.Memberships.Add(new Membership { Id = membershipId, OrganizationId = owner.OrganizationId, UserId = target.UserId, RoleCode = RoleCodes.User, IsActive = true });
+        db.Memberships.Add(new Membership { Id = membershipId, OrganizationId = owner.OrganizationId, UserId = target.UserId, RoleCode = RoleCodes.Member, IsActive = true });
         await db.SaveChangesAsync();
         using var users = await GetTenant(client, "/v1/users?pageSize=1", "Bearer", ownerToken, owner.OrganizationId);
         var usersPage = (await users.Content.ReadFromJsonAsync<PageResponse<TenantUserResponse>>())!;
@@ -124,10 +124,10 @@ public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(
         Assert.False(await db.Memberships.AnyAsync(x => x.Id == membershipId));
     }
 
-    /// <summary>Verifies removal requires user-delete permission and administrator MFA while managers may change allowed roles.</summary>
+    /// <summary>Verifies members cannot manage roles or remove members, and administrators require MFA.</summary>
     /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
-    public async Task MembershipRemovalRequiresUserDeleteWhileManagersCanChangeRoles()
+    public async Task MembershipManagementRequiresAdministratorPermissionAndMfa()
     {
         using var key = RSA.Create(2048);
         using var factory = CreateFactory(key, new FakeIdentityProvider());
@@ -148,13 +148,15 @@ public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(
         var membershipId = Guid.NewGuid();
         await using var db = CreateContext();
         db.Memberships.AddRange(
-            new Membership { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, UserId = manager.UserId, RoleCode = RoleCodes.Manager, IsActive = true },
+            new Membership { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, UserId = manager.UserId, RoleCode = RoleCodes.Member, IsActive = true },
             new Membership { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, UserId = admin.UserId, RoleCode = RoleCodes.Admin, IsActive = true },
-            new Membership { Id = membershipId, OrganizationId = owner.OrganizationId, UserId = target.UserId, RoleCode = RoleCodes.User, IsActive = true });
+            new Membership { Id = membershipId, OrganizationId = owner.OrganizationId, UserId = target.UserId, RoleCode = RoleCodes.Member, IsActive = true });
         await db.SaveChangesAsync();
 
         var path = $"/v1/memberships/{membershipId:D}";
-        using var roleChange = await Mutate(client, HttpMethod.Patch, path, managerToken, owner.OrganizationId, "\"0\"", new ChangeMembershipRoleRequest(RoleCodes.ReadOnly));
+        using var forbiddenChange = await Mutate(client, HttpMethod.Patch, path, managerToken, owner.OrganizationId, "\"0\"", new ChangeMembershipRoleRequest(RoleCodes.Admin));
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenChange.StatusCode);
+        using var roleChange = await Mutate(client, HttpMethod.Patch, path, adminToken, owner.OrganizationId, "\"0\"", new ChangeMembershipRoleRequest(RoleCodes.Admin));
         Assert.Equal(HttpStatusCode.OK, roleChange.StatusCode);
         using var managerRemoval = await Mutate(client, HttpMethod.Delete, path, managerToken, owner.OrganizationId, "\"1\"", null);
         using var adminWithoutMfa = await Mutate(client, HttpMethod.Delete, path, Token(key, adminSubject, includeMfa: false), owner.OrganizationId, "\"1\"", null);
@@ -191,7 +193,7 @@ public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(
         await using var db = CreateContext();
         db.Users.Add(new User { Id = userId, Status = "active", Email = "member@example.invalid", NormalizedEmail = "MEMBER@EXAMPLE.INVALID" });
         db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = userId, Issuer = Issuer, Subject = subject });
-        db.Memberships.Add(new Membership { Id = membershipId, OrganizationId = owner.OrganizationId, UserId = userId, RoleCode = RoleCodes.User, IsActive = true });
+        db.Memberships.Add(new Membership { Id = membershipId, OrganizationId = owner.OrganizationId, UserId = userId, RoleCode = RoleCodes.Member, IsActive = true });
         await db.SaveChangesAsync();
 
         using var before = await GetTenant(client, "/v1/users", "Bearer", memberToken, owner.OrganizationId);

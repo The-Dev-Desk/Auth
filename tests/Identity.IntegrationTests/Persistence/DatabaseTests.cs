@@ -220,7 +220,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
         [
             ("SELECT name AS [Value] FROM sys.procedures WHERE schema_id = SCHEMA_ID(N'dbo')",
             [
-                "usp_AddMembership", "usp_ChangeMembershipRole", "usp_CompleteAccountDeletion", "usp_CompleteAccountDeletionChecked", "usp_CreateOrganization", "usp_CreateUserAndMembership",
+                "usp_AddMembership", "usp_ChangeMembershipRole", "usp_CompleteAccountDeletion", "usp_CompleteAccountDeletionChecked", "usp_CreateOrganization", "usp_CreateStandaloneUser", "usp_CreateUserAndMembership",
                 "usp_CreateUserAndOrganization", "usp_DeleteArchivedOrganization", "usp_DeleteExpiredSsoTickets", "usp_GetAuditHealth", "usp_GetProviderCheckpointHealth", "usp_ListAccountDeletionRequests", "usp_ListOrganizationDeletionCandidates", "usp_ListOrganizationDeletionMarkers", "usp_LockCore",
                 "usp_PrepareAccountDeletion", "usp_PrepareAccountDeletionForUser", "usp_ReconcileProviderReceipts", "usp_RemoveMembership", "usp_ReplayFailedInvitationDelivery",
                 "usp_ReplayProviderLogs", "usp_ReserveSharedRateLimit", "usp_RestoreOrganization", "usp_TransferOwnership", "usp_UpdateOrganization",
@@ -445,7 +445,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
                 EXEC dbo.usp_CreateUserAndMembership
                     @UserId={userId}, @DisplayName={"Member"}, @Email={"member@example.invalid"},
                     @NormalizedEmail={"MEMBER@EXAMPLE.INVALID"}, @OrganizationId={organizationId},
-                    @MembershipId={membershipId}, @RoleCode={RoleCodes.User};
+                    @MembershipId={membershipId}, @RoleCode={"User"};
                 """);
 
             var original = await Assert.ThrowsAsync<SqlException>(() => context.Database.ExecuteSqlInterpolatedAsync($"""
@@ -468,7 +468,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
             var restoredMembershipId = Guid.NewGuid();
             await context.Database.ExecuteSqlInterpolatedAsync($"""
                 EXEC dbo.usp_AddMembership @UserId={userId}, @OrganizationId={organizationId},
-                    @MembershipId={restoredMembershipId}, @RoleCode={RoleCodes.User};
+                    @MembershipId={restoredMembershipId}, @RoleCode={"User"};
                 """);
             await migrator.MigrateAsync(initialMigration);
             var restored = await Assert.ThrowsAsync<SqlException>(() => context.Database.ExecuteSqlInterpolatedAsync($"""
@@ -528,6 +528,185 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
         }
     }
 
+    /// <summary>Refuses to remove role codes referenced by memberships or invitations.</summary>
+    /// <param name="membership">Whether to seed a legacy membership instead of an invitation.</param>
+    /// <param name="status">The invitation status when testing an invitation reference.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Theory]
+    [InlineData(true, "pending")]
+    [InlineData(false, "pending")]
+    [InlineData(false, "revoked")]
+    public async Task RoleMigrationRejectsUnreviewedLegacyAssignments(bool membership, string status)
+    {
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            InitialCatalog = $"IdentityRoleMigration_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var db = new IdentityDbContext(options);
+        try
+        {
+            var migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync("20261218010000_StandaloneAccountCreation");
+            var owner = Guid.NewGuid();
+            var organization = Guid.NewGuid();
+            var ownerEmail = $"{owner:N}@example.invalid";
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @Email={ownerEmail},
+                    @NormalizedEmail={ownerEmail.ToUpperInvariant()}, @OrganizationId={organization},
+                    @OrganizationName={"Test"}, @MembershipId={Guid.NewGuid()};
+                """);
+            if (membership)
+            {
+                var user = Guid.NewGuid();
+                var email = $"{user:N}@example.invalid";
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    EXEC dbo.usp_CreateUserAndMembership @UserId={user}, @Email={email},
+                        @NormalizedEmail={email.ToUpperInvariant()}, @OrganizationId={organization},
+                        @MembershipId={Guid.NewGuid()}, @RoleCode={"User"};
+                    """);
+            }
+            else
+            {
+                db.Invitations.Add(new Invitation
+                {
+                    Id = Guid.NewGuid(),
+                    OrganizationId = organization,
+                    Email = "invite@example.invalid",
+                    NormalizedEmail = "INVITE@EXAMPLE.INVALID",
+                    RoleCode = "User",
+                    CreatedByUserId = owner,
+                    Status = status,
+                    ExpiresAt = DateTimeOffset.UtcNow.AddDays(1),
+                    TokenHash = new byte[32]
+                });
+                await db.SaveChangesAsync();
+            }
+
+            var error = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync());
+            Assert.Equal(51220, error.Number);
+            Assert.DoesNotContain("20261218022118_OrganizationRolesV2", await db.Database.GetAppliedMigrationsAsync());
+            Assert.True(await db.RolePermissions.AnyAsync());
+            Assert.Equal(0, await db.Database.SqlQueryRaw<int>("""
+                SELECT CAST(is_disabled AS int) AS [Value] FROM sys.triggers WHERE name = N'TR_RolePermissions_Protect'
+                """).SingleAsync());
+        }
+        finally
+        {
+            await db.Database.EnsureDeletedAsync();
+        }
+    }
+
+    /// <summary>Restores the previous role catalog only when no Member references exist.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Fact]
+    public async Task RoleMigrationRollbackProtectsAssignmentsAndRestoresCatalog()
+    {
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            InitialCatalog = $"IdentityRoleRollback_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var db = new IdentityDbContext(options);
+        try
+        {
+            var migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync();
+            var owner = Guid.NewGuid();
+            var member = Guid.NewGuid();
+            var organization = Guid.NewGuid();
+            var membership = Guid.NewGuid();
+            var ownerEmail = $"{owner:N}@example.invalid";
+            var memberEmail = $"{member:N}@example.invalid";
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @Email={ownerEmail},
+                    @NormalizedEmail={ownerEmail.ToUpperInvariant()}, @OrganizationId={organization},
+                    @OrganizationName={"Test"}, @MembershipId={Guid.NewGuid()};
+                EXEC dbo.usp_CreateUserAndMembership @UserId={member}, @Email={memberEmail},
+                    @NormalizedEmail={memberEmail.ToUpperInvariant()}, @OrganizationId={organization},
+                    @MembershipId={membership}, @RoleCode={RoleCodes.Member};
+                """);
+            var error = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync("20261218010000_StandaloneAccountCreation"));
+            Assert.Equal(51221, error.Number);
+            Assert.True(await db.Memberships.AnyAsync(x => x.Id == membership && x.RoleCode == RoleCodes.Member));
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_RemoveMembership @OrganizationId={organization}, @MembershipId={membership}, @ExpectedVersion={0L};
+                """);
+            await migrator.MigrateAsync("20261218010000_StandaloneAccountCreation");
+            Assert.False(await db.Roles.AnyAsync(x => x.Code == RoleCodes.Member));
+            Assert.True(await db.Roles.Where(x => x.Code == "User")
+                .Join(db.RolePermissions, role => role.Id, grant => grant.RoleId, (_, grant) => grant).AnyAsync());
+            Assert.Equal(0, await db.Database.SqlQueryRaw<int>("""
+                SELECT COUNT(*) AS [Value] FROM sys.triggers
+                WHERE name IN (N'TR_Roles_Protect', N'TR_RolePermissions_Protect') AND is_disabled = 1
+                """).SingleAsync());
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_AddMembership @UserId={member}, @OrganizationId={organization},
+                    @MembershipId={Guid.NewGuid()}, @RoleCode={"User"};
+                """);
+        }
+        finally
+        {
+            await db.Database.EnsureDeletedAsync();
+        }
+    }
+
+    /// <summary>Preserves Member invitation history by refusing an unsafe role-catalog rollback.</summary>
+    /// <param name="status">The invitation's lifecycle status.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Theory]
+    [InlineData("pending")]
+    [InlineData("revoked")]
+    public async Task RoleMigrationRollbackPreservesInvitationReferences(string status)
+    {
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            InitialCatalog = $"IdentityRoleInvitationRollback_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var db = new IdentityDbContext(options);
+        try
+        {
+            var migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync();
+            var owner = Guid.NewGuid();
+            var organization = Guid.NewGuid();
+            var email = $"{owner:N}@example.invalid";
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @Email={email},
+                    @NormalizedEmail={email.ToUpperInvariant()}, @OrganizationId={organization},
+                    @OrganizationName={"Test"}, @MembershipId={Guid.NewGuid()};
+                """);
+            var invitation = new Invitation
+            {
+                Id = Guid.NewGuid(),
+                OrganizationId = organization,
+                Email = "invite@example.invalid",
+                NormalizedEmail = "INVITE@EXAMPLE.INVALID",
+                RoleCode = RoleCodes.Member,
+                CreatedByUserId = owner,
+                Status = status,
+                ExpiresAt = DateTimeOffset.UtcNow.AddDays(1),
+                TokenHash = new byte[32]
+            };
+            db.Invitations.Add(invitation);
+            await db.SaveChangesAsync();
+            var error = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync("20261218010000_StandaloneAccountCreation"));
+            Assert.Equal(51221, error.Number);
+            Assert.True(await db.Invitations.AnyAsync(x => x.Id == invitation.Id && x.RoleCode == RoleCodes.Member));
+        }
+        finally
+        {
+            await db.Database.EnsureDeletedAsync();
+        }
+    }
+
     /// <summary>Verifies migrated columns, fixed role seeds, permission seeds, and absence of model drift.</summary>
     /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
@@ -535,7 +714,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     {
         await using var context = fixture.CreateContext();
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
-        Assert.Equal(20, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(22, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.False(context.Database.HasPendingModelChanges());
 
         var expected = new Dictionary<string, string[]>(StringComparer.Ordinal)
@@ -573,7 +752,8 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
 
         await connection.CloseAsync();
         var roles = await context.Set<Role>().AsNoTracking().ToListAsync();
-        Assert.Equal(DefaultRolePermissions.Catalog.Keys.Order(StringComparer.Ordinal), roles.Select(role => role.Code).Order(StringComparer.Ordinal));
+        Assert.Equal(DefaultRolePermissions.Catalog.Keys.Order(StringComparer.Ordinal),
+            roles.Select(role => role.Code).Order(StringComparer.Ordinal));
         foreach (var role in roles)
         {
             Assert.Equal(CatalogSeedId.Create("role", role.Code), role.Id);
@@ -654,7 +834,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
 
         await using (var context = fixture.CreateContext())
         {
-            context.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = organizationId, UserId = userId, RoleCode = RoleCodes.User, IsActive = true });
+            context.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = organizationId, UserId = userId, RoleCode = RoleCodes.Member, IsActive = true });
             var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
             Assert.Contains(Assert.IsType<SqlException>(exception.InnerException).Number, DuplicateKeyErrorNumbers);
         }
@@ -676,7 +856,7 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
 
         await using (var context = fixture.CreateContext())
         {
-            context.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = Guid.NewGuid(), UserId = otherUserId, RoleCode = RoleCodes.User, IsActive = true });
+            context.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = Guid.NewGuid(), UserId = otherUserId, RoleCode = RoleCodes.Member, IsActive = true });
             var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
             Assert.Equal(547, Assert.IsType<SqlException>(exception.InnerException).Number);
         }

@@ -1,15 +1,18 @@
 import { useAuth0 } from '@auth0/auth0-react'
-import { Alert, AppBar, Box, Button, Container, Stack, Toolbar, Typography } from '@mui/material'
+import AccountCircleOutlined from '@mui/icons-material/AccountCircleOutlined'
+import { Alert, AppBar, Avatar, Box, Button, Container, IconButton, Menu, MenuItem, Stack, Toolbar, Typography } from '@mui/material'
 import { useIsFetching, useIsMutating, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { brand } from '../brand'
-import { AccountDeletion } from '../features/account/AccountDeletion'
+import { AccountSettings } from '../features/account/AccountSettings'
+import { useDisplayName } from '../features/account/useDisplayName'
 import { InvitationAccountGate } from '../features/invitations/InvitationAccountGate'
 import { InvitationSignIn } from '../features/invitations/InvitationSignIn'
 import { clearInvitation, consumeInvitationSwitch, getInvitation } from '../features/invitations/invitationToken'
 import { OrganizationPage } from '../features/organizations/OrganizationPage'
 import { OrganizationHome } from '../features/organizations/OrganizationHome'
+import { OrganizationNavigation } from '../features/organizations/OrganizationNavigation'
 import { OrganizationSwitcher } from '../features/organizations/OrganizationSwitcher'
 import { Organizations } from '../features/organizations/Organizations'
 import { SsoSignIn } from '../features/organizations/SsoSignIn'
@@ -31,6 +34,7 @@ export function App() {
   const [invitationTransition, setInvitationTransition] = useState(false)
   const [signedOutElsewhere, setSignedOutElsewhere] = useState(false)
   const [sessionCoordinationError, setSessionCoordinationError] = useState(false)
+  const [accountMenu, setAccountMenu] = useState<HTMLElement | null>(null)
   const [verificationHandoff, setVerificationHandoff] = useState<VerifiedHandoff | null | 'invalid'>(() => {
     try { return getVerifiedHandoff() } catch { return 'invalid' }
   })
@@ -92,6 +96,10 @@ export function App() {
     if (!token) throw new ApiError(401, undefined, 'Unable to obtain an API access token')
     return token
   }), [getAccessTokenSilently])
+  const profileState = user?.sub ? queryClient.getQueryState(['profile', user.sub]) : undefined
+  const displayNameQuery = useDisplayName(api, user?.sub,
+    isAuthenticated && !signedOutElsewhere && !verificationHandoff &&
+    (!!organizationRoute || !!profileState?.data))
 
   const restartSignup = location.pathname === '/' && new URLSearchParams(location.search).get('signup') === 'restart'
   useEffect(() => {
@@ -142,12 +150,13 @@ export function App() {
     </Box>
   )
 
-  const returnTo = location.pathname === '/invitations/accept' || location.pathname === '/create-organization' ||
+  const returnTo = location.pathname === '/invitations/accept' || location.pathname === '/create-organization' || location.pathname === '/account' ||
     /^\/organizations\/[^/]+(?:\/manage)?$/.test(location.pathname) ? location.pathname : '/'
-  const profileState = user?.sub ? queryClient.getQueryState(['profile', user.sub]) : undefined
-  const profileLoading = location.pathname === '/' && isAuthenticated && !!user?.sub &&
+  const displayName = displayNameQuery.profile.data?.displayName
+  const avatarName = displayName?.trim() || user?.name?.trim() || user?.email?.trim()
+  const profileLoading = (location.pathname === '/' || location.pathname === '/account') && isAuthenticated && !!user?.sub &&
     (profileFetching || !profileState || profileState.status === 'pending')
-  const initialProfileLoading = location.pathname === '/' && isAuthenticated && !!user?.sub &&
+  const initialProfileLoading = (location.pathname === '/' || location.pathname === '/account') && isAuthenticated && !!user?.sub &&
     (!profileState || profileState.status === 'pending')
   const selectedState = queryClient.getQueryState(selectedKey)
   const organizationLoading = !!organizationRoute && isAuthenticated && !!user?.sub &&
@@ -200,14 +209,28 @@ export function App() {
               <OrganizationSwitcher api={api} subject={user.sub} organizationId={organizationRoute.params.organizationId} />}
             <Box sx={{ flexGrow: 1 }} />
             {isAuthenticated && !waitingForVerification && !profileLoading && !organizationLoading &&
-              !creatingOrganization && !acceptingInvitation && !unverifiedInvitation && !unverifiedOnboarding && <Button color="primary" onClick={() => {
-              clearInvitation()
-              queryClient.clear()
-              void logout({ logoutParams: { returnTo: window.location.origin } })
-            }}>Sign out</Button>}
+              !creatingOrganization && !acceptingInvitation && !unverifiedInvitation && !unverifiedOnboarding && <>
+                <IconButton aria-label="Account menu" aria-haspopup="menu" aria-expanded={Boolean(accountMenu)}
+                  onClick={(event) => setAccountMenu(event.currentTarget)}>
+                  {avatarName ? <Avatar sx={{ width: 32, height: 32 }}>{Array.from(avatarName.trim())[0]?.toUpperCase()}</Avatar>
+                    : <AccountCircleOutlined />}
+                </IconButton>
+                <Menu anchorEl={accountMenu} open={Boolean(accountMenu)} onClose={() => setAccountMenu(null)}>
+                  <MenuItem component={Link} to="/account" onClick={() => setAccountMenu(null)}>Account settings</MenuItem>
+                  <MenuItem onClick={() => {
+                    setAccountMenu(null)
+                    clearInvitation()
+                    queryClient.clear()
+                    void logout({ logoutParams: { returnTo: window.location.origin } })
+                  }}>Sign out</MenuItem>
+                </Menu>
+              </>}
           </Toolbar>
         </Container>
       </AppBar>}
+      <Box sx={{ display: 'flex', minHeight: 'calc(100vh - 80px)' }}>
+      {!fullPageTransition && isAuthenticated && user?.sub && organizationRoute?.params.organizationId &&
+        <OrganizationNavigation api={api} subject={user.sub} organizationId={organizationRoute.params.organizationId} />}
       <Container component="div" role={fullPageTransition ? undefined : 'main'} maxWidth={fullPageTransition ? false : 'md'}
         sx={{ px: fullPageTransition ? '0 !important' : { xs: 2, sm: 3 }, py: fullPageTransition ? 0 : { xs: 3, sm: 7 } }}>
         <Box sx={fullPageTransition ? { minWidth: 0 } : { bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 2, sm: 5 }, minWidth: 0 }}>
@@ -234,7 +257,7 @@ export function App() {
               {signInError && <Alert severity="error">Unable to continue. Please try again.</Alert>}
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ width: { xs: '100%', sm: 'auto' }, pt: 1 }}>
                 <Button variant="contained" size="large" onClick={() => void startAuthorization(false)}>Sign in</Button>
-                {(returnTo === '/create-organization' || signupRestartError) && <Button variant="outlined" size="large" onClick={() => void startAuthorization(true)}>Create account</Button>}
+                <Button variant="outlined" size="large" onClick={() => void startAuthorization(true)}>Create account</Button>
                 <Button component={Link} to="/sso" size="large">Sign in with SSO</Button>
               </Stack>
             </Stack>
@@ -248,12 +271,13 @@ export function App() {
                   If you were invited to an organization, return to your invitation tab or reopen the invitation email to continue.
                 </Alert>}
                 <Organizations api={api} subject={user.sub} email={user.email} emailVerified={user.email_verified} verificationContinued={verificationSignIn} autoSelect={!new URLSearchParams(location.search).has('select')} onVerificationWaitChange={setWaitingForVerification} onOnboardingTransitionChange={setOnboardingTransition} />
-                <Box sx={{ display: fullPageTransition ? 'none' : undefined }}><AccountDeletion api={api} subject={user.sub} signOut={async () => {
+              </>} />
+              <Route path="/account" element={<AccountSettings api={api} subject={user.sub} email={user.email}
+                onVerificationWaitChange={setWaitingForVerification} signOut={async () => {
                   clearInvitation()
                   queryClient.clear()
                   await logout({ logoutParams: { returnTo: window.location.origin } })
-                }} /></Box>
-              </>} />
+                }} />} />
               <Route path="/organizations/:organizationId" element={<OrganizationHome api={api} subject={user.sub} />} />
               <Route path="/organizations/:organizationId/manage" element={<OrganizationPage api={api} subject={user.sub} />} />
               <Route path="/create-organization" element={<Organizations api={api} subject={user.sub} email={user.email}
@@ -266,6 +290,7 @@ export function App() {
           )}
         </Box>
       </Container>
+      </Box>
     </Box>
   )
 }

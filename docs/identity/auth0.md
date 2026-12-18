@@ -11,12 +11,13 @@
 
 ### Registration boundary
 
-The SPA offers signup through organization creation or invitation entry points.
-This is not a provider-side restriction: Universal Login or Auth0 APIs may still
-create a provider identity outside those paths. The API creates an application
-user only while completing verified onboarding or accepting a valid invitation;
-an unused provider identity has no application membership. Do not equate
-hiding a signup button with enforcement.
+The SPA offers signup without requiring an organization, as well as through
+organization creation and invitation entry points. Universal Login or Auth0
+APIs may create a provider identity independently of the application. The API
+can create an application user without a membership after checking the trusted
+provider profile, or create one during verified onboarding or invitation
+acceptance. A provider identity alone does not grant application membership.
+Do not equate hiding a signup button with enforcement.
 
 Auth0 documents blocking [pre-registration Actions](https://auth0.com/docs/customize/actions/explore-triggers/pre-user-registration)
 for database and passwordless connections. This trigger is not documented for
@@ -303,6 +304,33 @@ Create a separate **Machine to Machine application**, authorize it for the **Aut
 
 A machine-to-machine token is used internally for profile lookup; it is not a substitute for the human bearer token required by administrative workflows.
 
+#### Optional display-name settings
+
+Display-name editing is disabled by default. To enable it, first review the
+security impact: Auth0's `update:users` Management API permission is
+tenant-wide and can update much more than a display name. A separate
+machine-to-machine client limits credential sharing, **not** the permission's
+tenant-wide reach. Use separate Auth0 tenants where that boundary is needed.
+Do not grant write access to the existing profile-read client.
+
+Create a separate Management API machine-to-machine client with `read:users`
+and `update:users`. Supply its ID and secret through secure server configuration
+as `Iam:DisplayNameAuth0ClientId` and `Iam:DisplayNameAuth0ClientSecret`, and
+set `Iam:DisplayNameEnabled=true`. Never place the secret in the SPA or source
+control. Verify the granted scopes, provider responses, and supported
+database, social, and enterprise connections in a non-production tenant before
+enabling this capability for users.
+
+The API derives the target from the authenticated issuer and subject and
+reads/writes only the `identity_display_name` property of Auth0 `user_metadata`.
+Auth0 merges metadata at its first level, so unrelated top-level metadata is
+not replaced. This value is separate from upstream-synchronized root profile
+attributes; no connection synchronization change is required. Names are not
+stored in the application database, updates are last-write-wins, and provider
+errors are surfaced. Review other applications' use of this metadata key before
+enabling the feature. Setting a name is optional and is not part of invitation
+acceptance or signup.
+
 #### Invitation account guidance
 
 Set `Iam:Auth0InvitationConnection` to the exact name of the Auth0 **database
@@ -413,14 +441,12 @@ secrets: do not log them or enable email click tracking.
    expired sessions, and reused and expired links in each environment.
 
 The managed SPA requests the first email automatically during signup or
-invitation verification and offers resend. Both use the managed endpoint;
-`Iam:VerificationEmailResendEnabled` and `Iam:Auth0VerificationEmailClientId`
-apply only to the separate legacy Auth0 verification-job endpoint. Managed
-delivery uses the ticket client's `create:user_tickets` permission, not the
-legacy endpoint's `update:users` permission. Do not enable the legacy endpoint
-without independently reviewing its provider configuration and permissions.
+invitation verification and offers resend only when the SPA flag and API
+`managedVerification` capability are enabled. Managed delivery uses the ticket
+client's `create:user_tickets` permission. If the capability is unavailable,
+the SPA directs the user to contact support.
 
-Both delivery endpoints share a SQL quota: two requests per identity and 100
+The managed endpoint uses a shared SQL quota: two requests per identity and 100
 total per fixed ten-minute window across replicas sharing that database. This
 allows an immediate resend after the initial request. Up to four per identity
 and 200 total can occur close to a window boundary.

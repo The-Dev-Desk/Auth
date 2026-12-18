@@ -1,6 +1,6 @@
 import { useAuth0 } from '@auth0/auth0-react'
 import { Alert, Button, Stack, Typography } from '@mui/material'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, isSessionError, retryTime } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
@@ -12,7 +12,25 @@ export function VerificationHelp({ action, signup = false, invitation = false, e
   action: string; signup?: boolean; invitation?: boolean; email?: string
 }) {
   const { getAccessTokenSilently, logout, user } = useAuth0()
-  const managedVerification = import.meta.env.VITE_MANAGED_VERIFICATION_ENABLED === 'true'
+  const managedConfigured = import.meta.env.VITE_MANAGED_VERIFICATION_ENABLED === 'true'
+  const capability = useQuery({
+    queryKey: ['managed-verification-capability', user?.sub],
+    enabled: managedConfigured,
+    retry: false,
+    queryFn: async () => {
+      const token = await getAccessTokenSilently({ timeoutInSeconds: 10 })
+      if (!token) throw new ApiError(401, undefined, 'Missing access token')
+      const response = await fetch('/v1/capabilities', {
+        headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', credentials: 'omit', redirect: 'error',
+      })
+      if (response.status === 401) throw new ApiError(401, undefined, 'Session expired')
+      if (!response.ok) throw new Error('Unable to check verification availability')
+      const result: { managedVerification?: unknown } = await response.json()
+      if (typeof result.managedVerification !== 'boolean') throw new Error('Invalid capabilities response')
+      return result.managedVerification
+    },
+  })
+  const managedVerification = managedConfigured && !capability.isError && capability.data === true
   const queryClient = useQueryClient()
   const [resending, setResending] = useState(false)
   const [restarting, setRestarting] = useState(false)
@@ -37,6 +55,7 @@ export function VerificationHelp({ action, signup = false, invitation = false, e
   const secondsRemaining = retryAt ? Math.max(0, Math.ceil((retryAt - now) / 1000)) : 0
 
   const resend = useCallback(async (automatic = false) => {
+    if (!managedVerification) return
     setResending(true)
     setResendMessage('')
     setRetryAt(undefined)
@@ -45,12 +64,10 @@ export function VerificationHelp({ action, signup = false, invitation = false, e
     try {
       const token = await getAccessTokenSilently({ timeoutInSeconds: 10 })
       if (!token) throw new ApiError(401, undefined, 'Missing access token')
-      const response = await fetch(managedVerification ? '/v1/me/verification-handoff' : '/v1/me/verification-email', {
+      const response = await fetch('/v1/me/verification-handoff', {
         method: 'POST',
-        headers: managedVerification
-          ? { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-          : { Authorization: `Bearer ${token}` },
-        ...(managedVerification ? { body: JSON.stringify({ invitation: invitation ? getInvitation() : null }) } : {}),
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ invitation: invitation ? getInvitation() : null }),
         cache: 'no-store',
         credentials: 'omit',
         redirect: 'error',
@@ -131,6 +148,15 @@ export function VerificationHelp({ action, signup = false, invitation = false, e
   const resendButton = <Button type="button" disabled={resending || secondsRemaining > 0} onClick={() => void resend()} sx={inlineResend ? { p: 0, minWidth: 0, verticalAlign: 'baseline' } : undefined}>
     {resending ? 'Requesting…' : inlineResend ? 'Resend verification email' : 'Request another email'}
   </Button>
+  const resendGuidance = managedVerification
+    ? <>Didn’t get the email? Check your spam folder or {resendButton}.</>
+    : capability.isFetching
+      ? <>Checking whether verification resend is available. Check your spam folder in the meantime.</>
+      : capability.isError && !isSessionError(capability.error)
+        ? <>Unable to check whether verification resend is available. <Button type="button" onClick={() => void capability.refetch()} sx={{ p: 0, minWidth: 0, verticalAlign: 'baseline' }}>Try again</Button> or contact support.</>
+        : capability.isError
+          ? <>Check your spam folder while you sign in again.</>
+        : <>Didn’t get the email? Check your spam folder. If it is missing or expired, contact support for help verifying your email.</>
 
   return (
     <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
@@ -139,7 +165,7 @@ export function VerificationHelp({ action, signup = false, invitation = false, e
           {email ? <>Check <strong>{email}</strong> for a verification link.</> : 'Check your inbox for a verification link.'}
           {' '}Open it to continue setting up your account.
         </Typography>
-        <Typography>Didn’t get the email? Check your spam folder or {resendButton}.</Typography>
+        <Typography>{resendGuidance}</Typography>
         <Typography>
           Wrong email address?{' '}
           <Button type="button" disabled={restarting} onClick={() => void restartSignup()} sx={{ p: 0, minWidth: 0, verticalAlign: 'baseline' }}>
@@ -151,7 +177,7 @@ export function VerificationHelp({ action, signup = false, invitation = false, e
           {email ? <>Check <strong>{email}</strong> for a verification link.</> : 'Check your inbox for a verification link.'}
           {managedVerification ? ' Open it to continue.' : ' After verifying, return to this tab and select “I’ve verified my email” to continue.'}
         </Typography>
-        <Typography>Didn’t get the email? Check your spam folder or {resendButton}.</Typography>
+        <Typography>{resendGuidance}</Typography>
         <Typography>
           This invitation is for the email address above. To use a different address, request a new invitation.{' '}
           <Button type="button" disabled={restarting} onClick={() => void restartSignup()} sx={{ p: 0, minWidth: 0, verticalAlign: 'baseline' }}>
@@ -160,13 +186,13 @@ export function VerificationHelp({ action, signup = false, invitation = false, e
         </Typography>
       </> : <>
         <Typography>Before {action}, verify the email address you used to sign in. Open the verification email, then return to this tab and continue.</Typography>
-        <Typography variant="body2" color="text.secondary">Check your spam folder if you do not see the email.</Typography>
-        {resendButton}
+        <Typography variant="body2" color="text.secondary">{resendGuidance}</Typography>
       </>}
       {resendMessage && <Alert severity={resendError ? 'warning' : 'info'}>
         {retryAt && secondsRemaining === 0 ? 'You can request another verification email.' : resendMessage}
       </Alert>}
       {secondsRemaining > 0 && <Typography role="status" variant="body2">Try again in {Math.floor(secondsRemaining / 60)}:{String(secondsRemaining % 60).padStart(2, '0')}.</Typography>}
+      {capability.isError && isSessionError(capability.error) && <ErrorAlert error={capability.error} loginHint={email} />}
       {sessionError !== null && <ErrorAlert error={sessionError} loginHint={email} />}
       {restartError && <Alert severity="error">Unable to sign out. Please try again.</Alert>}
     </Stack>

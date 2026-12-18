@@ -59,7 +59,7 @@ public sealed class UserTenantAuthorizationTests(DatabaseFixture fixture)
             Id = membershipId,
             OrganizationId = second.OrganizationId,
             UserId = first.UserId,
-            RoleCode = RoleCodes.ReadOnly,
+            RoleCode = RoleCodes.Member,
             IsActive = true
         });
         await db.SaveChangesAsync();

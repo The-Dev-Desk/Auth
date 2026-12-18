@@ -10,22 +10,27 @@ export default defineConfig(({ command, mode }) => {
   }
   const certificate = process.env.LOCAL_HTTPS_CERT_PATH
   const key = process.env.LOCAL_HTTPS_KEY_PATH
-  if (command === 'serve' && Boolean(certificate) !== Boolean(key)) {
-    throw new Error('Set both LOCAL_HTTPS_CERT_PATH and LOCAL_HTTPS_KEY_PATH for local HTTPS.')
+  const useHttps = command === 'serve' && !process.env.VITEST
+  if (useHttps && (!certificate || !key)) {
+    throw new Error('Local HTTPS requires LOCAL_HTTPS_CERT_PATH and LOCAL_HTTPS_KEY_PATH. See web/README.md.')
   }
 
   return {
     plugins: [react()],
     server: {
-      port: 5173,
+      port: 5174,
       strictPort: true,
-      https: command === 'serve' && certificate && key ? { cert: readFileSync(certificate), key: readFileSync(key) } : undefined,
+      https: useHttps && certificate && key ? { cert: readFileSync(certificate), key: readFileSync(key) } : undefined,
       proxy: {
         '/v1': {
           target: 'https://localhost:7225',
           changeOrigin: true,
         },
       },
+    },
+    preview: {
+      port: 5174,
+      strictPort: true,
     },
   }
 })

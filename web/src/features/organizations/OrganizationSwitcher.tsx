@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { ApiRequest, Organization, Page } from '../../shared/api'
-import { roleLabel } from './roleLabel'
 
 export function OrganizationSwitcher({ api, subject, organizationId }: {
   api: ApiRequest; subject: string; organizationId: string
@@ -19,13 +18,6 @@ export function OrganizationSwitcher({ api, subject, organizationId }: {
     enabled: Boolean(anchor),
     staleTime: 15_000,
   })
-  const profile = useQuery({
-    queryKey: ['profile', subject],
-    queryFn: () => api<{ id: string; ownsOrganization: boolean }>('/me'),
-    enabled: Boolean(anchor),
-    staleTime: 15_000,
-  })
-
   if (!selected.data) return null
 
   return (
@@ -41,17 +33,15 @@ export function OrganizationSwitcher({ api, subject, organizationId }: {
         {organizations.data?.items.map((organization) => (
           <MenuItem key={organization.id} component={Link} to={`/organizations/${organization.id}`}
             selected={organization.id === organizationId} onClick={() => setAnchor(null)}>
-            {organization.name} ({roleLabel(organization.role)})
+            {organization.name} ({organization.role})
           </MenuItem>
         ))}
         <MenuItem component={Link} to="/?select=1" onClick={() => setAnchor(null)}>
           All organizations
         </MenuItem>
-        {profile.data?.ownsOrganization && <MenuItem component={Link} to="/create-organization" onClick={() => setAnchor(null)}>
+        <MenuItem component={Link} to="/create-organization" onClick={() => setAnchor(null)}>
           Create organization
-        </MenuItem>}
-        {profile.error && <MenuItem disabled>Unable to check creation access</MenuItem>}
-        {profile.isSuccess && typeof profile.data.ownsOrganization !== 'boolean' && <MenuItem disabled>Unable to check creation access</MenuItem>}
+        </MenuItem>
       </Menu>
     </>
   )

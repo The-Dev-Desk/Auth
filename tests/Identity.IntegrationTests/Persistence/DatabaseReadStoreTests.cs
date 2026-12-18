@@ -40,8 +40,8 @@ public sealed class DatabaseReadStoreTests(DatabaseFixture fixture)
             db.Add(new Organization { Id = id, Name = "Tenant", Status = "active", OwnerUserId = ownerId });
             db.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = id, UserId = ownerId, RoleCode = RoleCodes.Owner, IsActive = true });
         }
-        db.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = organizationIds[0], UserId = userId, RoleCode = RoleCodes.User, IsActive = true });
-        db.Add(new Invitation { Id = Guid.NewGuid(), OrganizationId = organizationIds[0], Email = "invite@example.invalid", NormalizedEmail = "INVITE@EXAMPLE.INVALID", RoleCode = RoleCodes.User, CreatedByUserId = ownerId, TokenHash = new byte[32], Status = "pending", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
+        db.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = organizationIds[0], UserId = userId, RoleCode = RoleCodes.Member, IsActive = true });
+        db.Add(new Invitation { Id = Guid.NewGuid(), OrganizationId = organizationIds[0], Email = "invite@example.invalid", NormalizedEmail = "INVITE@EXAMPLE.INVALID", RoleCode = RoleCodes.Member, CreatedByUserId = ownerId, TokenHash = new byte[32], Status = "pending", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
         await db.SaveChangesAsync();
         db.Add(new AuditRecord { Id = Guid.NewGuid(), OrganizationId = organizationIds[0], ActorType = "user", ActorId = ownerId.ToString(), Action = "test", TargetType = "user", TargetId = userId.ToString(), OccurredAt = DateTimeOffset.UtcNow, CorrelationId = "test" });
         await db.SaveChangesAsync();
@@ -149,8 +149,8 @@ public sealed class DatabaseReadStoreTests(DatabaseFixture fixture)
         Assert.Equal("expired", Assert.Single((await new InvitationReader(db, invitationClock).ListAsync(organizationIds[0], null, 10,
             Identity.Application.Features.Invitations.InvitationListView.All, null, null, CancellationToken.None)).Items).Status);
         var otherExpiredId = Guid.NewGuid();
-        db.Add(new Invitation { Id = otherExpiredId, OrganizationId = organizationIds[0], Email = "Other@example.invalid", NormalizedEmail = "OTHER@EXAMPLE.INVALID", RoleCode = RoleCodes.User, CreatedByUserId = ownerId, TokenHash = new byte[32], Status = "expired", ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1) });
-        db.Add(new Invitation { Id = Guid.NewGuid(), OrganizationId = organizationIds[1], Email = "Other@example.invalid", NormalizedEmail = "OTHER@EXAMPLE.INVALID", RoleCode = RoleCodes.User, CreatedByUserId = ownerId, TokenHash = new byte[32], Status = "revoked", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
+        db.Add(new Invitation { Id = otherExpiredId, OrganizationId = organizationIds[0], Email = "Other@example.invalid", NormalizedEmail = "OTHER@EXAMPLE.INVALID", RoleCode = RoleCodes.Member, CreatedByUserId = ownerId, TokenHash = new byte[32], Status = "expired", ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1) });
+        db.Add(new Invitation { Id = Guid.NewGuid(), OrganizationId = organizationIds[1], Email = "Other@example.invalid", NormalizedEmail = "OTHER@EXAMPLE.INVALID", RoleCode = RoleCodes.Member, CreatedByUserId = ownerId, TokenHash = new byte[32], Status = "revoked", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
         await db.SaveChangesAsync();
         var invitationReader = new InvitationReader(db, invitationClock);
         var expiredFirst = await invitationReader.ListAsync(organizationIds[0], null, 1, Identity.Application.Features.Invitations.InvitationListView.History, "EXAMPLE.INVALID", "expired", CancellationToken.None);

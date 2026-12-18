@@ -32,7 +32,7 @@ public sealed class OrganizationHttpTests(DatabaseFixture fixture) : HttpTestBas
         var owner = (await ownerResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
         var target = (await targetResponse.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
         await using var db = CreateContext();
-        db.Memberships.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, UserId = target.UserId, RoleCode = RoleCodes.User, IsActive = true });
+        db.Memberships.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, UserId = target.UserId, RoleCode = RoleCodes.Member, IsActive = true });
         await db.SaveChangesAsync();
         var path = $"/v1/organizations/{owner.OrganizationId:D}/ownership-transfers";
         var body = new TransferOwnershipRequest(target.UserId, "approved");

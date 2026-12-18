@@ -12,16 +12,14 @@ public class PermissionRulesTests
     public void DefaultCatalogMatchesApprovedPermissionMatrix()
     {
         string[] read = ["organization.read", "user.read", "membership.read"];
-        string[] manager = [.. read, "membership.write", "invitation.read", "invitation.write"];
-        string[] admin = [.. manager, "organization.write", "user.write", "user.delete", "audit.read"];
+        string[] admin = [.. read, "membership.write", "invitation.read", "invitation.write",
+            "organization.write", "user.write", "user.delete", "audit.read"];
 
-        Assert.Equal(1, DefaultRolePermissions.Version);
-        Assert.Equal(5, DefaultRolePermissions.Catalog.Count);
+        Assert.Equal(2, DefaultRolePermissions.Version);
+        Assert.Equal(3, DefaultRolePermissions.Catalog.Count);
         Assert.True(DefaultRolePermissions.Catalog[RoleCodes.Owner].SetEquals(admin));
         Assert.True(DefaultRolePermissions.Catalog[RoleCodes.Admin].SetEquals(admin));
-        Assert.True(DefaultRolePermissions.Catalog[RoleCodes.Manager].SetEquals(manager));
-        Assert.True(DefaultRolePermissions.Catalog[RoleCodes.User].SetEquals(read));
-        Assert.True(DefaultRolePermissions.Catalog[RoleCodes.ReadOnly].SetEquals(read));
+        Assert.True(DefaultRolePermissions.Catalog[RoleCodes.Member].SetEquals(read));
     }
 
     /// <summary>Checks every declared tenant permission is granted by a default role.</summary>
@@ -59,7 +57,7 @@ public class PermissionRulesTests
         string[] grants = ["user.read"];
 
         Assert.False(PermissionDelegation.CanAssignRole(RoleCodes.Owner, grants, grants));
-        Assert.True(PermissionDelegation.CanAssignRole(RoleCodes.User, grants, grants));
+        Assert.True(PermissionDelegation.CanAssignRole(RoleCodes.Member, grants, grants));
         Assert.False(PermissionDelegation.CanAssignRole(RoleCodes.Admin, grants, ["user.read", "user.write"]));
         Assert.Throws<ArgumentException>(() => PermissionDelegation.CanAssignRole("Unknown", grants, grants));
     }

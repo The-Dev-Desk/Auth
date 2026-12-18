@@ -81,7 +81,7 @@ public sealed class OwnershipTransferServiceTests
         Assert.Equal((fake.OrganizationId, fake.ActorId, fake.TargetId, 3L, "approved", "correlation", cancellation.Token), fake.Completion);
         Assert.Equal(fake.ActorId, fake.State.Organization.OwnerUserId);
         Assert.Equal(RoleCodes.Owner, fake.State.Owner.RoleCode);
-        Assert.Equal(RoleCodes.User, fake.Target!.Membership.RoleCode);
+        Assert.Equal(RoleCodes.Member, fake.Target!.Membership.RoleCode);
     }
 
     /// <summary>Checks rejected transfers stop before mutation and dispose the transaction.</summary>
@@ -109,7 +109,7 @@ public sealed class OwnershipTransferServiceTests
             case "same-owner": target = fake.ActorId; break;
             case "missing-target": fake.Target = null; break;
             case "inactive-target":
-                fake.Target = new OwnershipTransferTarget(new Membership(Guid.NewGuid(), fake.OrganizationId, fake.TargetId, RoleCodes.User, false), 5);
+                fake.Target = new OwnershipTransferTarget(new Membership(Guid.NewGuid(), fake.OrganizationId, fake.TargetId, RoleCodes.Member, false), 5);
                 break;
         }
 

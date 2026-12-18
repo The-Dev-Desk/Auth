@@ -83,7 +83,7 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
             var owner = await new OnboardingStore(api, TimeProvider.System).CreateAsync(profile, "Owner", "setup", "test", CancellationToken.None);
             var protector = new InvitationSecretProtector(new TestKeys());
             var service = new CreateInvitationService(new InvitationCreationStore(api, protector, TimeProvider.System), TimeProvider.System);
-            var result = await service.CreateAsync(new(profile.Issuer, profile.Subject, owner.OrganizationId, "recipient@example.invalid", RoleCodes.User,
+            var result = await service.CreateAsync(new(profile.Issuer, profile.Subject, owner.OrganizationId, "recipient@example.invalid", RoleCodes.Member,
                 DateTimeOffset.UtcNow.AddHours(1), "invite", "test"));
             Assert.Equal(InvitationCreationStatus.Created, result.Status);
             api.ChangeTracker.Clear();
@@ -91,11 +91,11 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
                 .ResendAsync(new(profile.Issuer, profile.Subject, owner.OrganizationId, result.Invitation!.Id, 0, "resend", "test"));
             Assert.Equal(InvitationResendStatus.Queued, resend.Status);
             Assert.Equal(1, resend.Invitation!.Version);
-            var expired = await service.CreateAsync(new(profile.Issuer, profile.Subject, owner.OrganizationId, "expired@example.invalid", RoleCodes.User,
+            var expired = await service.CreateAsync(new(profile.Issuer, profile.Subject, owner.OrganizationId, "expired@example.invalid", RoleCodes.Member,
                 DateTimeOffset.UtcNow.AddHours(1), "expired", "test"));
             Assert.Equal(InvitationCreationStatus.Created, expired.Status);
             await api.Invitations.Where(x => x.Id == expired.Invitation!.Id).ExecuteUpdateAsync(set => set.SetProperty(x => x.ExpiresAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
-            var accept = await service.CreateAsync(new(profile.Issuer, profile.Subject, owner.OrganizationId, "accept@example.invalid", RoleCodes.User,
+            var accept = await service.CreateAsync(new(profile.Issuer, profile.Subject, owner.OrganizationId, "accept@example.invalid", RoleCodes.Member,
                 DateTimeOffset.UtcNow.AddHours(1), "accept", "test"));
             Assert.Equal(InvitationCreationStatus.Created, accept.Status);
             var secret = await api.OutboxSecrets.AsNoTracking().SingleAsync(x => x.InvitationId == accept.Invitation!.Id);

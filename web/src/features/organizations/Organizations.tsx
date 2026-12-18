@@ -6,12 +6,11 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { ApiError, isEmailNotVerified, type ApiRequest, type Organization, type Page } from '../../shared/api'
 import { ErrorAlert } from '../../shared/ErrorAlert'
-import { hasPendingRequest, pendingRequest } from '../../shared/idempotency'
 import { TransitionLoading } from '../../shared/TransitionLoading'
 import { VerificationHelp } from '../onboarding/VerificationHelp'
+import { getAccountProfile } from '../account/accountProfile'
 import { formatOrganizationId } from './formatOrganizationId'
 import { OrganizationId } from './OrganizationId'
-import { roleLabel } from './roleLabel'
 import { usePagedSearch } from './usePagedSearch'
 
 type ArchivedOrganization = { id: string; name: string; version: number }
@@ -34,7 +33,8 @@ export function Organizations({ api, subject, email, emailVerified, verification
   const archivedCursor = archivedCursors[archivedCursors.length - 1]
   const profile = useQuery({
     queryKey: ['profile', subject],
-    queryFn: () => api<{ id: string; ownsOrganization: boolean }>('/me'),
+    queryFn: () => getAccountProfile(api, !createRequested && (emailVerified !== false || verificationContinued)),
+    retry: false,
   })
   const unregistered = profile.error instanceof ApiError && profile.error.status === 404 &&
     profile.error.problemType === 'urn:identity:errors:user-inaccessible'
@@ -117,19 +117,7 @@ export function Organizations({ api, subject, email, emailVerified, verification
     mutationKey: ['organization-create', subject],
     mutationFn: async () => {
       const organizationName = name.trim()
-      const scope = `organization.${subject}`
       const current = attempt.data?.attempt
-      const legacyOnboarding = hasPendingRequest(scope, JSON.stringify([true, organizationName]))
-      const legacyCreation = hasPendingRequest(scope, JSON.stringify([false, organizationName]))
-      if (!current && (legacyOnboarding || legacyCreation)) {
-        const onboarding = legacyOnboarding
-        const pending = pendingRequest(scope, JSON.stringify([onboarding, organizationName]), () => ({ organizationName }))
-        const result = await api<{ organizationId: string }>(onboarding ? '/onboarding/organizations' : '/organizations', {
-          method: 'POST', body: pending.body, idempotencyKey: pending.key,
-        })
-        sessionStorage.removeItem(pending.storageKey)
-        return { ...result, onboarding }
-      }
       const startResponse = current ? null : await api<AttemptResponse>('/organization-creation-attempt', {
         method: 'POST', body: { organizationName },
       })
@@ -166,6 +154,19 @@ export function Organizations({ api, subject, email, emailVerified, verification
 
   if (onboardingLoading) return <TransitionLoading label={completingOnboarding ? 'Opening your organization' : 'Creating your organization'} />
   if (profile.isLoading) return <TransitionLoading label="Getting things ready" />
+  if (profile.error instanceof ApiError && profile.error.problemType === 'urn:identity:errors:organization-attempt-pending') return (
+    <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
+      <Alert severity="info">You have an unfinished organization setup. Continue or cancel it before creating your account.</Alert>
+      <Button component={Link} to="/create-organization" variant="contained">Continue setup</Button>
+    </Stack>
+  )
+  if (isEmailNotVerified(profile.error)) return (
+    <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
+      <Typography component="h1" variant="h4">Verify your email</Typography>
+      <VerificationHelp action="creating your account" signup email={email} />
+      <Button onClick={() => void profile.refetch()}>Check again</Button>
+    </Stack>
+  )
   if (profile.error && !unregistered) return <ErrorAlert error={profile.error} />
   if (autoSelect && !search.search && !search.isDebouncing && !search.hasPrevious && organizations.data?.items.length === 1 && !organizations.data.nextCursor)
     return <Navigate to={`/organizations/${organizations.data.items[0].id}`} replace />
@@ -222,11 +223,10 @@ export function Organizations({ api, subject, email, emailVerified, verification
         </Alert>}
         {unregistered && verificationContinued && email && <Typography color="text.secondary">Signed in as {email}.</Typography>}
         {unregistered && verificationContinued && <Alert severity="info">Have an invitation? Open the invitation email again to join your organization.</Alert>}
-        {!unregistered && !createRequested && profile.data?.ownsOrganization && <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)} sx={{ alignSelf: 'flex-start' }}>Create organization</Button>}
-        {!unregistered && !createRequested && profile.isSuccess && typeof profile.data.ownsOrganization !== 'boolean' &&
-          <Alert severity="warning">Unable to check whether organization creation is available. Update the API or contact support.</Alert>}
+        {!unregistered && !createRequested && profile.isSuccess && <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)} sx={{ alignSelf: 'flex-start' }}>Create organization</Button>}
       </Stack>
-      {!unregistered && !createRequested && <TextField label="Search organizations by name or ID" value={search.input} onChange={(event) => search.setInput(event.target.value)} size="small"
+      {!unregistered && !createRequested && (!organizations.isSuccess || Boolean(search.input || search.search || search.hasPrevious) || (organizations.data?.items.length ?? 0) > 0) &&
+        <TextField label="Search organizations by name or ID" value={search.input} onChange={(event) => search.setInput(event.target.value)} size="small"
         slotProps={{ htmlInput: { maxLength: 320 }, input: { startAdornment: <InputAdornment position="start"><SearchOutlined aria-hidden="true" /></InputAdornment> } }} sx={{ width: '100%', maxWidth: 400 }} />}
       {!createRequested && (search.isDebouncing || (organizations.isLoading && profile.isSuccess)) && <CircularProgress aria-label="Loading organizations" />}
       {!createRequested && !search.isDebouncing && organizations.error && <ErrorAlert error={organizations.error} onRetry={() => void organizations.refetch()} />}
@@ -234,16 +234,21 @@ export function Organizations({ api, subject, email, emailVerified, verification
         <List aria-label="Your organizations" disablePadding sx={{ display: 'grid', gap: 1 }}>
           {organizations.data.items.map((organization) => (
             <ListItem key={organization.id} disablePadding sx={{ border: 1, borderColor: 'divider', borderRadius: 2, flexWrap: 'wrap', overflow: 'hidden' }}>
-              <ListItemButton component={Link} to={`/organizations/${organization.id}`} sx={{ gap: 2, minWidth: 0 }}>
+              <ListItemButton component={Link} to={`/organizations/${organization.id}`}
+                aria-label={`Open ${organization.name} (${organization.role})`} sx={{ gap: 2, minWidth: 0 }}>
                 <ListItemText primary={organization.name} sx={{ overflowWrap: 'anywhere' }} />
-                <Chip label={roleLabel(organization.role)} size="small" variant="outlined" />
+                <Chip label={organization.role} size="small" variant="outlined" />
+                <Typography color="primary">Open</Typography>
               </ListItemButton>
+              {['Owner', 'Admin'].includes(organization.role) &&
+                <Button component={Link} to={`/organizations/${organization.id}/manage`}
+                  aria-label={`Manage ${organization.name}`}>Manage</Button>}
               <OrganizationId id={organization.id} showFull={organizations.data.items.some((other) =>
                 other.id !== organization.id && formatOrganizationId(other.id) === formatOrganizationId(organization.id))} />
             </ListItem>
           ))}
         </List>
-      ) : <Typography>{search.search ? 'No organizations match your search.' : "You don't have any available organizations. Open an invitation email to join one."}</Typography>)}
+      ) : <Typography>{search.search ? 'No organizations match your search.' : "You're not a member of any active organizations. Create an organization to get started."}</Typography>)}
       {!unregistered && !createRequested && <Stack direction="row" spacing={1}>
         {!search.isDebouncing && search.hasPrevious && <Button onClick={search.previous}>Previous organizations</Button>}
         {!search.isDebouncing && organizations.data?.nextCursor && <Button onClick={() => search.next(organizations.data!.nextCursor!)}>Next organizations</Button>}

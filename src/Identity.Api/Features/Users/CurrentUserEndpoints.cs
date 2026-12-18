@@ -1,6 +1,8 @@
-using System.Data.Common;
 using Identity.Api.Hosting;
 using Identity.Api.Http;
+using Identity.Api.Middleware;
+using Identity.Application.Features.Onboarding;
+using Identity.Application.Features.Organizations.Create;
 using Identity.Application.Features.Organizations.Recovery;
 using Identity.Application.Features.Users.Current;
 using Identity.Application.Identity;
@@ -21,6 +23,20 @@ internal static class CurrentUserEndpoints
         var group = app.MapGroup("/v1/me")
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme });
         group.MapGet("", GetAsync).Produces<CurrentUserResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404);
+        group.MapPost("/registration", RegisterAsync)
+            .RequireRateLimiting(IamHosting.OnboardingRateLimit)
+            .WithSummary("Create or retrieve the verified current account")
+            .Produces<CurrentUserResponse>().ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(409)
+            .ProducesProblem(429).ProducesProblem(503);
+        group.MapGet("/display-name", GetDisplayNameAsync)
+            .RequireRateLimiting(IamHosting.OnboardingRateLimit)
+            .WithSummary("Get the current user's display name")
+            .Produces<DisplayNameResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404).ProducesProblem(429).ProducesProblem(503);
+        group.MapPut("/display-name", UpdateDisplayNameAsync)
+            .RequireRateLimiting(IamHosting.OnboardingRateLimit)
+            .WithSummary("Update the current user's display name")
+            .Produces<DisplayNameResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404).ProducesProblem(413)
+            .ProducesProblem(415).ProducesProblem(429).ProducesProblem(503);
         group.MapGet("/organizations", OrganizationsAsync).DescribePagination("name")
             .Produces<CurrentUserOrganizationsResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404);
         group.MapGet("/organizations/{organizationId:guid}", OrganizationAsync)
@@ -29,47 +45,86 @@ internal static class CurrentUserEndpoints
         group.MapGet("/archived-organizations", ArchivedOrganizationsAsync).DescribePagination()
             .WithSummary("List archived organizations owned by the current user")
             .Produces<ArchivedOrganizationsResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404);
-        group.MapPost("/verification-email", RequestVerificationAsync)
-            .WithSummary("Request a verification email for the authenticated identity")
-            .WithDescription("Requests a provider job; acceptance does not guarantee delivery.")
-            .Produces(StatusCodes.Status202Accepted).ProducesProblem(400).Produces(401).ProducesProblem(429).ProducesProblem(503);
     }
 
-    private static async Task<IResult> RequestVerificationAsync(HttpContext context, IConfiguration configuration,
-        CancellationToken cancellationToken)
+    private static async Task<IResult> GetDisplayNameAsync(HttpContext context, ICurrentUserStore store,
+        IConfiguration configuration, CancellationToken cancellationToken)
+    {
+        return await AccessDisplayNameAsync(context, store, configuration, null, cancellationToken);
+    }
+
+    private static async Task<IResult> UpdateDisplayNameAsync(HttpContext context, UpdateDisplayNameRequest request,
+        ICurrentUserStore store, IConfiguration configuration, CancellationToken cancellationToken)
     {
         context.Response.Headers.CacheControl = "no-store";
-        if (!configuration.GetValue<bool>("Iam:VerificationEmailResendEnabled"))
-        {
-            context.Response.Headers.RetryAfter = "600";
-            return Results.Problem(statusCode: 503, type: "urn:identity:errors:verification-resend-unavailable", title: "Verification email requests are unavailable");
-        }
+        var name = request.DisplayName?.Trim();
+        if (string.IsNullOrEmpty(name) || name.Length > 100 || name.Any(char.IsControl))
+            return ApiProblems.Create(400, "invalid-display-name", "Enter a display name of 1 to 100 characters without control characters");
+        return await AccessDisplayNameAsync(context, store, configuration, name, cancellationToken);
+    }
 
+    private static async Task<IResult> AccessDisplayNameAsync(HttpContext context, ICurrentUserStore store,
+        IConfiguration configuration, string? displayName, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!configuration.GetValue<bool>("Iam:DisplayNameEnabled"))
+            return ApiProblems.Create(503, "display-name-unavailable", "Display name settings are unavailable");
         var issuer = context.User.FindFirst("iss")!.Value;
         var subject = context.User.FindFirst("sub")!.Value;
+        if (await store.FindAsync(issuer, subject, cancellationToken) is null)
+            return NotFound();
         try
         {
-            var limiter = context.RequestServices.GetRequiredService<IVerificationResendLimiter>();
-            var reservation = await limiter.TryAcquireAsync(issuer, subject, cancellationToken);
-            if (!reservation.Allowed)
+            var provider = context.RequestServices.GetRequiredService<IDisplayNameProvider>();
+            if (displayName is not null)
             {
-                context.Response.Headers.RetryAfter = reservation.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                return Results.Problem(statusCode: 429, type: "urn:identity:errors:rate-limited", title: "Too many requests");
+                await provider.SetDisplayNameAsync(issuer, subject, displayName, cancellationToken);
+                return Results.Ok(new DisplayNameResponse(displayName));
             }
-
-            var provider = context.RequestServices.GetRequiredService<IVerificationEmailProvider>();
-            await provider.RequestVerificationAsync(issuer, subject, cancellationToken);
-            return Results.Accepted();
+            return Results.Ok(new DisplayNameResponse(await provider.GetDisplayNameAsync(issuer, subject, cancellationToken)));
         }
         catch (IdentityProviderUnavailableException)
         {
-            context.Response.Headers.RetryAfter = "600";
-            return Results.Problem(statusCode: 503, type: "urn:identity:errors:identity-provider-unavailable", title: "Identity provider unavailable");
+            context.Response.Headers.RetryAfter = "30";
+            return ApiProblems.Create(503, "identity-provider-unavailable", "Identity provider unavailable");
         }
-        catch (DbException)
+    }
+
+    private static async Task<IResult> RegisterAsync(HttpContext context, AccountRegistrationService service,
+        CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        try
         {
-            context.Response.Headers.RetryAfter = "600";
-            return Results.Problem(statusCode: 503, type: "urn:identity:errors:verification-resend-unavailable", title: "Verification email requests are unavailable");
+            var user = await service.RegisterAsync(context.User.FindFirst("iss")!.Value,
+                context.User.FindFirst("sub")!.Value, (string)context.Items[RequestContextMiddleware.CorrelationItemKey]!,
+                cancellationToken);
+            return Results.Ok(user.ToResponse());
+        }
+        catch (IdentityNotVerifiedException)
+        {
+            return ApiProblems.Create(403, "identity-not-verified", "Verified email required");
+        }
+        catch (InvitationRequiredException)
+        {
+            return ApiProblems.Create(403, "invitation-required", "An invitation is required");
+        }
+        catch (IdentityAlreadyRegisteredException)
+        {
+            return ApiProblems.Create(409, "identity-already-registered", "Identity already registered");
+        }
+        catch (EmailAlreadyRegisteredException)
+        {
+            return ApiProblems.Create(409, "email-already-registered", "Email already registered");
+        }
+        catch (OrganizationCreationAttemptException)
+        {
+            return ApiProblems.Create(409, "organization-attempt-pending", "Organization setup is in progress");
+        }
+        catch (IdentityProviderUnavailableException)
+        {
+            context.Response.Headers.RetryAfter = "30";
+            return ApiProblems.Create(503, "identity-provider-unavailable", "Identity provider unavailable");
         }
     }
 

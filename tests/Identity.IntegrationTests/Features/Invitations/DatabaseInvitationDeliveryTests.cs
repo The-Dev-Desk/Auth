@@ -37,7 +37,7 @@ public sealed class DatabaseInvitationDeliveryTests(DatabaseFixture fixture) : I
                         OrganizationId = organizationId,
                         Email = email,
                         NormalizedEmail = email.ToUpperInvariant(),
-                        RoleCode = RoleCodes.User,
+                        RoleCode = RoleCodes.Member,
                         CreatedByUserId = userId,
                         TokenHash = new byte[32],
                         Status = "pending",

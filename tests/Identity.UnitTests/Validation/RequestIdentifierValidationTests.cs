@@ -61,9 +61,9 @@ public sealed class RequestIdentifierValidationTests
         Func<string, Task>[] operations =
         [
             value => new AcceptInvitationService(dependencies, dependencies, TimeProvider.System).AcceptAsync(Issuer, Subject, Token, value, false),
-            value => new CreateInvitationService(dependencies, TimeProvider.System).CreateAsync(new(Issuer, Subject, Id, "user@example.invalid", RoleCodes.User, DateTimeOffset.UtcNow.AddDays(1), "key", value)),
+            value => new CreateInvitationService(dependencies, TimeProvider.System).CreateAsync(new(Issuer, Subject, Id, "user@example.invalid", RoleCodes.Member, DateTimeOffset.UtcNow.AddDays(1), "key", value)),
             value => new RevokeInvitationService(dependencies, TimeProvider.System).RevokeAsync(Issuer, Subject, Id, Id, 0, value),
-            value => new ChangeMembershipRoleService(dependencies).ChangeAsync(new(Issuer, Subject, Id, Id, RoleCodes.User, 0, value)),
+            value => new ChangeMembershipRoleService(dependencies).ChangeAsync(new(Issuer, Subject, Id, Id, RoleCodes.Member, 0, value)),
             value => new RemoveMembershipService(dependencies).RemoveAsync(new(Issuer, Subject, Id, Id, 0, value)),
             value => new OnboardingService(dependencies, dependencies).CreateOrganizationAsync(Issuer, Subject, "Acme", "key", value),
             value => new CreateOrganizationService(dependencies).CreateAsync(Issuer, Subject, "Acme", "key", value),
@@ -101,7 +101,7 @@ public sealed class RequestIdentifierValidationTests
                 "The idempotency key must contain 1 to 128 ASCII letters, digits, hyphens, underscores or periods."),
             ((key, correlation) => new CreateOrganizationService(dependencies).CreateAsync(Issuer, Subject, "Acme", key, correlation),
                 "The idempotency key is invalid."),
-            ((key, correlation) => new CreateInvitationService(dependencies, TimeProvider.System).CreateAsync(new(Issuer, Subject, Id, "user@example.invalid", RoleCodes.User, DateTimeOffset.UtcNow.AddDays(1), key, correlation)),
+            ((key, correlation) => new CreateInvitationService(dependencies, TimeProvider.System).CreateAsync(new(Issuer, Subject, Id, "user@example.invalid", RoleCodes.Member, DateTimeOffset.UtcNow.AddDays(1), key, correlation)),
                 "The idempotency key is invalid.")
         ];
 

@@ -39,7 +39,7 @@ public sealed class DatabaseInvitationWorkflowTests(DatabaseFixture fixture)
         db.ChangeTracker.Clear();
         var protector = new TestProtector();
         var created = await new CreateInvitationService(new InvitationCreationStore(db, protector, TimeProvider.System), TimeProvider.System)
-            .CreateAsync(new(owner.Issuer, owner.Subject, organization.OrganizationId, recipient.Email, RoleCodes.User,
+            .CreateAsync(new(owner.Issuer, owner.Subject, organization.OrganizationId, recipient.Email, RoleCodes.Member,
                 DateTimeOffset.UtcNow.AddDays(1), "initial", "test"));
         var invitation = created.Invitation!;
         var oldToken = protector.Tokens[invitation.Id].ToArray();
@@ -89,7 +89,7 @@ public sealed class DatabaseInvitationWorkflowTests(DatabaseFixture fixture)
         var create = new CreateInvitationService(new InvitationCreationStore(db, protector, TimeProvider.System), TimeProvider.System);
         var expiration = DateTimeOffset.UtcNow.AddDays(1);
         async Task<InvitationCreationResult> Create(string email, string key) => await create.CreateAsync(
-            new(owner.Issuer, owner.Subject, organization.OrganizationId, email, RoleCodes.User, expiration, key, "test"), CancellationToken.None);
+            new(owner.Issuer, owner.Subject, organization.OrganizationId, email, RoleCodes.Member, expiration, key, "test"), CancellationToken.None);
         var first = await Create(invited.Email, "request");
         Assert.Equal(InvitationCreationStatus.Created, first.Status);
         var token = protector.Tokens[first.Invitation!.Id];

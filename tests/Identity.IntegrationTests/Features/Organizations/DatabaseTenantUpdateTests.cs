@@ -37,8 +37,8 @@ public sealed class DatabaseTenantUpdateTests(DatabaseFixture fixture)
         var second = await onboarding.CreateAsync(target, "Second", "second", "test", CancellationToken.None);
         db.ChangeTracker.Clear();
         var membershipId = Guid.NewGuid();
-        db.Add(new Membership { Id = membershipId, OrganizationId = first.OrganizationId, UserId = second.UserId, RoleCode = RoleCodes.User, IsActive = true });
-        db.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = second.OrganizationId, UserId = first.UserId, RoleCode = RoleCodes.User, IsActive = true });
+        db.Add(new Membership { Id = membershipId, OrganizationId = first.OrganizationId, UserId = second.UserId, RoleCode = RoleCodes.Member, IsActive = true });
+        db.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = second.OrganizationId, UserId = first.UserId, RoleCode = RoleCodes.Member, IsActive = true });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
@@ -75,7 +75,7 @@ public sealed class DatabaseTenantUpdateTests(DatabaseFixture fixture)
         db.ChangeTracker.Clear();
         var second = await store.CreateAsync(reader, "Second", "second", "test", CancellationToken.None);
         db.ChangeTracker.Clear();
-        db.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = first.OrganizationId, UserId = second.UserId, RoleCode = RoleCodes.ReadOnly, IsActive = true });
+        db.Add(new Membership { Id = Guid.NewGuid(), OrganizationId = first.OrganizationId, UserId = second.UserId, RoleCode = RoleCodes.Member, IsActive = true });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 

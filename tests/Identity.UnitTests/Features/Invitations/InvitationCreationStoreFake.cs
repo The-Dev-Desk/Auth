@@ -41,7 +41,7 @@ internal sealed class InvitationCreationStoreFake : IInvitationCreationStore, II
         Task.FromResult<TenantActor?>(new TenantActor(Guid.NewGuid(), [.. DefaultRolePermissions.Catalog[RoleCodes.Owner]]));
     /// <inheritdoc />
     public Task<IReadOnlyList<string>> ReadRolePermissionsAsync(CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<string>>([.. DefaultRolePermissions.Catalog[RoleCodes.User]]);
+        Task.FromResult<IReadOnlyList<string>>([.. DefaultRolePermissions.Catalog[RoleCodes.Member]]);
     /// <inheritdoc />
     public Task<InvitationCreationResult?> FindExistingAsync(CancellationToken cancellationToken) =>
         Task.FromResult<InvitationCreationResult?>(new(InvitationCreationStatus.Replayed,

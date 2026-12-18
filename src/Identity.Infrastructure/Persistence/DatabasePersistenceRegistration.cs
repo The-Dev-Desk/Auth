@@ -66,6 +66,7 @@ public static class DatabasePersistenceRegistration
         services.AddScoped<IIdentityAccessStore, IdentityAccessStore>();
         services.AddScoped<IOnboardingStore, OnboardingStore>();
         services.AddScoped<ICurrentUserStore, CurrentUserStore>();
+        services.AddScoped<IAccountRegistrationStore, AccountRegistrationStore>();
         services.AddScoped<IUserTenantAuthorization, UserTenantAuthorization>();
         services.AddScoped<ICatalogReader, CatalogReader>();
         services.AddScoped<ITenantUserReader, TenantUserReader>();

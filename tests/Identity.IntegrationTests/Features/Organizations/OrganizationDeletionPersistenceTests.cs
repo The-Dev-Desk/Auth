@@ -60,7 +60,7 @@ public sealed class OrganizationDeletionPersistenceTests(DatabaseFixture fixture
         var (otherOrganization, _, _) = await SeedAsync(db);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             EXEC dbo.usp_AddMembership @UserId={member}, @OrganizationId={otherOrganization},
-                @MembershipId={Guid.NewGuid()}, @RoleCode={RoleCodes.User};
+                @MembershipId={Guid.NewGuid()}, @RoleCode={RoleCodes.Member};
             """);
         var audit = AuditRecords.ForUser(organization, owner, "test.history", "organization", organization,
             DateTimeOffset.UtcNow, "test", beforeJson: """{"name":"retained history"}""");
@@ -221,7 +221,7 @@ public sealed class OrganizationDeletionPersistenceTests(DatabaseFixture fixture
                     @MembershipId={Guid.NewGuid()};
                 EXEC dbo.usp_CreateUserAndMembership @UserId={member}, @DisplayName={"Member"}, @Email={$"{member:N}@example.invalid"},
                     @NormalizedEmail={$"{member:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()},
-                    @RoleCode={RoleCodes.User};
+                    @RoleCode={"User"};
                 """);
         else await db.Database.ExecuteSqlInterpolatedAsync($"""
             EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @Email={$"{owner:N}@example.invalid"},
@@ -229,7 +229,7 @@ public sealed class OrganizationDeletionPersistenceTests(DatabaseFixture fixture
                 @MembershipId={Guid.NewGuid()};
             EXEC dbo.usp_CreateUserAndMembership @UserId={member}, @Email={$"{member:N}@example.invalid"},
                 @NormalizedEmail={$"{member:N}@example.invalid".ToUpperInvariant()}, @OrganizationId={organization}, @MembershipId={Guid.NewGuid()},
-                @RoleCode={RoleCodes.User};
+                @RoleCode={RoleCodes.Member};
             """);
         var invitation = Guid.NewGuid();
         var expires = DateTimeOffset.UtcNow.AddDays(1);
@@ -239,7 +239,7 @@ public sealed class OrganizationDeletionPersistenceTests(DatabaseFixture fixture
             OrganizationId = organization,
             Email = "invite@example.invalid",
             NormalizedEmail = "INVITE@EXAMPLE.INVALID",
-            RoleCode = RoleCodes.User,
+            RoleCode = legacy ? "User" : RoleCodes.Member,
             CreatedByUserId = owner,
             TokenHash = new byte[32],
             Status = "pending",

@@ -14,6 +14,7 @@ vi.mock('@auth0/auth0-react', () => ({
 afterEach(() => {
   cleanup()
   sessionStorage.clear()
+  vi.unstubAllEnvs()
 })
 
 function withCreationAttempts(api: ApiRequest, onboarding: boolean): ApiRequest {
@@ -29,6 +30,25 @@ function withCreationAttempts(api: ApiRequest, onboarding: boolean): ApiRequest 
     return await api<T>(path, options)
   }
 }
+
+it('provides separate open and manage actions only for administrators', async () => {
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path === '/me') return { id: 'user' } as T
+    if (path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null } as T
+    return { items: [
+      { id: 'first', name: 'First', role: 'Owner' },
+      { id: 'second', name: 'Second', role: 'Admin' },
+      { id: 'third', name: 'Third', role: 'Member' },
+    ], nextCursor: null } as T
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter><Organizations api={api} subject="user" emailVerified /></MemoryRouter></QueryClientProvider>)
+
+  expect((await screen.findByRole('link', { name: 'Open First (Owner)' })).getAttribute('href')).toBe('/organizations/first')
+  expect(screen.getByRole('link', { name: 'Manage First' }).getAttribute('href')).toBe('/organizations/first/manage')
+  expect(screen.getByRole('link', { name: 'Manage Second' }).getAttribute('href')).toBe('/organizations/second/manage')
+  expect(screen.queryByRole('link', { name: 'Manage Third' })).toBeNull()
+})
 
 it('lists owned archived organizations and restores the selected version', async () => {
   const mockApi = vi.fn(async (path: string) => {
@@ -109,7 +129,7 @@ it('searches and pages organizations on the server', async () => {
   const mockApi = vi.fn(async (path: string) => {
     if (path === '/me') return { id: 'user' }
     if (path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null }
-    if (path.includes('cursor=next')) return { items: [{ id: 'second', name: 'Second', role: 'ReadOnly' }], nextCursor: null }
+    if (path.includes('cursor=next')) return { items: [{ id: 'second', name: 'Second', role: 'Member' }], nextCursor: null }
     return { items: [{ id: 'first', name: 'First', role: 'Owner' }], nextCursor: 'next' }
   })
 
@@ -121,7 +141,7 @@ it('searches and pages organizations on the server', async () => {
   expect(await screen.findByText('First')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Next organizations' }))
   expect(await screen.findByText('Second')).toBeTruthy()
-  expect(screen.getByText('Read only')).toBeTruthy()
+  expect(screen.getByText('Member')).toBeTruthy()
   fireEvent.change(screen.getByRole('textbox', { name: 'Search organizations by name or ID' }), { target: { value: 'De' } })
   fireEvent.change(screen.getByRole('textbox', { name: 'Search organizations by name or ID' }), { target: { value: 'Desk' } })
   expect(screen.queryByText('Second')).toBeNull()
@@ -192,6 +212,34 @@ it('onboards an unregistered identity with an idempotency key', async () => {
   })))
 })
 
+it('registers a verified user without creating an organization', async () => {
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path === '/me') throw new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found')
+    if (path === '/me/registration') return { id: 'user', ownsOrganization: false } as T
+    if (path.startsWith('/me/organizations') || path.startsWith('/me/archived-organizations'))
+      return { items: [], nextCursor: null } as T
+    throw new Error(`Unexpected request: ${path}`)
+  }
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <MemoryRouter><Organizations api={api} subject="new-user" emailVerified /></MemoryRouter>
+  </QueryClientProvider>)
+  expect(await screen.findByText(/You're not a member of any active organizations/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Create organization' })).toBeTruthy()
+  expect(screen.queryByRole('textbox', { name: 'Search organizations by name or ID' })).toBeNull()
+})
+
+it('offers recovery when standalone registration finds an unfinished onboarding attempt', async () => {
+  const api: ApiRequest = async (path: string) => {
+    if (path === '/me') throw new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found')
+    if (path === '/me/registration') throw new ApiError(409, 'urn:identity:errors:organization-attempt-pending', 'Setup in progress')
+    throw new Error(`Unexpected request: ${path}`)
+  }
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <MemoryRouter><Organizations api={api} subject="pending-user" emailVerified /></MemoryRouter>
+  </QueryClientProvider>)
+  expect(await screen.findByRole('link', { name: 'Continue setup' })).toBeTruthy()
+})
+
 it('does not fetch organization lists while completing onboarding and reloads them on return', async () => {
   let finishProfile: ((value: { id: string }) => void) | undefined
   let created = false
@@ -210,8 +258,9 @@ it('does not fetch organization lists while completing onboarding and reloads th
   })
   const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => await mockApi(path, options) as T
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={client}><MemoryRouter><Routes>
-    <Route path="/" element={<Organizations api={withCreationAttempts(api, true)} subject="test-subject" emailVerified verificationContinued />} />
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/create-organization']}><Routes>
+    <Route path="/create-organization" element={<Organizations api={withCreationAttempts(api, true)} subject="test-subject" emailVerified createRequested />} />
+    <Route path="/" element={<Organizations api={withCreationAttempts(api, true)} subject="test-subject" emailVerified />} />
     <Route path="/organizations/:id" element={<Link to="/">All organizations</Link>} />
   </Routes></MemoryRouter></QueryClientProvider>)
 
@@ -244,7 +293,7 @@ it('refreshes the organization list after an existing user creates an organizati
     <Route path="/organizations/:id" element={<p>Organization created</p>} />
   </Routes></MemoryRouter></QueryClientProvider>)
 
-  expect(await screen.findByText(/You don't have any available organizations/)).toBeTruthy()
+  expect(await screen.findByText(/You're not a member of any active organizations/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
   fireEvent.change(await screen.findByRole('textbox', { name: /Organization name/ }), { target: { value: 'Example' } })
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create organization' }))
@@ -268,7 +317,8 @@ it('explains how to recover when onboarding finds a registered email', async () 
   expect(await screen.findByText(/sign in using your original account or contact support/i)).toBeTruthy()
 })
 
-it('shows check-email guidance and resend instead of onboarding for an explicitly unverified identity', async () => {
+it('shows check-email guidance instead of onboarding for an explicitly unverified identity', async () => {
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'false')
   const mockApi = vi.fn().mockRejectedValue(new ApiError(404, 'urn:identity:errors:user-inaccessible', 'User not found'))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
@@ -279,7 +329,7 @@ it('shows check-email guidance and resend instead of onboarding for an explicitl
 
   expect(await screen.findByRole('heading', { name: 'Verify your email' })).toBeTruthy()
   expect(screen.queryByRole('textbox', { name: /Organization name/ })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Resend verification email' })).toBeTruthy()
+  expect(screen.getByText(/contact support for help verifying your email/i)).toBeTruthy()
   expect(mockApi).toHaveBeenCalledTimes(1)
   expect(mockApi).toHaveBeenCalledWith('/me')
 })
@@ -330,11 +380,9 @@ it('does not treat a verification redirect as proof that the email is verified',
     </QueryClientProvider>,
   )
 
-  fireEvent.change(await screen.findByRole('textbox', { name: /Organization name/ }), { target: { value: 'Example' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
-  expect(await screen.findByText(/your email isn’t verified yet/i)).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Request another email' })).toBeTruthy()
-  expect(mockApi).toHaveBeenCalledWith('/onboarding/organizations', expect.anything())
+  expect(await screen.findByRole('heading', { name: 'Verify your email' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy()
+  expect(mockApi).toHaveBeenCalledWith('/me/registration', { method: 'POST' })
 })
 
 it('keeps verification and first-organization setup accessible', async () => {

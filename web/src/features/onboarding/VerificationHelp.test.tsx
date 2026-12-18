@@ -31,22 +31,27 @@ function renderHelp(email?: string) {
   render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={['/invitations/accept']}><VerificationHelp action="accepting this invitation" email={email} /></MemoryRouter></QueryClientProvider>)
 }
 
+function mockManagedFetch(response: () => Promise<Response>) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation((input) =>
+    input === '/v1/capabilities' ? Promise.resolve(Response.json({ managedVerification: true })) : response())
+}
+
 it('automatically requests a managed invitation email once with its invitation credential', async () => {
   vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
   auth.user = { sub: 'invitee' }
   sessionStorage.clear()
   sessionStorage.setItem('identity.invitation', 'invitation-secret')
-  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 202 }))
+  const fetchMock = mockManagedFetch(async () => new Response(null, { status: 202 }))
   render(<StrictMode><QueryClientProvider client={new QueryClient()}><MemoryRouter>
     <VerificationHelp action="accepting an invitation" invitation email="person@example.test" />
   </MemoryRouter></QueryClientProvider></StrictMode>)
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/v1/me/verification-handoff', expect.objectContaining({
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/v1/me/verification-handoff', expect.objectContaining({
     method: 'POST', body: JSON.stringify({ invitation: 'invitation-secret' }),
   })))
   expect(await screen.findByText(/delivery is not guaranteed/i)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Resend verification email' }))
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
-  expect(fetchMock.mock.calls[1][1]?.body).toBe(JSON.stringify({ invitation: 'invitation-secret' }))
+  await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/v1/me/verification-handoff')).toHaveLength(2))
+  expect(fetchMock.mock.calls.at(-1)?.[1]?.body).toBe(JSON.stringify({ invitation: 'invitation-secret' }))
 })
 
 it('explains that using a different email requires a new invitation', async () => {
@@ -67,7 +72,7 @@ it('reports storage failure while clearing a failed automatic request', async ()
   auth.user = { sub: 'invitee' }
   sessionStorage.clear()
   vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('storage unavailable') })
-  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 503 }))
+  mockManagedFetch(async () => new Response(null, { status: 503 }))
   render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>
     <VerificationHelp action="creating your organization" signup />
   </MemoryRouter></QueryClientProvider>)
@@ -78,34 +83,37 @@ function renderSignup(email?: string) {
   render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><VerificationHelp action="creating your organization" signup email={email} /></MemoryRouter></QueryClientProvider>)
 }
 
-it('requests a verification job without sending identity fields or claiming delivery', async () => {
-  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 202 }))
+it('requests a managed verification email without sending identity fields or claiming delivery', async () => {
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  const fetchMock = mockManagedFetch(async () => new Response(null, { status: 202 }))
   renderHelp()
-  fireEvent.click(screen.getByRole('button', { name: 'Request another email' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Request another email' }))
   expect(await screen.findByText(/delivery is not guaranteed/i)).toBeTruthy()
-  expect(fetchMock).toHaveBeenCalledWith('/v1/me/verification-email', expect.objectContaining({
-    method: 'POST', headers: { Authorization: 'Bearer access-token' },
+  expect(fetchMock).toHaveBeenCalledWith('/v1/me/verification-handoff', expect.objectContaining({
+    method: 'POST', headers: { Authorization: 'Bearer access-token', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ invitation: null }),
   }))
-  expect(fetchMock.mock.calls[0][1]?.body).toBeUndefined()
 })
 
 it.each([
   [429, /wait before requesting/i],
   [503, /currently unavailable.*contact support/i],
 ])('explains when verification email requests return %s', async (status, message) => {
-  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status }))
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  mockManagedFetch(async () => new Response(null, { status }))
   renderHelp()
-  fireEvent.click(screen.getByRole('button', { name: 'Request another email' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Request another email' }))
   expect(await screen.findByText(message)).toBeTruthy()
 })
 
 it('shows the server retry countdown and enables resend when it ends', async () => {
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
   const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
-  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, {
+  mockManagedFetch(async () => new Response(null, {
     status: 429, headers: { 'Retry-After': '1' },
   }))
   renderHelp()
-  const button = screen.getByRole('button', { name: 'Request another email' })
+  const button = await screen.findByRole('button', { name: 'Request another email' })
   fireEvent.click(button)
   expect((await screen.findByRole('status')).textContent).toBe('Try again in 0:01.')
   expect(button.hasAttribute('disabled')).toBe(true)
@@ -115,18 +123,22 @@ it('shows the server retry countdown and enables resend when it ends', async () 
 })
 
 it('reports a network failure without claiming delivery', async () => {
-  vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network error'))
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  mockManagedFetch(async () => { throw new Error('network error') })
   renderHelp()
-  fireEvent.click(screen.getByRole('button', { name: 'Request another email' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Request another email' }))
   expect(await screen.findByText(/unable to request a verification email/i)).toBeTruthy()
   expect(screen.queryByText(/request was accepted/i)).toBeNull()
 })
 
 it('offers sign-in recovery when requesting a verification email requires interaction', async () => {
-  auth.getAccessTokenSilently.mockRejectedValue(Object.assign(new Error('Consent required'), { error: 'consent_required' }))
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  mockManagedFetch(async () => new Response(null, { status: 202 }))
+  auth.getAccessTokenSilently.mockResolvedValueOnce('access-token')
+    .mockRejectedValue(Object.assign(new Error('Consent required'), { error: 'consent_required' }))
   auth.loginWithRedirect.mockResolvedValue(undefined)
   renderHelp('person@example.test')
-  fireEvent.click(screen.getByRole('button', { name: 'Request another email' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Request another email' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }))
   await waitFor(() => expect(auth.loginWithRedirect).toHaveBeenCalledWith({
     appState: { returnTo: '/invitations/accept' },
@@ -135,16 +147,18 @@ it('offers sign-in recovery when requesting a verification email requires intera
 })
 
 it('offers sign-in recovery when the verification email request is unauthorized', async () => {
-  vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 401 }))
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  mockManagedFetch(async () => new Response(null, { status: 401 }))
   renderHelp()
-  fireEvent.click(screen.getByRole('button', { name: 'Request another email' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Request another email' }))
   expect(await screen.findByRole('button', { name: 'Sign in again' })).toBeTruthy()
 })
 
-it('tells a new user to open the verification email and offers resend', () => {
+it('tells a new user to open the verification email and contact support when resend is disabled', () => {
   renderSignup()
   expect(screen.getByText(/check your inbox for a verification link/i)).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Resend verification email' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Resend verification email' })).toBeNull()
+  expect(screen.getByText(/contact support for help verifying your email/i)).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Sign up with a different email' })).toBeTruthy()
   expect(screen.queryByRole('link', { name: 'Continue' })).toBeNull()
 })
@@ -155,11 +169,62 @@ it('shows which inbox to check when the signed-in email is known', () => {
 })
 
 it('resends a verification email from signup without claiming delivery', async () => {
-  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 202 }))
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  const fetchMock = mockManagedFetch(async () => new Response(null, { status: 202 }))
   renderSignup('person@example.test')
-  fireEvent.click(screen.getByRole('button', { name: 'Resend verification email' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Resend verification email' }))
   expect(await screen.findByText(/delivery is not guaranteed/i)).toBeTruthy()
-  expect(fetchMock).toHaveBeenCalledWith('/v1/me/verification-email', expect.objectContaining({ method: 'POST' }))
+  expect(fetchMock).toHaveBeenCalledWith('/v1/me/verification-handoff', expect.objectContaining({ method: 'POST' }))
+})
+
+it('hides resend and offers support when the API capability is disabled', async () => {
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ managedVerification: false }))
+  renderSignup()
+  expect(await screen.findByText(/contact support for help verifying your email/i)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Resend verification email' })).toBeNull()
+  expect(fetchMock.mock.calls.every(([url]) => url === '/v1/capabilities')).toBe(true)
+})
+
+it.each(['missing', 'error'])('reports a %s capability failure and allows retry', async (failure) => {
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => {
+    if (failure === 'error') throw new Error('network error')
+    return Response.json({})
+  }).mockResolvedValue(Response.json({ managedVerification: true }))
+  renderSignup()
+  expect(await screen.findByText(/unable to check whether verification resend is available/i)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Resend verification email' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByRole('button', { name: 'Resend verification email' })).toBeTruthy()
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+})
+
+it.each(['interaction', 'missing-token', 'unauthorized'])('offers sign-in recovery for capability %s', async (failure) => {
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  if (failure === 'interaction')
+    auth.getAccessTokenSilently.mockRejectedValue(Object.assign(new Error('Consent required'), { error: 'consent_required' }))
+  else if (failure === 'missing-token') auth.getAccessTokenSilently.mockResolvedValue('')
+  else vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 401 }))
+  auth.loginWithRedirect.mockResolvedValue(undefined)
+  renderHelp('person@example.test')
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }))
+  await waitFor(() => expect(auth.loginWithRedirect).toHaveBeenCalledWith({
+    appState: { returnTo: '/invitations/accept' },
+    authorizationParams: { login_hint: 'person@example.test' },
+  }))
+})
+
+it.each(['ordinary', 'invitation'])('does not request verification when managed resend is disabled for %s', async (flow) => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch')
+  auth.user = { sub: 'person' }
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>
+    <VerificationHelp action="continuing" invitation={flow === 'invitation'} />
+  </MemoryRouter></QueryClientProvider>)
+  expect(screen.queryByRole('button', { name: /request another email|resend verification email/i })).toBeNull()
+  expect(screen.getByText(/contact support for help verifying your email/i)).toBeTruthy()
+  await Promise.resolve()
+  expect(fetchMock).not.toHaveBeenCalled()
 })
 
 it('reports when signing out to restart signup fails', async () => {

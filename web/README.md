@@ -1,6 +1,8 @@
 # Identity web
 
-The approved scope and stack are in [PLAN.md](PLAN.md). This is a pre-release
+The earlier MVP scope and stack are in [PLAN.md](PLAN.md); the
+[account and organization portal plan](../ORGANIZATION-PORTAL-PLAN.md) records
+the later implementation and remaining release checks. This is a pre-release
 React SPA; it is not ready to protect real users or data. The API remains the
 authority for authentication evidence, permissions, and tenant isolation.
 
@@ -34,12 +36,11 @@ Prerequisites: Node.js 26 and npm, the Identity API running at
 `https://localhost:7225`, and the API's SQL and Auth0 configuration described
 in the [local development guide](../docs/identity/local-development.md) and
 [Auth0 guide](../docs/identity/auth0.md). IAM routes are disabled until the
-API is configured. Trust the .NET development HTTPS certificate locally
-(`dotnet dev-certs https --trust`).
+API is configured.
 
 1. In your own Auth0 tenant, create a **Single Page Application** for this
    frontend. Set Allowed Callback URLs, Allowed Logout
-   URLs, and Allowed Web Origins to `http://localhost:5173`. Enable the
+   URLs, and Allowed Web Origins to `https://localhost:5174`. Enable the
    appropriate database connection and Universal Login sign-up.
 2. Copy `.env.example` to `.env.local` and fill in your Auth0 domain, local SPA client
    ID, and local Identity API Identifier (audience). For a shared development
@@ -52,27 +53,58 @@ API is configured. Trust the .NET development HTTPS certificate locally
    test-only local MVP development, MFA enforcement is disabled; verified email
    remains required. See the [Auth0 guide](../docs/identity/auth0.md#3-configure-the-mfa-policy) for the security risk and the
    MFA release gate. The SPA does not itself enforce or manufacture MFA evidence.
-4. From `web`, run `npm ci`, then `npm run dev`. Open
-   `http://localhost:5173`.
+4. Trust the .NET development certificate and create a private directory
+   outside the repository. Check its permissions and restrict access before
+   exporting the unencrypted key:
+
+   ```powershell
+   dotnet dev-certs https --trust
+   $certDir = Join-Path $env:LOCALAPPDATA 'Identity\https'
+   New-Item -ItemType Directory -Force $certDir | Out-Null
+   Get-Acl $certDir | Format-List
+   ```
+
+   Once access is restricted, export the certificate and key. Remove the files
+   when no longer needed:
+
+   ```powershell
+   dotnet dev-certs https --export-path "$certDir\localhost.pem" --format PEM --no-password
+   ```
+
+5. From `web`, run `npm ci` once. In each terminal used to start the SPA, set
+   the certificate paths and start Vite:
+
+   ```powershell
+   $certDir = Join-Path $env:LOCALAPPDATA 'Identity\https'
+   $env:LOCAL_HTTPS_CERT_PATH = "$certDir\localhost.pem"
+   $env:LOCAL_HTTPS_KEY_PATH = "$certDir\localhost.key"
+   $env:NODE_USE_SYSTEM_CA = '1'
+   npm run dev
+   ```
+
+   Open `https://localhost:5174`. `npm run preview` also requires the
+   certificate paths and serves HTTPS on the same port.
 
 Vite proxies `/v1` to the HTTPS API, so the browser uses the same local origin.
 The proxy verifies the API certificate; if Node does not use the Windows trust
 store, set `NODE_USE_SYSTEM_CA=1` in the shell before starting Vite. Do not
-disable certificate verification. The local HTTP address is for loopback
+disable certificate verification. The local HTTPS address is for loopback
 development only. Deployments need HTTPS, an SPA fallback for deep links, and
 a same-origin `/v1` reverse proxy; the Vite development proxy is not a
 production server.
 
-New users must verify their Auth0 email before creating their first
-organization or accepting an invitation. An explicitly unverified new user
-sees **Verify your email**, with options to resend the email or sign up with a
-different address. Signing up with a different address signs out first; it does
-not delete the original account. The logout redirect uses the configured SPA
+New users must verify their Auth0 email before registering a local account,
+creating their first organization, or accepting an invitation. An explicitly
+unverified new user sees **Verify your email**, with an option to sign up with a
+different address. Resend is offered only when managed verification is enabled
+in the SPA and API; otherwise check spam or contact support for help. Signing up
+with a different address signs out first; it does not delete the original
+account. The logout redirect uses the configured SPA
 origin with a `signup=restart` query parameter to resume signup. For owner
 onboarding, a successful verification link returns to the app without requiring
 the original tab. If no session is available, the user signs in before
 continuing. The API checks the provider's current verified
-email when onboarding or invitation acceptance is submitted; neither the
+email when registration, onboarding, or invitation acceptance is submitted; neither the
 redirect nor the SPA's email claim grants access.
 
 Sign-in and onboarding transitions use a branded, header-free loading screen
@@ -83,8 +115,9 @@ With [managed verification](../docs/identity/auth0.md#optional-managed-verificat
 enabled in both SPA and API, signup and invitation verification request the
 first email automatically and offer resend through SendGrid. A request accepted
 by the provider does not confirm delivery. Requests are limited per identity
-and by a shared SQL budget across API replicas; the managed flow does not use
-the legacy resend flag. A localhost link works only on the computer running the
+and by a shared SQL budget across API replicas. The SPA checks the authenticated
+API capability before sending; if the capability cannot be checked, retry or
+contact support. A localhost link works only on the computer running the
 local SPA. A failed or ambiguous result offers a path back to the app rather
 than claiming success.
 
@@ -138,9 +171,9 @@ membership. If acceptance fails, the invitation is retained for recovery.
 The marketing site can link to `/create-organization` on the SPA origin. The
 route continues through Universal Login and uses the existing onboarding or
 organization-creation API according to whether the account is registered.
-The portal offers an additional creation shortcut to existing Owners. The
-marketing site is a public entry point, not an authorization boundary: an
-authenticated member can open the same creation route directly. A role in an
+The Organizations chooser and switcher offer creation shortcuts to registered
+users, including members and users with no active organization. The marketing
+site is a public entry point, not an authorization boundary. A role in an
 existing organization does not control creation of an independent organization.
 
 The invitation form uses the authenticated `/v1/capabilities` response to
@@ -150,6 +183,17 @@ shows an availability error instead of offering a form that may not work.
 This capability reports route configuration, not guaranteed email delivery.
 
 ## Organization administration
+
+After registration, a user with no active organizations sees an empty state and
+can create one; archived-owner recovery remains available. A sole active
+organization opens directly, while multiple organizations use a searchable,
+paged chooser. Invitations and authorized deep links take precedence. The
+chooser separates **Open** from permission-gated **Manage**; the switcher and
+collapsible navigation provide access between organizations and administration.
+The account menu provides sign-out and global account settings. Display-name
+editing is optional and available only when enabled by the API; it stores a
+user-controlled value in Auth0, not the application database. See the
+[Auth0 setup](../docs/identity/auth0.md) before enabling it.
 
 The organization page shows actions according to the current role's permissions.
 On the **Members** tab, authorized users can edit roles or remove eligible
@@ -195,29 +239,10 @@ rejected because its version is stale, refresh and review it before retrying.
 
 ### Local HTTPS for invitation testing
 
-The worker requires an HTTPS acceptance URL. To test on the same computer,
-register `https://localhost:5174` as an allowed callback URL, logout URL, and
-web origin in the Auth0 SPA, preserving existing entries. Export the trusted
-.NET development certificate to a private, user-only directory outside the
-repository. The exported key is unencrypted, so restrict directory permissions
-and remove the files when no longer needed:
-
-```powershell
-dotnet dev-certs https --trust
-$certDir = Join-Path $env:LOCALAPPDATA 'Identity\https'
-New-Item -ItemType Directory -Force $certDir | Out-Null
-dotnet dev-certs https --export-path "$certDir\localhost.pem" --format PEM --no-password
-$env:LOCAL_HTTPS_CERT_PATH = "$certDir\localhost.pem"
-$env:LOCAL_HTTPS_KEY_PATH = "$certDir\localhost.key"
-$env:NODE_USE_SYSTEM_CA = '1'
-npm run dev -- --port 5174
-```
-
-Run the last four commands in the same terminal from `web`. Stop an existing
-Vite server first, or, when intentionally running both, pass `--bypass-lock`
-after `--port 5174`. Use `https://localhost:5174/invitations/accept` as the
-local worker's acceptance URI. This loopback URL only works in a browser on the
-same computer and must not be used for invitations to other devices.
+Use the [local HTTPS setup](#local-setup) and configure
+`https://localhost:5174/invitations/accept` as the local worker's acceptance
+URI. This loopback URL only works in a browser on the same computer and must
+not be used for invitations to other devices.
 
 For hosted development, [Dockerfile](Dockerfile) builds the SPA with the three
 public `VITE_AUTH0_*` build arguments and serves it on port 8080. Rebuild the
@@ -257,14 +282,9 @@ provider identity. For 30 days, returning on another tab or device offers the
 same unfinished setup or the organization created by a lost response. Review a
 completed setup before starting another, or discard an unfinished one. The
 server fences late requests after closure; it does not deduplicate separate
-legacy clients that bypass the attempt protocol. After 30 days, check active
+direct API requests that bypass the attempt protocol. After 30 days, check active
 and archived organizations before starting again. Do not assume a network
 error means creation failed. Deploy the updated API before the SPA.
-
-For requests started by an older SPA version, the original tab can still retry
-its saved key and payload for 23 hours; cross-device attempt recovery does not
-apply retroactively. Inspect organizations before replacing an older or expired
-request.
 
 ## Checks
 

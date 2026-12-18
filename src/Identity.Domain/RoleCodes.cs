@@ -9,12 +9,7 @@ public static class RoleCodes
     /// <summary>The organization administrator role.</summary>
     public const string Admin = "Admin";
 
-    /// <summary>The organization manager role.</summary>
-    public const string Manager = "Manager";
+    /// <summary>The organization member role.</summary>
+    public const string Member = "Member";
 
-    /// <summary>The organization user role.</summary>
-    public const string User = "User";
-
-    /// <summary>The organization read-only role.</summary>
-    public const string ReadOnly = "ReadOnly";
 }

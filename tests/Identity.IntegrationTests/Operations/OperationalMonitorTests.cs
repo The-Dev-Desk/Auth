@@ -34,7 +34,7 @@ public sealed class OperationalMonitorTests(DatabaseFixture fixture) : IClassFix
                 OrganizationId = owner.OrganizationId,
                 Email = email,
                 NormalizedEmail = email,
-                RoleCode = "User",
+                RoleCode = "Member",
                 CreatedByUserId = owner.UserId,
                 TokenHash = [.. Guid.NewGuid().ToByteArray(), .. Guid.NewGuid().ToByteArray()],
                 Status = "pending",

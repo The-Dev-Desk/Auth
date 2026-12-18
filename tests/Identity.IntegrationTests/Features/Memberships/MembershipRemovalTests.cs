@@ -25,7 +25,7 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
         var otherProfile = Profile();
         var owner = await Create(ownerProfile);
         var other = await Create(otherProfile);
-        var memberId = await AddMembership(owner.OrganizationId, other.UserId, RoleCodes.ReadOnly);
+        var memberId = await AddMembership(owner.OrganizationId, other.UserId, RoleCodes.Member);
         var (singleUserId, membershipId) = await CreateUserWithMembership(owner.OrganizationId);
 
         Assert.Equal(MembershipRemovalStatus.Forbidden, await Remove(otherProfile, owner.OrganizationId, memberId, 0));
@@ -43,10 +43,10 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
         Assert.Equal(2, await db.AuditRecords.CountAsync(x => x.OrganizationId == owner.OrganizationId && x.Action == "membership.removed"));
     }
 
-    /// <summary>Verifies transactional removal distinguishes manager and administrator user-delete grants.</summary>
+    /// <summary>Verifies transactional removal distinguishes member and administrator user-delete grants.</summary>
     /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
-    public async Task RemovalRequiresUserDeleteForManagerAndAdminInTheTransaction()
+    public async Task RemovalRequiresUserDeleteForMemberAndAdminInTheTransaction()
     {
         var owner = await Create(Profile());
         var managerProfile = Profile();
@@ -54,9 +54,9 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
         var manager = await Create(managerProfile);
         var admin = await Create(adminProfile);
         var target = await Create(Profile());
-        await AddMembership(owner.OrganizationId, manager.UserId, RoleCodes.Manager);
+        await AddMembership(owner.OrganizationId, manager.UserId, RoleCodes.Member);
         await AddMembership(owner.OrganizationId, admin.UserId, RoleCodes.Admin);
-        var membershipId = await AddMembership(owner.OrganizationId, target.UserId, RoleCodes.User);
+        var membershipId = await AddMembership(owner.OrganizationId, target.UserId, RoleCodes.Member);
 
         Assert.Equal(MembershipRemovalStatus.Forbidden, await Remove(managerProfile, owner.OrganizationId, membershipId, 0));
         await using (var before = CreateContext())
@@ -85,7 +85,7 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
         var admin = await Create(adminProfile);
         var target = await Create(Profile());
         await AddMembership(owner.OrganizationId, admin.UserId, RoleCodes.Admin);
-        var membershipId = await AddMembership(owner.OrganizationId, target.UserId, RoleCodes.User);
+        var membershipId = await AddMembership(owner.OrganizationId, target.UserId, RoleCodes.Member);
         await using var db = CreateContext();
         var roleId = await db.Roles.Where(x => x.Code == RoleCodes.Admin).Select(x => x.Id).SingleAsync();
         var permissionId = await db.Permissions.Where(x => x.Code == PermissionCodes.Tenant.UserDelete).Select(x => x.Id).SingleAsync();
@@ -122,7 +122,7 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
         var first = await Create(firstProfile);
         var second = await Create(secondProfile);
         var (userId, membershipId) = await CreateUserWithMembership(first.OrganizationId);
-        var secondMembership = await AddMembership(second.OrganizationId, userId, RoleCodes.User);
+        var secondMembership = await AddMembership(second.OrganizationId, userId, RoleCodes.Member);
 
         var outcomes = await Task.WhenAll(
             Remove(firstProfile, first.OrganizationId, membershipId, 0),
@@ -142,7 +142,7 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
         var ownerProfile = Profile();
         var owner = await Create(ownerProfile);
         var target = await Create(Profile());
-        var membershipId = await AddMembership(owner.OrganizationId, target.UserId, RoleCodes.User);
+        var membershipId = await AddMembership(owner.OrganizationId, target.UserId, RoleCodes.Member);
 
         await using (var db = CreateContext())
         {
@@ -153,7 +153,7 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
         }
 
         await using var verify = CreateContext();
-        Assert.True(await verify.Memberships.AsNoTracking().AnyAsync(x => x.Id == membershipId && x.RoleCode == RoleCodes.User && x.Version == 0));
+        Assert.True(await verify.Memberships.AsNoTracking().AnyAsync(x => x.Id == membershipId && x.RoleCode == RoleCodes.Member && x.Version == 0));
         Assert.False(await verify.AuditRecords.AsNoTracking().AnyAsync(x => x.OrganizationId == owner.OrganizationId && x.Action == "membership.removed"));
     }
 
@@ -177,7 +177,7 @@ public sealed class MembershipRemovalTests(DatabaseFixture fixture)
         var userId = Guid.NewGuid();
         var membershipId = Guid.NewGuid();
         db.Users.Add(new User { Id = userId, Status = "active", Email = $"{userId:N}@example.invalid", NormalizedEmail = $"{userId:N}@example.invalid".ToUpperInvariant() });
-        db.Memberships.Add(new Membership { Id = membershipId, OrganizationId = organizationId, UserId = userId, RoleCode = RoleCodes.User, IsActive = true });
+        db.Memberships.Add(new Membership { Id = membershipId, OrganizationId = organizationId, UserId = userId, RoleCode = RoleCodes.Member, IsActive = true });
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
         return (userId, membershipId);

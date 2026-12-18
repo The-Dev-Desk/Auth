@@ -36,7 +36,7 @@ public sealed class DatabaseCleanupTests(DatabaseFixture fixture)
             {
                 var email = $"{ids[i]:N}@example.invalid";
                 var expires = DateTimeOffset.UtcNow.AddDays(i == 2 ? 1 : -1);
-                db.Add(new Invitation { Id = ids[i], OrganizationId = owner.OrganizationId, Email = email, NormalizedEmail = email.ToUpperInvariant(), RoleCode = RoleCodes.User, CreatedByUserId = owner.UserId, TokenHash = new byte[32], Status = "pending", ExpiresAt = expires });
+                db.Add(new Invitation { Id = ids[i], OrganizationId = owner.OrganizationId, Email = email, NormalizedEmail = email.ToUpperInvariant(), RoleCode = RoleCodes.Member, CreatedByUserId = owner.UserId, TokenHash = new byte[32], Status = "pending", ExpiresAt = expires });
                 db.Add(new OutboxSecret { MessageId = Guid.NewGuid(), OrganizationId = owner.OrganizationId, InvitationId = ids[i], KeyVersion = "test", Nonce = new byte[12], Ciphertext = new byte[32], Tag = new byte[16], ExpiresAt = expires });
             }
             db.Add(new IdempotencyRecord { Id = Guid.NewGuid(), PrincipalHash = new byte[32], Operation = "cleanup", Key = "expired", RequestHash = new byte[32], ResponseJson = "{}", ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1) });

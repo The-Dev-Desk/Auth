@@ -12,7 +12,7 @@ internal static class CatalogSeedId
     /// <returns>The deterministic catalog identifier.</returns>
     public static Guid Create(string kind, string code)
     {
-        // This legacy namespace is part of the persisted catalog IDs and must not be renamed.
+        // The namespace is part of the persisted catalog IDs and must not be renamed.
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"auth:v1:{kind}:{code}"));
         return new Guid(bytes.AsSpan(0, 16));
     }

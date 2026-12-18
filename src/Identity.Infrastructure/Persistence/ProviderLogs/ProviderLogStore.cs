@@ -187,15 +187,10 @@ internal sealed class ProviderLogStore(IdentityDbContext db, TimeProvider timePr
     internal async Task LockCheckpointAsync(string issuer, CancellationToken cancellationToken)
     {
         var issuerHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(issuer)));
-        // Acquire the legacy resource first so older workers remain synchronized.
-        var legacyResource = "Auth.ProviderLog." + issuerHash;
         var resource = "Identity.ProviderLog." + issuerHash;
         var encodedIssuer = OrdinalString.Encode(issuer);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             DECLARE @result int;
-            EXEC @result = sys.sp_getapplock @Resource = {legacyResource}, @LockMode = 'Exclusive',
-                @LockOwner = 'Transaction', @LockTimeout = 30000, @DbPrincipal = 'public';
-            IF @result < 0 THROW 51000, 'Could not acquire the provider checkpoint lock.', 1;
             EXEC @result = sys.sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive',
                 @LockOwner = 'Transaction', @LockTimeout = 30000, @DbPrincipal = 'public';
             IF @result < 0 THROW 51000, 'Could not acquire the provider checkpoint lock.', 1;

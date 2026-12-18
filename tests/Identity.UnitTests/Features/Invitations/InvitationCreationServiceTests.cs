@@ -16,7 +16,7 @@ public sealed class InvitationCreationServiceTests
         var service = new CreateInvitationService(store, TimeProvider.System);
         using var cancellation = new CancellationTokenSource();
         var expiresAt = DateTimeOffset.UtcNow.AddDays(1).ToOffset(TimeSpan.FromHours(5));
-        var input = new CreateInvitationInput("issuer", "subject", Guid.NewGuid(), "Person@example.invalid", RoleCodes.User,
+        var input = new CreateInvitationInput("issuer", "subject", Guid.NewGuid(), "Person@example.invalid", RoleCodes.Member,
             expiresAt, "key", "test");
 
         var result = await service.CreateAsync(input, cancellation.Token);
@@ -38,7 +38,7 @@ public sealed class InvitationCreationServiceTests
 
         Assert.Throws<ArgumentException>(() =>
         {
-            _ = service.CreateAsync(new("issuer", "subject", Guid.NewGuid(), "invalid", RoleCodes.User,
+            _ = service.CreateAsync(new("issuer", "subject", Guid.NewGuid(), "invalid", RoleCodes.Member,
                 DateTimeOffset.UtcNow.AddDays(1), "key", "test"));
         });
         Assert.Equal(0, store.Calls);
@@ -56,7 +56,7 @@ public sealed class InvitationCreationServiceTests
     {
         var store = new InvitationCreationStoreFake();
         var service = new CreateInvitationService(store, TimeProvider.System);
-        var input = new CreateInvitationInput("issuer", "subject", Guid.NewGuid(), "person@example.invalid", RoleCodes.User,
+        var input = new CreateInvitationInput("issuer", "subject", Guid.NewGuid(), "person@example.invalid", RoleCodes.Member,
             DateTimeOffset.UtcNow.AddDays(1), "key", "test");
         input = field switch
         {
@@ -89,7 +89,7 @@ public sealed class InvitationCreationServiceTests
         Assert.Equal("email", Assert.Throws<ArgumentException>(() => { _ = service.CreateAsync(input); }).ParamName);
         input = input with { Email = "person@example.invalid" };
         Assert.Equal("role", Assert.Throws<ArgumentException>(() => { _ = service.CreateAsync(input); }).ParamName);
-        input = input with { Role = RoleCodes.User };
+        input = input with { Role = RoleCodes.Member };
         Assert.Equal("expiresAt", Assert.Throws<ArgumentOutOfRangeException>(() => { _ = service.CreateAsync(input); }).ParamName);
         input = input with { ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) };
         Assert.Equal("idempotencyKey", Assert.Throws<ArgumentException>(() => { _ = service.CreateAsync(input); }).ParamName);
@@ -105,7 +105,7 @@ public sealed class InvitationCreationServiceTests
     {
         var store = new InvitationCreationStoreFake { SynchronousError = new ArgumentException("synchronous store failure") };
         var service = new CreateInvitationService(store, TimeProvider.System);
-        Task<InvitationCreationResult> Create() => service.CreateAsync(new("issuer", "subject", Guid.NewGuid(), "person@example.invalid", RoleCodes.User,
+        Task<InvitationCreationResult> Create() => service.CreateAsync(new("issuer", "subject", Guid.NewGuid(), "person@example.invalid", RoleCodes.Member,
             DateTimeOffset.UtcNow.AddDays(1), "key", "test"));
 
         var synchronous = Assert.Throws<ArgumentException>(() => { _ = Create(); });

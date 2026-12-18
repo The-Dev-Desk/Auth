@@ -12,7 +12,7 @@ public sealed class MembershipTests
     public void RemovalRequiresNonOwner()
     {
         var ownerId = Guid.NewGuid();
-        var member = new Membership(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), RoleCodes.User, true);
+        var member = new Membership(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), RoleCodes.Member, true);
 
         Assert.Equal(MembershipRemovalDecision.OwnerRemovalProhibited, member.EvaluateRemoval(member.UserId));
         Assert.Equal(MembershipRemovalDecision.Allowed, member.EvaluateRemoval(ownerId));
@@ -25,7 +25,7 @@ public sealed class MembershipTests
     {
         var organizationId = Guid.NewGuid();
         var owner = new Membership(Guid.NewGuid(), organizationId, Guid.NewGuid(), RoleCodes.Owner, true);
-        var member = new Membership(Guid.NewGuid(), organizationId, Guid.NewGuid(), RoleCodes.User, true);
+        var member = new Membership(Guid.NewGuid(), organizationId, Guid.NewGuid(), RoleCodes.Member, true);
 
         Assert.Equal(MembershipRoleChangeDecision.OwnerRoleReserved, owner.EvaluateRoleChange(RoleCodes.Owner));
         Assert.Equal(MembershipRoleChangeDecision.OwnerRoleReserved, member.EvaluateRoleChange(RoleCodes.Owner));
@@ -40,9 +40,9 @@ public sealed class MembershipTests
     public void MembershipRequiresIdentityAndOrganization()
     {
         var id = Guid.NewGuid();
-        Assert.Throws<ArgumentException>(() => new Membership(Guid.Empty, id, id, RoleCodes.User, true));
-        Assert.Throws<ArgumentException>(() => new Membership(id, Guid.Empty, id, RoleCodes.User, true));
-        Assert.Throws<ArgumentException>(() => new Membership(id, id, Guid.Empty, RoleCodes.User, true));
+        Assert.Throws<ArgumentException>(() => new Membership(Guid.Empty, id, id, RoleCodes.Member, true));
+        Assert.Throws<ArgumentException>(() => new Membership(id, Guid.Empty, id, RoleCodes.Member, true));
+        Assert.Throws<ArgumentException>(() => new Membership(id, id, Guid.Empty, RoleCodes.Member, true));
         Assert.Throws<ArgumentNullException>(() => new Membership(id, id, id, null!, true));
     }
 }

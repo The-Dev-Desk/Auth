@@ -5,4 +5,7 @@ namespace Identity.Contracts.V1.Catalog;
 /// <param name="AccountDeletion">Whether account deletion is available.</param>
 /// <param name="OrganizationDeletion">Whether an automatic organization purge worker is active for this database.</param>
 /// <param name="SsoSetup">Whether organization SSO setup is available.</param>
-public sealed record CapabilitiesResponse(bool InvitationsEnabled, bool AccountDeletion = false, bool OrganizationDeletion = false, bool SsoSetup = false);
+/// <param name="DisplayName">Whether account display-name management is enabled.</param>
+/// <param name="ManagedVerification">Whether managed verification endpoints are enabled.</param>
+public sealed record CapabilitiesResponse(bool InvitationsEnabled, bool AccountDeletion = false, bool OrganizationDeletion = false,
+    bool SsoSetup = false, bool DisplayName = false, bool ManagedVerification = false);

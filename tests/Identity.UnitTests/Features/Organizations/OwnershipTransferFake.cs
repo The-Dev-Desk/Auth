@@ -38,7 +38,7 @@ internal sealed class OwnershipTransferFake : IOwnershipTransferStore, IOwnershi
         Actor = new TenantActor(ActorId, [PermissionCodes.Tenant.OrganizationWrite]);
         State = new OwnershipTransferState(new Organization(OrganizationId, ActorId, true),
             new Membership(Guid.NewGuid(), OrganizationId, ActorId, RoleCodes.Owner, true), 3, 4);
-        Target = new OwnershipTransferTarget(new Membership(Guid.NewGuid(), OrganizationId, TargetId, RoleCodes.User, true), 5);
+        Target = new OwnershipTransferTarget(new Membership(Guid.NewGuid(), OrganizationId, TargetId, RoleCodes.Member, true), 5);
     }
 
     /// <inheritdoc />

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -109,6 +110,54 @@ public sealed class VerificationHandoffHttpTests(DatabaseFixture fixture) : Http
         Assert.Equal(HttpStatusCode.NotFound, invalid.StatusCode);
         Assert.Equal("no-store", invalid.Headers.CacheControl!.ToString());
     }
+
+    /// <summary>Checks that unavailable quota storage prevents managed delivery without disclosing details.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Fact]
+    public async Task HandoffFailsClosedWhenSharedLimiterIsUnavailable()
+    {
+        using var key = RSA.Create(2048);
+        var delivery = new Delivery();
+        using var baseFactory = CreateFactory(key, new FakeIdentityProvider());
+        using var factory = baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Iam:ManagedVerificationEnabled", "true");
+            builder.UseSetting("Iam:KeyVaultUri", "https://example.vault.azure.net/");
+            builder.UseSetting("Iam:KeyVaultInvitationKeySecretName", "invitation-key");
+            builder.UseSetting("Iam:VerificationSpaOrigin", "https://app.example.invalid/");
+            builder.UseSetting("Iam:VerificationSendGridApiKey", "test-key");
+            builder.UseSetting("Iam:VerificationSenderEmail", "sender@example.invalid");
+            builder.UseSetting("Iam:VerificationTemplateId", "d-1234567890abcdef");
+            builder.UseSetting("Iam:VerificationAuth0ClientId", "ticket-client");
+            builder.UseSetting("Iam:VerificationAuth0ClientSecret", "ticket-secret");
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IVerificationResendLimiter>();
+                services.AddScoped<IVerificationResendLimiter, BrokenLimiter>();
+                services.RemoveAll<IVerificationDeliveryProvider>();
+                services.AddSingleton<IVerificationDeliveryProvider>(delivery);
+            });
+        });
+        using var client = CreateClient(factory);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/me/verification-handoff")
+        {
+            Content = JsonContent.Create(new VerificationEmailRequest(null))
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token(key, Guid.NewGuid().ToString("N")));
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(0, delivery.Calls);
+        Assert.DoesNotContain("private", await response.Content.ReadAsStringAsync());
+    }
+
+    private sealed class BrokenLimiter : IVerificationResendLimiter
+    {
+        /// <inheritdoc />
+        public Task<VerificationResendReservation> TryAcquireAsync(string issuer, string subject, CancellationToken cancellationToken) =>
+            throw new TestDatabaseException();
+    }
+
+    private sealed class TestDatabaseException() : DbException("private database detail");
 
     private sealed class Delivery : IVerificationDeliveryProvider
     {

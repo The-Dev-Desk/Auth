@@ -82,7 +82,6 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
             builder.UseSetting("ConnectionStrings:Identity", connectionString ?? Fixture.ConnectionString);
             builder.UseSetting("Iam:InvitationsEnabled", "false");
             builder.UseSetting("Iam:ManagedVerificationEnabled", "false");
-            builder.UseSetting("Iam:VerificationEmailResendEnabled", "false");
             builder.UseSetting("Iam:Auth0InvitationConnection", "test-connection");
             builder.UseSetting("Iam:EnterpriseSsoEnabled", enterpriseSsoEnabled.ToString());
             if (enterpriseSsoEnabled)

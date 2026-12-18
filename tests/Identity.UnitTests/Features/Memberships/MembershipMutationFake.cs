@@ -39,7 +39,7 @@ internal sealed class MembershipMutationFake : IMembershipMutationStore, IMember
     public MembershipMutationFake()
     {
         Actor = new TenantActor(ActorId, [PermissionCodes.Tenant.UserDelete, PermissionCodes.Tenant.MembershipWrite]);
-        State = new MembershipState(new Membership(MemberId, OrganizationId, UserId, RoleCodes.User, true), 3);
+        State = new MembershipState(new Membership(MemberId, OrganizationId, UserId, RoleCodes.Member, true), 3);
         OwnerId = ActorId;
     }
 

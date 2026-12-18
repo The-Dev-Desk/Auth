@@ -185,7 +185,7 @@ public sealed class InvitationAcceptanceTests
             Task.FromResult<InvitationAcceptanceState?>(new(InvitationId, Guid.NewGuid(), StoredHash,
                 Scenario == "wrong-email" ? "OTHER@EXAMPLE.INVALID" : Profile.Email.ToUpperInvariant(),
                 Scenario is "replay" or "inactive-replay" ? "accepted" : Scenario == "revoked" ? "revoked" : "pending",
-                Scenario is "mfa" or "success" ? RoleCodes.Admin : RoleCodes.User,
+                Scenario is "mfa" or "success" ? RoleCodes.Admin : RoleCodes.Member,
                 Scenario == "expired" ? DateTimeOffset.UtcNow.AddMinutes(-1) : DateTimeOffset.UtcNow.AddDays(1),
                 Scenario is "replay" or "inactive-replay" ? existingUserId : null, 0, Scenario != "inactive-organization"));
         /// <inheritdoc />
