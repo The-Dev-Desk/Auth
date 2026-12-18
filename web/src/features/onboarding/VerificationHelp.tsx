@@ -19,10 +19,11 @@ export function VerificationHelp({ action, signup = false, invitation = false, e
     retry: false,
     queryFn: async () => {
       const token = await getAccessTokenSilently({ timeoutInSeconds: 10 })
-      if (!token) throw new Error('Missing access token')
+      if (!token) throw new ApiError(401, undefined, 'Missing access token')
       const response = await fetch('/v1/capabilities', {
         headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', credentials: 'omit', redirect: 'error',
       })
+      if (response.status === 401) throw new ApiError(401, undefined, 'Session expired')
       if (!response.ok) throw new Error('Unable to check verification availability')
       const result: { managedVerification?: unknown } = await response.json()
       if (typeof result.managedVerification !== 'boolean') throw new Error('Invalid capabilities response')
@@ -151,8 +152,10 @@ export function VerificationHelp({ action, signup = false, invitation = false, e
     ? <>Didn’t get the email? Check your spam folder or {resendButton}.</>
     : capability.isFetching
       ? <>Checking whether verification resend is available. Check your spam folder in the meantime.</>
-      : capability.isError
+      : capability.isError && !isSessionError(capability.error)
         ? <>Unable to check whether verification resend is available. <Button type="button" onClick={() => void capability.refetch()} sx={{ p: 0, minWidth: 0, verticalAlign: 'baseline' }}>Try again</Button> or contact support.</>
+        : capability.isError
+          ? <>Check your spam folder while you sign in again.</>
         : <>Didn’t get the email? Check your spam folder. If it is missing or expired, contact support for help verifying your email.</>
 
   return (
@@ -189,6 +192,7 @@ export function VerificationHelp({ action, signup = false, invitation = false, e
         {retryAt && secondsRemaining === 0 ? 'You can request another verification email.' : resendMessage}
       </Alert>}
       {secondsRemaining > 0 && <Typography role="status" variant="body2">Try again in {Math.floor(secondsRemaining / 60)}:{String(secondsRemaining % 60).padStart(2, '0')}.</Typography>}
+      {capability.isError && isSessionError(capability.error) && <ErrorAlert error={capability.error} loginHint={email} />}
       {sessionError !== null && <ErrorAlert error={sessionError} loginHint={email} />}
       {restartError && <Alert severity="error">Unable to sign out. Please try again.</Alert>}
     </Stack>

@@ -8,6 +8,7 @@ import { ApiError, isEmailNotVerified, type ApiRequest, type Organization, type 
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { TransitionLoading } from '../../shared/TransitionLoading'
 import { VerificationHelp } from '../onboarding/VerificationHelp'
+import { getAccountProfile } from '../account/accountProfile'
 import { formatOrganizationId } from './formatOrganizationId'
 import { OrganizationId } from './OrganizationId'
 import { usePagedSearch } from './usePagedSearch'
@@ -32,17 +33,7 @@ export function Organizations({ api, subject, email, emailVerified, verification
   const archivedCursor = archivedCursors[archivedCursors.length - 1]
   const profile = useQuery({
     queryKey: ['profile', subject],
-    queryFn: async () => {
-      try {
-        return await api<{ id: string; ownsOrganization: boolean }>('/me')
-      } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 404 ||
-          error.problemType !== 'urn:identity:errors:user-inaccessible' || createRequested ||
-          (emailVerified === false && !verificationContinued))
-          throw error
-        return api<{ id: string; ownsOrganization: boolean }>('/me/registration', { method: 'POST' })
-      }
-    },
+    queryFn: () => getAccountProfile(api, !createRequested && (emailVerified !== false || verificationContinued)),
     retry: false,
   })
   const unregistered = profile.error instanceof ApiError && profile.error.status === 404 &&

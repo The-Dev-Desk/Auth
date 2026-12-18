@@ -200,6 +200,21 @@ it.each(['missing', 'error'])('reports a %s capability failure and allows retry'
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
 
+it.each(['interaction', 'missing-token', 'unauthorized'])('offers sign-in recovery for capability %s', async (failure) => {
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  if (failure === 'interaction')
+    auth.getAccessTokenSilently.mockRejectedValue(Object.assign(new Error('Consent required'), { error: 'consent_required' }))
+  else if (failure === 'missing-token') auth.getAccessTokenSilently.mockResolvedValue('')
+  else vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 401 }))
+  auth.loginWithRedirect.mockResolvedValue(undefined)
+  renderHelp('person@example.test')
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }))
+  await waitFor(() => expect(auth.loginWithRedirect).toHaveBeenCalledWith({
+    appState: { returnTo: '/invitations/accept' },
+    authorizationParams: { login_hint: 'person@example.test' },
+  }))
+})
+
 it.each(['ordinary', 'invitation'])('does not request verification when managed resend is disabled for %s', async (flow) => {
   const fetchMock = vi.spyOn(globalThis, 'fetch')
   auth.user = { sub: 'person' }

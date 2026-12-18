@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -51,4 +51,40 @@ it('surfaces provider errors without claiming a successful update', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'Save display name' }))
   await waitFor(() => expect(screen.getByText('Identity provider unavailable')).toBeTruthy())
   expect(screen.queryByText('Display name updated.')).toBeNull()
+})
+
+it.each([false, true])('refreshes cached names without overwriting edits (edited: %s)', async (edited) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['display-name-capability', 'user'], true)
+  client.setQueryData(['display-name', 'user'], { displayName: 'Cached name' })
+  let finish: ((value: { displayName: string }) => void) | undefined
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path === '/capabilities') return { displayName: true } as T
+    return await new Promise<T>((resolve) => { finish = (value) => resolve(value as T) })
+  }
+  render(<QueryClientProvider client={client}><MemoryRouter><DisplayNameSettings api={api} subject="user" /></MemoryRouter></QueryClientProvider>)
+  const field = await screen.findByRole('textbox', { name: 'Display name' }) as HTMLInputElement
+  expect(field.value).toBe('Cached name')
+  if (edited) fireEvent.change(field, { target: { value: 'Unsaved name' } })
+  await waitFor(() => expect(finish).toBeDefined())
+  await act(async () => finish?.({ displayName: 'Fresh name' }))
+  await waitFor(() => expect(field.value).toBe(edited ? 'Unsaved name' : 'Fresh name'))
+})
+
+it('preserves unsaved edits when a background refresh fails', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['display-name-capability', 'user'], true)
+  client.setQueryData(['display-name', 'user'], { displayName: 'Cached name' })
+  let fail: ((reason: Error) => void) | undefined
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path === '/capabilities') return { displayName: true } as T
+    return await new Promise<T>((_, reject) => { fail = reject })
+  }
+  render(<QueryClientProvider client={client}><MemoryRouter><DisplayNameSettings api={api} subject="user" /></MemoryRouter></QueryClientProvider>)
+  const field = await screen.findByRole('textbox', { name: 'Display name' }) as HTMLInputElement
+  fireEvent.change(field, { target: { value: 'Unsaved name' } })
+  await waitFor(() => expect(fail).toBeDefined())
+  await act(async () => fail?.(new Error('Refresh failed')))
+  expect(await screen.findByText(/Refresh failed/)).toBeTruthy()
+  expect((screen.getByRole('textbox', { name: 'Display name' }) as HTMLInputElement).value).toBe('Unsaved name')
 })

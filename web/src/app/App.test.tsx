@@ -403,6 +403,120 @@ it('uses provider verification to register after a verification link with a stal
   }
 })
 
+  it('registers a verified user before opening an account settings deep link', async () => {
+    auth.isAuthenticated = true
+    auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: true }
+    auth.getAccessTokenSilently.mockResolvedValue('access-token')
+    let registered = false
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const path = String(input)
+      if (path === '/v1/me') return registered
+        ? Response.json({ id: 'user', ownsOrganization: false })
+        : new Response(JSON.stringify({ type: 'urn:identity:errors:user-inaccessible' }),
+          { status: 404, headers: { 'Content-Type': 'application/problem+json' } })
+      if (path === '/v1/me/registration' && init?.method === 'POST') {
+        registered = true
+        return Response.json({ id: 'user', ownsOrganization: false })
+      }
+      if (path === '/v1/capabilities') return Response.json({ accountDeletion: false, displayName: false })
+      throw new Error(`Unexpected request: ${path}`)
+    })
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/account']}><App /></MemoryRouter>
+    </QueryClientProvider>)
+    expect(await screen.findByRole('heading', { name: 'Account settings' })).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledWith('/v1/me/registration', expect.objectContaining({ method: 'POST' }))
+    expect(screen.queryByText(/user not found/i)).toBeNull()
+  })
+
+  it('keeps an unverified account on the verification screen until the provider confirms it', async () => {
+    auth.isAuthenticated = true
+    auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: false }
+    auth.getAccessTokenSilently.mockResolvedValue('access-token')
+    let verified = false
+    let registered = false
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const path = String(input)
+      if (path === '/v1/me') return registered
+        ? Response.json({ id: 'user', ownsOrganization: false })
+        : new Response(JSON.stringify({ type: 'urn:identity:errors:user-inaccessible' }),
+          { status: 404, headers: { 'Content-Type': 'application/problem+json' } })
+      if (path === '/v1/me/registration') {
+        if (!verified) return new Response(JSON.stringify({ type: 'urn:identity:errors:identity-not-verified' }),
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } })
+        registered = true
+        return Response.json({ id: 'user', ownsOrganization: false })
+      }
+      if (path === '/v1/capabilities') return Response.json({ accountDeletion: false, displayName: false })
+      throw new Error(`Unexpected request: ${path}`)
+    })
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/account']}><App /></MemoryRouter>
+    </QueryClientProvider>)
+    expect(await screen.findByRole('heading', { name: 'Verify your email' })).toBeTruthy()
+    expect(fetchMock).not.toHaveBeenCalledWith('/v1/me/display-name', expect.anything())
+    verified = true
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    expect(await screen.findByRole('heading', { name: 'Account settings' })).toBeTruthy()
+  })
+
+  it('directs a new account with pending organization setup to resume it', async () => {
+    auth.isAuthenticated = true
+    auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: true }
+    auth.getAccessTokenSilently.mockResolvedValue('access-token')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const path = String(input)
+      if (path === '/v1/me') return new Response(JSON.stringify({ type: 'urn:identity:errors:user-inaccessible' }),
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } })
+      if (path === '/v1/me/registration') return new Response(JSON.stringify({ type: 'urn:identity:errors:organization-attempt-pending' }),
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
+      throw new Error(`Unexpected request: ${path}`)
+    })
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/account']}><App /></MemoryRouter>
+    </QueryClientProvider>)
+    expect(await screen.findByText(/unfinished organization setup/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Continue setup' }).getAttribute('href')).toBe('/create-organization')
+  })
+
+  it('updates the account avatar immediately after saving a display name', async () => {
+    auth.isAuthenticated = true
+    auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: true }
+    auth.getAccessTokenSilently.mockResolvedValue('access-token')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const path = String(input)
+      if (path === '/v1/me') return Response.json({ id: 'user', ownsOrganization: false })
+      if (path === '/v1/capabilities') return Response.json({ accountDeletion: false, displayName: true })
+      if (path === '/v1/me/display-name') return Response.json({ displayName: init?.method === 'PUT' ? 'New name' : 'Old name' })
+      throw new Error(`Unexpected request: ${path}`)
+    })
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/account']}><App /></MemoryRouter>
+    </QueryClientProvider>)
+    const field = await screen.findByRole('textbox', { name: 'Display name' })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Account menu' }).textContent).toBe('O'))
+    fireEvent.change(field, { target: { value: 'New name' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save display name' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Account menu' }).textContent).toBe('N'))
+  })
+
+  it('loads the display name for the avatar on an organization deep link', async () => {
+    auth.isAuthenticated = true
+    auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: true }
+    auth.getAccessTokenSilently.mockResolvedValue('access-token')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const path = String(input)
+      if (path === '/v1/capabilities') return Response.json({ displayName: true })
+      if (path === '/v1/me/display-name') return Response.json({ displayName: 'Personal name' })
+      if (path === '/v1/me/organizations/org') return Response.json({ id: 'org', name: 'Example', role: 'Member' })
+      if (path.startsWith('/v1/me/organizations?')) return Response.json({ items: [], nextCursor: null })
+      throw new Error(`Unexpected request: ${path}`)
+    })
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/organizations/org']}><App /></MemoryRouter>
+    </QueryClientProvider>)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Account menu' }).textContent).toBe('P'))
+  })
 it('shows organization creation progress and offers recovery if creation fails', async () => {
   auth.isAuthenticated = true
   auth.user = { sub: 'test-subject', email: 'member@example.test', email_verified: true }

@@ -5,8 +5,8 @@ import { useIsFetching, useIsMutating, useQueryClient } from '@tanstack/react-qu
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { brand } from '../brand'
-import { AccountDeletion } from '../features/account/AccountDeletion'
-import { DisplayNameSettings } from '../features/account/DisplayNameSettings'
+import { AccountSettings } from '../features/account/AccountSettings'
+import { useDisplayName } from '../features/account/useDisplayName'
 import { InvitationAccountGate } from '../features/invitations/InvitationAccountGate'
 import { InvitationSignIn } from '../features/invitations/InvitationSignIn'
 import { clearInvitation, consumeInvitationSwitch, getInvitation } from '../features/invitations/invitationToken'
@@ -96,6 +96,10 @@ export function App() {
     if (!token) throw new ApiError(401, undefined, 'Unable to obtain an API access token')
     return token
   }), [getAccessTokenSilently])
+  const profileState = user?.sub ? queryClient.getQueryState(['profile', user.sub]) : undefined
+  const displayNameQuery = useDisplayName(api, user?.sub,
+    isAuthenticated && !signedOutElsewhere && !verificationHandoff &&
+    (!!organizationRoute || !!profileState?.data))
 
   const restartSignup = location.pathname === '/' && new URLSearchParams(location.search).get('signup') === 'restart'
   useEffect(() => {
@@ -148,12 +152,11 @@ export function App() {
 
   const returnTo = location.pathname === '/invitations/accept' || location.pathname === '/create-organization' || location.pathname === '/account' ||
     /^\/organizations\/[^/]+(?:\/manage)?$/.test(location.pathname) ? location.pathname : '/'
-  const profileState = user?.sub ? queryClient.getQueryState(['profile', user.sub]) : undefined
-  const displayName = user?.sub ? queryClient.getQueryData<{ displayName: string | null }>(['display-name', user.sub])?.displayName : null
+  const displayName = displayNameQuery.profile.data?.displayName
   const avatarName = displayName?.trim() || user?.name?.trim() || user?.email?.trim()
-  const profileLoading = location.pathname === '/' && isAuthenticated && !!user?.sub &&
+  const profileLoading = (location.pathname === '/' || location.pathname === '/account') && isAuthenticated && !!user?.sub &&
     (profileFetching || !profileState || profileState.status === 'pending')
-  const initialProfileLoading = location.pathname === '/' && isAuthenticated && !!user?.sub &&
+  const initialProfileLoading = (location.pathname === '/' || location.pathname === '/account') && isAuthenticated && !!user?.sub &&
     (!profileState || profileState.status === 'pending')
   const selectedState = queryClient.getQueryState(selectedKey)
   const organizationLoading = !!organizationRoute && isAuthenticated && !!user?.sub &&
@@ -269,15 +272,12 @@ export function App() {
                 </Alert>}
                 <Organizations api={api} subject={user.sub} email={user.email} emailVerified={user.email_verified} verificationContinued={verificationSignIn} autoSelect={!new URLSearchParams(location.search).has('select')} onVerificationWaitChange={setWaitingForVerification} onOnboardingTransitionChange={setOnboardingTransition} />
               </>} />
-              <Route path="/account" element={<Stack spacing={2}>
-                <Typography component="h1" variant="h4">Account settings</Typography>
-                <DisplayNameSettings api={api} subject={user.sub} />
-                <AccountDeletion api={api} subject={user.sub} signOut={async () => {
+              <Route path="/account" element={<AccountSettings api={api} subject={user.sub} email={user.email}
+                onVerificationWaitChange={setWaitingForVerification} signOut={async () => {
                   clearInvitation()
                   queryClient.clear()
                   await logout({ logoutParams: { returnTo: window.location.origin } })
-                }} />
-              </Stack>} />
+                }} />} />
               <Route path="/organizations/:organizationId" element={<OrganizationHome api={api} subject={user.sub} />} />
               <Route path="/organizations/:organizationId/manage" element={<OrganizationPage api={api} subject={user.sub} />} />
               <Route path="/create-organization" element={<Organizations api={api} subject={user.sub} email={user.email}
