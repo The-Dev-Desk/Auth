@@ -36,12 +36,11 @@ Prerequisites: Node.js 26 and npm, the Identity API running at
 `https://localhost:7225`, and the API's SQL and Auth0 configuration described
 in the [local development guide](../docs/identity/local-development.md) and
 [Auth0 guide](../docs/identity/auth0.md). IAM routes are disabled until the
-API is configured. Trust the .NET development HTTPS certificate locally
-(`dotnet dev-certs https --trust`).
+API is configured.
 
 1. In your own Auth0 tenant, create a **Single Page Application** for this
    frontend. Set Allowed Callback URLs, Allowed Logout
-   URLs, and Allowed Web Origins to `http://localhost:5173`. Enable the
+   URLs, and Allowed Web Origins to `https://localhost:5174`. Enable the
    appropriate database connection and Universal Login sign-up.
 2. Copy `.env.example` to `.env.local` and fill in your Auth0 domain, local SPA client
    ID, and local Identity API Identifier (audience). For a shared development
@@ -54,13 +53,42 @@ API is configured. Trust the .NET development HTTPS certificate locally
    test-only local MVP development, MFA enforcement is disabled; verified email
    remains required. See the [Auth0 guide](../docs/identity/auth0.md#3-configure-the-mfa-policy) for the security risk and the
    MFA release gate. The SPA does not itself enforce or manufacture MFA evidence.
-4. From `web`, run `npm ci`, then `npm run dev`. Open
-   `http://localhost:5173`.
+4. Trust the .NET development certificate and create a private directory
+   outside the repository. Check its permissions and restrict access before
+   exporting the unencrypted key:
+
+   ```powershell
+   dotnet dev-certs https --trust
+   $certDir = Join-Path $env:LOCALAPPDATA 'Identity\https'
+   New-Item -ItemType Directory -Force $certDir | Out-Null
+   Get-Acl $certDir | Format-List
+   ```
+
+   Once access is restricted, export the certificate and key. Remove the files
+   when no longer needed:
+
+   ```powershell
+   dotnet dev-certs https --export-path "$certDir\localhost.pem" --format PEM --no-password
+   ```
+
+5. From `web`, run `npm ci` once. In each terminal used to start the SPA, set
+   the certificate paths and start Vite:
+
+   ```powershell
+   $certDir = Join-Path $env:LOCALAPPDATA 'Identity\https'
+   $env:LOCAL_HTTPS_CERT_PATH = "$certDir\localhost.pem"
+   $env:LOCAL_HTTPS_KEY_PATH = "$certDir\localhost.key"
+   $env:NODE_USE_SYSTEM_CA = '1'
+   npm run dev
+   ```
+
+   Open `https://localhost:5174`. `npm run preview` also requires the
+   certificate paths and serves HTTPS on the same port.
 
 Vite proxies `/v1` to the HTTPS API, so the browser uses the same local origin.
 The proxy verifies the API certificate; if Node does not use the Windows trust
 store, set `NODE_USE_SYSTEM_CA=1` in the shell before starting Vite. Do not
-disable certificate verification. The local HTTP address is for loopback
+disable certificate verification. The local HTTPS address is for loopback
 development only. Deployments need HTTPS, an SPA fallback for deep links, and
 a same-origin `/v1` reverse proxy; the Vite development proxy is not a
 production server.
@@ -211,29 +239,10 @@ rejected because its version is stale, refresh and review it before retrying.
 
 ### Local HTTPS for invitation testing
 
-The worker requires an HTTPS acceptance URL. To test on the same computer,
-register `https://localhost:5174` as an allowed callback URL, logout URL, and
-web origin in the Auth0 SPA, preserving existing entries. Export the trusted
-.NET development certificate to a private, user-only directory outside the
-repository. The exported key is unencrypted, so restrict directory permissions
-and remove the files when no longer needed:
-
-```powershell
-dotnet dev-certs https --trust
-$certDir = Join-Path $env:LOCALAPPDATA 'Identity\https'
-New-Item -ItemType Directory -Force $certDir | Out-Null
-dotnet dev-certs https --export-path "$certDir\localhost.pem" --format PEM --no-password
-$env:LOCAL_HTTPS_CERT_PATH = "$certDir\localhost.pem"
-$env:LOCAL_HTTPS_KEY_PATH = "$certDir\localhost.key"
-$env:NODE_USE_SYSTEM_CA = '1'
-npm run dev -- --port 5174
-```
-
-Run the last four commands in the same terminal from `web`. Stop an existing
-Vite server first, or, when intentionally running both, pass `--bypass-lock`
-after `--port 5174`. Use `https://localhost:5174/invitations/accept` as the
-local worker's acceptance URI. This loopback URL only works in a browser on the
-same computer and must not be used for invitations to other devices.
+Use the [local HTTPS setup](#local-setup) and configure
+`https://localhost:5174/invitations/accept` as the local worker's acceptance
+URI. This loopback URL only works in a browser on the same computer and must
+not be used for invitations to other devices.
 
 For hosted development, [Dockerfile](Dockerfile) builds the SPA with the three
 public `VITE_AUTH0_*` build arguments and serves it on port 8080. Rebuild the
