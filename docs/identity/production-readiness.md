@@ -7,6 +7,25 @@ Terraform mock plan is not production evidence. Keep deployment-specific
 inventories, expiry dates, credentials, tokens, invitation links, private
 connection strings, and personal data out of this public documentation.
 
+## At a glance
+
+- **Already implemented:** the main account, organization, invitation and
+  archive/restore workflows; MFA evidence checks; experimental OIDC SSO setup
+  and isolation; Development-only deletion safeguards; and a Development
+  image/deployment pipeline. Automated tests cover parts of these flows.
+- **Still needs implementation:** production-safe deletion and recovery,
+  retention and legal-hold controls if permanent deletion is offered. A
+  customer-controlled organization MFA policy would also require additional
+  design and implementation; MFA is currently operator-configured.
+- **Still needs provider and environment verification:** real sign-in,
+  invitations and delivery, MFA, SSO isolation and lifecycle, infrastructure,
+  monitoring, deployment, and recovery. For SSO, Auth0's answer on lost
+  setup-ticket responses is also required before production use.
+
+The checklist below is a release checklist, not a list of unfinished coding.
+Keep optional SSO and permanent deletion disabled until their own gates are
+met. Use private records to track environment-specific progress.
+
 ## Development guidance
 
 - IAM and invitation delivery are disabled by default. If MFA enforcement is
@@ -56,13 +75,13 @@ resends. Auth0's email provider is a separate dependency for other workflows
 such as password reset and email MFA; verify those independently.
 
 ### Functional criteria and current gaps
-
-| Area | Acceptance criteria | Evidence and remaining gap |
+| Area | Implementation and automated coverage | Still needed |
 |---|---|---|
 | Sign-in and registration | A new user can sign up, verify their email, and register without an organization, then create one as Owner or accept an invitation. An unverified identity cannot register or onboard. Retries must not create duplicates; a changed onboarding request with the same key conflicts. Password reset uses Auth0's hosted flow. | [Current-user HTTP tests](https://github.com/The-Dev-Desk/Identity/blob/main/tests/Identity.IntegrationTests/Features/Users/UserHttpTests.cs) and [onboarding HTTP tests](https://github.com/The-Dev-Desk/Identity/blob/main/tests/Identity.IntegrationTests/Features/Onboarding/OnboardingHttpTests.cs) exercise a fake provider and idempotency. Verify signup, standalone registration, verification, organization creation, reset, and recovery in each target environment. |
 | Account and organization portal | Zero-, one-, and multiple-organization journeys, invitations and authorized deep links work without bypassing server authorization. Optional display-name settings update only the caller's Auth0 metadata. | Local automated checks are recorded in the portal plan. Verify manual accessibility, browser flows, and real provider behavior, including the separately configured display-name client, before enabling or deploying. |
 | Invitations | An authorized member can invite a non-Owner role; no membership is created before acceptance. A new or existing user with the matching verified email can accept. Wrong-email, unverified, expired, and revoked invitations cannot grant access; retries cannot create duplicate memberships. An email must actually arrive and its link must work. | [Invitation workflow](https://github.com/The-Dev-Desk/Identity/blob/main/tests/Identity.IntegrationTests/Features/Invitations/DatabaseInvitationWorkflowTests.cs) and [HTTP tests](https://github.com/The-Dev-Desk/Identity/blob/main/tests/Identity.IntegrationTests/Features/Invitations/InvitationHttpTests.cs) use fake providers and delivery. Real SendGrid delivery, Auth0 verification, and the end-to-end browser flow remain to be verified for each deployment. A SendGrid `202` alone is not delivery. |
-| Tenant access and MFA | An authenticated user can access only active organizations where they hold an active membership and the required permission. Changing a tenant ID or role in the client cannot grant access. Administrative operations reject missing or stale MFA evidence when enforcement is enabled. | [Tenant authorization tests](https://github.com/The-Dev-Desk/Identity/blob/main/tests/Identity.IntegrationTests/Features/Users/UserTenantAuthorizationTests.cs) and [MFA token tests](https://github.com/The-Dev-Desk/Identity/blob/main/tests/Identity.IntegrationTests/Authorization/Auth0StepUpTokenTests.cs) cover representative cases with test identities. Verify the complete role matrix, real Auth0 MFA enrollment, recovery, and claim behavior in the target environment. MFA may be disabled only for test-only Development use. |
+| Tenant access and MFA | An authenticated user can access only active organizations where they hold an active membership and the required permission. Changing a tenant ID or role in the client cannot grant access. Administrative operations reject missing or stale MFA evidence when enforcement is enabled. MFA is operator-configured, not a customer organization setting. | [Tenant authorization tests](https://github.com/The-Dev-Desk/Identity/blob/main/tests/Identity.IntegrationTests/Features/Users/UserTenantAuthorizationTests.cs) and [MFA token tests](https://github.com/The-Dev-Desk/Identity/blob/main/tests/Identity.IntegrationTests/Authorization/Auth0StepUpTokenTests.cs) cover representative cases with test identities. Verify the complete role matrix, real Auth0 MFA enrollment, recovery, and claim behavior in the target environment. MFA may be disabled only for test-only Development use. |
+| Enterprise OIDC SSO | Experimental hosted setup and isolation have [HTTP tests](https://github.com/The-Dev-Desk/Identity/blob/main/tests/Identity.IntegrationTests/Features/Organizations/SsoSetupHttpTests.cs) using test providers. | Complete the [SSO gates](#optional-enterprise-oidc-sso); do not offer it to customers yet. |
 | Organization and members | An authorized user can list and update members and eligible roles, and remove an eligible membership. The Owner cannot be removed or assigned by ordinary role editing. Only the current Owner can transfer ownership to an eligible member; concurrent changes must not create two Owners. Final-membership removal leaves the account intact. | [Membership removal tests](https://github.com/The-Dev-Desk/Identity/blob/main/tests/Identity.IntegrationTests/Features/Memberships/MembershipRemovalTests.cs) and [ownership transfer tests](https://github.com/The-Dev-Desk/Identity/blob/main/tests/Identity.IntegrationTests/Features/Organizations/OwnershipTransferTests.cs) cover restrictions, concurrent changes, and audit rollback. The complete role matrix and browser journey still need environment-specific verification. |
 | Archive and restore | Only the Owner can archive or restore the organization. Archive blocks ordinary tenant access while retaining memberships and audit; restore, before purge, returns access without losing those records. Stale versions must not overwrite newer changes. | [Organization HTTP tests](https://github.com/The-Dev-Desk/Identity/blob/main/tests/Identity.IntegrationTests/Features/Organizations/OrganizationHttpTests.cs) exercise owner restrictions, versions, archive, and recovery. Confirm behavior in the deployed environment. |
 | Invitation worker | A committed invitation can be delivered after a worker restart; expired leases are reclaimed, transient failures are retried, and failed jobs can be investigated and replayed without creating duplicate memberships. Invitation secrets and links must not appear in logs. | [Delivery tests](https://github.com/The-Dev-Desk/Identity/blob/main/tests/Identity.IntegrationTests/Features/Invitations/InvitationDeliveryStoreTests.cs) cover claims and processing with a fake sender. Actual delivery, unattended operation, alerting, recovery, and controlled replay remain to be verified; the development worker may be manually stopped to save costs. |
@@ -77,8 +96,9 @@ such as password reset and email MFA; verify those independently.
 1. **Local, without new paid infrastructure:** maintain the criteria above;
    run frontend, unit, and disposable SQL integration tests; investigate
    failures; develop and test production-safe deletion/recovery and
-   multi-replica safeguards; and improve setup and deployment documentation. Local tests
-   cannot establish actual provider behavior, Azure SQL behavior, or a
+   multi-replica safeguards; and improve setup and deployment documentation.
+   Development-only deletion code and local tests already exist, but local
+   tests cannot establish actual provider behavior, Azure SQL behavior, or a
    production-safe restore.
 2. **Existing development services, with cost and safety review:** use
    dedicated test accounts to verify Auth0, SendGrid, Key Vault, the browser,
@@ -106,7 +126,9 @@ pointer to protected evidence in the appropriate private operations records.
 
 - [ ] Enable and verify Auth0 MFA and backend MFA enforcement for owners,
   administrators, operators, and users exercising delegated administrative
-  permissions. Test missing and stale assurance and account recovery.
+  permissions. Test enrollment, missing and stale assurance, claim behavior,
+  and account recovery. The provider policy must require MFA; deploying the
+  evidence Action alone does not enforce it.
 - [ ] Verify signup, email verification, sign-in, and invitation acceptance
   with real provider integrations and authorized test accounts. Confirm
   unverified identities cannot register or onboard, the invited address matches the
@@ -125,7 +147,32 @@ pointer to protected evidence in the appropriate private operations records.
   password recovery and email MFA separately where used.
 - [ ] Verify the role matrix and tenant isolation, ownership and membership removal
   rules, invitation authorization, and concurrency behavior using restricted
-  identities.
+  identities. Verify Owner-only archive, restore and ownership transfer;
+  archive blocks ordinary access, restore preserves memberships and audit, and
+  stale versions cannot overwrite newer changes. Ordinary role editing cannot
+  assign or remove an Owner, concurrent transfers cannot create two Owners,
+  and removing the final membership must not delete the account.
+
+### Optional enterprise OIDC SSO
+
+These gates apply before offering enterprise SSO in production. Keep setup
+and enterprise connections disabled outside a controlled test until they are
+met; the isolation guard can be enabled separately in a test-only environment.
+Follow the detailed [SSO rollout guidance](auth0.md#sso-rollout-prerequisites).
+
+- [ ] Apply and verify SSO migrations and deploy compatible isolation to every
+  API and environment that accepts tokens from the shared Auth0 tenant. Verify
+  effective settings, allowed clients, and connection boundaries; separate
+  Management API credentials do not isolate tenant-wide permissions.
+- [ ] Check Auth0 application and enterprise-connection entitlements. In a
+  safely isolated test with dedicated accounts, verify the hosted setup flow,
+  domain aliases, actual email and verification claims, invitations, sign-in,
+  cross-organization and cross-environment isolation, disablement, and ticket
+  revocation. A revocation acknowledgement does not prove completion.
+- [ ] Obtain and assess Auth0's guidance for a lost setup-ticket response and
+  validate an operational recovery procedure. The issuance fence fails closed,
+  but cannot reconstruct or revoke a ticket whose response was lost. Do not
+  clear an unresolved fence without investigation.
 
 ### Networking and traffic protection
 
@@ -139,7 +186,8 @@ pointer to protected evidence in the appropriate private operations records.
 - [ ] Validate shared rate limiting across actual replicas and clients, including
   trusted addresses, SQL failure, contention, and realistic load. The default
   development limits are per replica and anonymous callers can share a source
-  bucket. See [shared rate limiting](operations.md#shared-rate-limiting).
+  bucket; verification-email resend has a separate budget. See
+  [shared rate limiting](operations.md#shared-rate-limiting).
 
 ### Invitations, secrets, and data
 
@@ -150,20 +198,27 @@ pointer to protected evidence in the appropriate private operations records.
 - [ ] Provide reliable unattended worker operation and alerting. Verify
   recovery after restarts, abandoned leases, queue growth, failed delivery,
   and provider outages; do not rely on manually starting the development
-  worker.
+  worker. Invitation secrets and links must not appear in logs.
 - [ ] Verify least-privilege managed identities, SQL runtime and migration
   roles, secret access, and key rotation. Retain historical encryption keys for
   as long as recovery and retention require them.
 - [ ] Set backup, recovery, and audit-retention objectives. Test database and
   key restoration, preserve existing audit records, and independently audit
-  privileged access. Keep Azure SQL's default 7-day point-in-time recovery for
+  privileged access. Verify actions and their audit records commit together,
+  runtime identities cannot change historical audit, and tenant audit views
+  exclude secrets. Keep Azure SQL's default 7-day point-in-time recovery for
   now; consider 35 days for production after evaluating recovery needs and
-  additional storage costs. This database recovery window is separate from the
-  proposed 30-day organization recovery period.
+  additional storage costs. This database recovery window is separate from
+  the proposed 30-day organization recovery period. The proposed 12-month
+  audit retention and 90-day backup-deletion targets are not automated
+  guarantees.
 - [ ] Before enabling permanent deletion, approve and implement the
   [organization and identity lifecycle policy](operations.md#organization-and-identity-lifecycle-policy),
   including audit retention, legal holds, Auth0 identity scope, backup handling,
-  and access-token invalidation.
+  and access-token invalidation. An Owner must transfer all active or archived
+  organizations before account deletion. Purge must respect the recovery
+  period and holds, and restoring a backup must not resurrect deleted access
+  or data.
 - [ ] Deny application access for deleted accounts, including requests using
   already-issued access tokens. Provider-wide session revocation is deferred:
   Auth0's Management API session endpoints require an Enterprise plan.

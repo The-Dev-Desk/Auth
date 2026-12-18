@@ -4,14 +4,15 @@ title: The Dev Desk | Open-Source Developer Resources
 
 <div class="portal-intro" markdown>
 
-**The Dev Desk | Open-Source Developer Resources**
+**The Dev Desk / Documentation**
 
-# Open-Source Foundations for Modern Applications
+# Open-source developer documentation
 
-At The Dev Desk, we build reusable software components to simplify common
-development challenges. We share selected projects with the open-source
-community to help developers accelerate development and focus on building
-their applications.
+Explore setup guides, API references, and operational documentation for
+open-source projects from The Dev Desk.
+
+[Explore Identity](identity/index.md){ .md-button .md-button--primary }
+[View on GitHub](https://github.com/The-Dev-Desk/Identity){ .md-button }
 
 </div>
 
@@ -21,14 +22,12 @@ their applications.
 
 -   ### Identity Platform
 
-    A reusable identity and organization-management foundation built with
-    .NET, React, Auth0, and Azure. It provides common authentication,
-    registration, organization, invitation, and membership workflows for
-    developers integrating identity into their own applications.
+    A reusable identity and organization-management foundation with a .NET
+    API and React account portal. Integrate authentication, invitations, and
+    membership workflows into your applications.
 
     **Pre-release:** Not yet ready for real users or data.
 
-    [View Documentation](identity/index.md){ .md-button .md-button--primary }
-    [View on GitHub](https://github.com/The-Dev-Desk/Identity){ .md-button }
+    [Start with Identity](identity/index.md)
 
 </div>
