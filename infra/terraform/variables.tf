@@ -61,10 +61,22 @@ variable "resource_names" {
   validation {
     condition = alltrue([
       for key, value in var.resource_names :
-      contains(["workspace", "insights", "vault", "database", "environment", "registry", "api", "web", "worker", "provider", "migration", "api_app", "web_app", "worker_app", "migration_job", "sql_network_rule"], key) && length(trimspace(value)) > 0
+      contains(["workspace", "insights", "vault", "database", "environment", "registry", "image_storage", "api", "web", "worker", "provider", "migration", "api_app", "web_app", "worker_app", "migration_job", "sql_network_rule"], key) && length(trimspace(value)) > 0
     ])
     error_message = "Resource name overrides must use supported keys and nonempty names."
   }
+}
+
+variable "image_storage_enabled" {
+  description = "Provision private blob storage for profile and organization images."
+  type        = bool
+  default     = false
+}
+
+variable "image_uploads_enabled" {
+  description = "Enable API image operations after storage and the database migration are ready."
+  type        = bool
+  default     = false
 }
 
 variable "container_apps_subnet_id" {
@@ -79,7 +91,7 @@ variable "private_endpoint_subnet_id" {
 }
 
 variable "private_dns_zone_ids" {
-  description = "Existing linked production private DNS zone IDs, keyed by sql, vault, and registry."
+  description = "Existing linked production private DNS zone IDs, keyed by sql, vault, registry, and blob when image storage is enabled."
   type        = map(string)
   default     = {}
 }

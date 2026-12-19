@@ -2,6 +2,8 @@ using System.Data;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Azure.Storage.Blobs;
+using Identity.Infrastructure.Images;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Organizations.Deletion;
 using Microsoft.Data.SqlClient;
@@ -89,6 +91,38 @@ public sealed class DevelopmentDeletionRuntime
         return new LocalDeletionJournal(journalPath).Read().Any(x => x.Kind == "user" && x.Phase == "pending");
     }
 
+    /// <summary>Replays proven organization image purges before exposing the enrolled database.</summary>
+    /// <param name="mutationConnection">The local organization deletion connection.</param>
+    /// <param name="container">The private image container.</param>
+    /// <param name="timeProvider">The eligibility clock.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task completed after all proven reservations are replayed.</returns>
+    public async Task RecoverOrganizationImagesAsync(string mutationConnection, BlobContainerClient container,
+        TimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        EnsureActive();
+        if (!enrollment.HasExclusiveHostLock)
+            throw new InvalidOperationException("Stop every enrolled host before organization image recovery.");
+        ArgumentNullException.ThrowIfNull(container);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        await VerifyRecoveryTargetsAsync(cancellationToken);
+        await using var mutation = Context(ValidateLocalConnection(Required(mutationConnection)));
+        await using var application = Context(applicationConnection);
+        await using var accounts = Context(accountRecoveryConnection);
+        await EnsureSameDatabaseAsync(application, mutation, cancellationToken);
+        var imageStore = new SqlImagePurgeStore(mutation, ImageOwnerKind.Organization);
+        var coordinator = new OrganizationDeletionCoordinator(mutation, timeProvider, journalPath, accounts,
+            new OrganizationImagePurge(imageStore, new ImageBlobStore(container)));
+        var intents = await new OrganizationDeletionStore(mutation, timeProvider).ListImagePurgeIntentsAsync(cancellationToken);
+        if (intents.Count > 100)
+            throw new InvalidOperationException("Organization image recovery exceeded its startup bound.");
+        foreach (var intent in intents)
+        {
+            EnsureActive();
+            await coordinator.ResumeImagePurgeAsync(intent.OperationId, intent.OrganizationId, intent.Version, cancellationToken);
+        }
+    }
+
     /// <summary>Holds the local purge-worker lease for this host database.</summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A lease that must be disposed when the purge worker stops.</returns>
@@ -154,9 +188,10 @@ public sealed class DevelopmentDeletionRuntime
     /// <param name="limit">The maximum number of candidates, from one to one hundred.</param>
     /// <param name="timeProvider">The eligibility clock.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="imageContainer">The image container when image storage is enabled.</param>
     /// <returns>The number of confirmed deletions; a proven blocked pending account defers remaining work.</returns>
     public async Task<int> PurgeBatchAsync(string mutationConnection, int limit, TimeProvider timeProvider,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, BlobContainerClient? imageContainer = null)
     {
         EnsureActive();
         if (limit is < 1 or > 100)
@@ -169,7 +204,9 @@ public sealed class DevelopmentDeletionRuntime
             verifiedIdentity != await DevelopmentDeletionRecoveryGuard.DatabaseIdentityAsync(application, cancellationToken))
             throw new InvalidOperationException("The shared development deletion guard has not passed for this database.");
         await EnsureSameDatabaseAsync(application, mutation, cancellationToken);
-        var coordinator = new OrganizationDeletionCoordinator(mutation, timeProvider, journalPath, accounts);
+        var imageCleanup = imageContainer is null ? null :
+            new OrganizationImagePurge(new SqlImagePurgeStore(mutation, ImageOwnerKind.Organization), new ImageBlobStore(imageContainer));
+        var coordinator = new OrganizationDeletionCoordinator(mutation, timeProvider, journalPath, accounts, imageCleanup);
         if (!await coordinator.IsPurgeSafeAsync(cancellationToken))
             return 0;
         var candidates = await ListCandidatesAsync(mutation, timeProvider.GetUtcNow(), limit, cancellationToken);

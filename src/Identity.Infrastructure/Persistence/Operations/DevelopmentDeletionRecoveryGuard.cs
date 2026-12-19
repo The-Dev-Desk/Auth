@@ -34,15 +34,22 @@ internal sealed class DevelopmentDeletionRecoveryGuard(
     /// <param name="cancellationToken">A token for cancelling the operation.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
     internal async Task EnsureSafeLockedAsync(CancellationToken cancellationToken) =>
-        _ = await CheckLockedAsync(allowBlockedPending: false, cancellationToken);
+        _ = await CheckLockedAsync(allowBlockedPending: false, null, cancellationToken);
 
     /// <summary>Checks deletion evidence for an organization purge while the journal lock is held.</summary>
     /// <param name="cancellationToken">A token for cancelling the operation.</param>
     /// <returns>Whether the purge may proceed without a blocked pending operation.</returns>
     internal Task<bool> IsOrganizationPurgeSafeLockedAsync(CancellationToken cancellationToken) =>
-        CheckLockedAsync(allowBlockedPending: true, cancellationToken);
+        CheckLockedAsync(allowBlockedPending: true, null, cancellationToken);
 
-    private async Task<bool> CheckLockedAsync(bool allowBlockedPending, CancellationToken cancellationToken)
+    /// <summary>Verifies all other evidence before replaying a matching reserved organization purge.</summary>
+    /// <param name="operationId">The pending organization deletion operation being replayed.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task completed when the requested reservation and all other evidence are safe.</returns>
+    internal async Task EnsureSafeForOrganizationImageReplayLockedAsync(Guid operationId, CancellationToken cancellationToken) =>
+        _ = await CheckLockedAsync(allowBlockedPending: false, operationId, cancellationToken);
+
+    private async Task<bool> CheckLockedAsync(bool allowBlockedPending, Guid? replayOperationId, CancellationToken cancellationToken)
     {
         if (Transaction.Current is not null || organizationDb.Database.CurrentTransaction is not null ||
             accountDb.Database.CurrentTransaction is not null)
@@ -58,6 +65,18 @@ internal sealed class DevelopmentDeletionRecoveryGuard(
         var accountMarkers = await accounts.ListRequestsAsync(cancellationToken);
         foreach (var marker in organizationMarkers)
             EnsureMatchingJournal(operations, marker.OperationId, "organization", marker.OrganizationId);
+        var imageIntents = await organizations.ListImagePurgeIntentsAsync(cancellationToken);
+        foreach (var intent in imageIntents)
+        {
+            EnsureMatchingJournal(operations, intent.OperationId, "organization", intent.OrganizationId);
+            if (operations[intent.OperationId].Phase != "pending")
+                throw new InvalidOperationException("An image purge reservation conflicts with the journal.");
+        }
+        if (replayOperationId is not null &&
+            (!operations.TryGetValue(replayOperationId.Value, out var replay) || replay.Kind != "organization" ||
+             replay.Phase != "pending" || !imageIntents.Any(intent =>
+                 intent.OperationId == replay.OperationId && intent.OrganizationId == replay.ResourceId)))
+            throw new InvalidOperationException("The organization image purge is not proven in both the journal and database.");
         foreach (var marker in accountMarkers)
             EnsureMatchingJournal(operations, marker.OperationId, "user", marker.UserId);
 
@@ -67,6 +86,8 @@ internal sealed class DevelopmentDeletionRecoveryGuard(
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (operation.Phase == "cancelled")
+                continue;
+            if (operation.OperationId == replayOperationId)
                 continue;
             bool applied;
             if (operation.Kind == "user")

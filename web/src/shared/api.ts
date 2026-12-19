@@ -39,6 +39,7 @@ type RequestOptions = {
   idempotencyKey?: string
   expectedVersion?: number
   signal?: AbortSignal
+  responseType?: 'blob'
 }
 
 export type ApiRequest = <T>(path: string, options?: RequestOptions) => Promise<T>
@@ -60,14 +61,14 @@ export function retryTime(response: Response): number | undefined {
 function policyGroup(path: string, method: string): string | undefined {
   const endpoint = path.split('?')[0]
   if (method === 'GET' && (
-    endpoint === '/me' || endpoint === '/me/display-name' || endpoint === '/me/organizations' ||
+    endpoint === '/me' || endpoint === '/me/display-name' || endpoint === '/me/photo' || endpoint === '/me/organizations' ||
     endpoint.startsWith('/me/organizations/') || endpoint === '/me/archived-organizations' ||
     endpoint === '/capabilities' || endpoint === '/invitations' || endpoint === '/users' ||
     endpoint.startsWith('/users/') || endpoint === '/memberships' ||
     endpoint === '/audit-records' || endpoint === '/roles' || endpoint === '/permissions' ||
-    /^\/organizations\/[^/]+(?:\/member-count)?$/.test(endpoint)
+    /^\/organizations\/[^/]+(?:\/member-count|\/logo)?$/.test(endpoint)
   )) return 'read-policy'
-  if (endpoint === '/me/display-name') return 'onboarding-policy'
+  if (endpoint === '/me/display-name' || endpoint === '/me/photo') return 'onboarding-policy'
   if (endpoint === '/invitations' || endpoint.startsWith('/invitations/')) return 'onboarding-policy'
   if (endpoint === '/organization-creation-attempt' || endpoint.startsWith('/organization-creation-attempt/')) return 'onboarding-policy'
   if (method === 'POST' && (endpoint === '/organizations' || endpoint === '/onboarding/organizations' || endpoint === '/me/registration')) return 'onboarding-policy'
@@ -89,7 +90,9 @@ export function createApi(getToken: () => Promise<string>): ApiRequest {
     const token = await getToken()
     options.signal?.throwIfAborted()
     const headers = new Headers({ Authorization: `Bearer ${token}` })
-    if (options.body) headers.set('Content-Type', 'application/json')
+    const body = options.body
+    const binaryBody = body instanceof Blob
+    if (body) headers.set('Content-Type', binaryBody ? body.type || 'application/octet-stream' : 'application/json')
     if (options.tenantId) headers.set('X-Tenant-Id', options.tenantId)
     if (options.idempotencyKey) headers.set('Idempotency-Key', options.idempotencyKey)
     if (options.expectedVersion !== undefined) {
@@ -99,7 +102,7 @@ export function createApi(getToken: () => Promise<string>): ApiRequest {
     const response = await fetch(`/v1${path}`, {
       method: options.method ?? 'GET',
       headers,
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      body: body ? (binaryBody ? body : JSON.stringify(body)) : undefined,
       cache: 'no-store',
       credentials: 'omit',
       redirect: 'error',
@@ -117,6 +120,7 @@ export function createApi(getToken: () => Promise<string>): ApiRequest {
       throw error
     }
     if (response.status === 204) return undefined as T
+    if (options.responseType === 'blob') return await response.blob() as T
     return await response.json() as T
   }
 }

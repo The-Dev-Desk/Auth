@@ -43,6 +43,7 @@ public sealed class OrganizationDeletionRecoveryReadsTests(DatabaseFixture fixtu
             var store = new OrganizationDeletionStore(readerDb, TimeProvider.System);
             Assert.Contains(await store.ListMarkersAsync(CancellationToken.None),
                 item => item.OperationId == operation && item.OrganizationId == organization);
+            Assert.Empty(await store.ListImagePurgeIntentsAsync(CancellationToken.None));
             Assert.Equal(OrganizationDeletionVerification.Applied,
                 await store.VerifyAsync(organization, operation, CancellationToken.None));
             Assert.Equal(OrganizationDeletionVerification.NotRecorded,
@@ -55,6 +56,8 @@ public sealed class OrganizationDeletionRecoveryReadsTests(DatabaseFixture fixtu
             string[] prohibited =
             [
                 "SELECT * FROM dbo.OrganizationDeletionMarkers",
+                "SELECT * FROM dbo.OrganizationImagePurgeIntents",
+                "EXEC dbo.usp_CompleteOrganizationImagePurge @OrganizationId='00000000-0000-0000-0000-000000000001', @OperationId='00000000-0000-0000-0000-000000000002'",
                 "DELETE FROM dbo.OrganizationDeletionMarkers",
                 "INSERT dbo.OrganizationDeletionMarkers (OperationId, OrganizationId) VALUES (NEWID(), NEWID())",
                 "UPDATE dbo.Organizations SET Name = N'changed'",
@@ -104,6 +107,7 @@ public sealed class OrganizationDeletionRecoveryReadsTests(DatabaseFixture fixtu
                 "EXEC dbo.usp_ListOrganizationDeletionCandidates @Now='2026-01-01T00:00:00+00:00', @Limit=1");
             var store = new OrganizationDeletionStore(readerDb, TimeProvider.System);
             Assert.Contains(await store.ListMarkersAsync(CancellationToken.None), item => item.OperationId == operation);
+            Assert.Empty(await store.ListImagePurgeIntentsAsync(CancellationToken.None));
             Assert.Equal(OrganizationDeletionVerification.Conflict,
                 await store.VerifyAsync(organization, operation, CancellationToken.None));
             var error = await Assert.ThrowsAsync<SqlException>(() =>

@@ -4,6 +4,7 @@ using Identity.Application.Operations;
 using Identity.Application.ProviderLogs;
 using Identity.Auth0;
 using Identity.Infrastructure.Email;
+using Identity.Infrastructure.Images;
 using Identity.Infrastructure.Persistence;
 using Identity.Infrastructure.Persistence.Operations;
 using Identity.Infrastructure.Security;
@@ -21,6 +22,8 @@ if (args is ["--initialize-development-deletion"])
 }
 
 var builder = Host.CreateApplicationBuilder(args);
+var imageContainer = builder.Configuration.GetValue<bool>("Images:Enabled")
+    ? ImageStorageClient.Create(builder.Configuration, builder.Environment) : null;
 DevelopmentDeletionEnrollment? exclusiveEnrollment = null;
 try
 {
@@ -40,7 +43,12 @@ if (exclusiveEnrollment is not null)
                 builder.Configuration.GetConnectionString("Identity")!,
                 builder.Configuration.GetConnectionString("IdentityOrganizationRecovery")!,
                 builder.Configuration.GetConnectionString("IdentityAccountRecovery")!, exclusiveEnrollment);
-            await DevelopmentAccountRecoveryStartup.RecoverAsync(builder, exclusiveEnrollment, recoveryRuntime, CancellationToken.None);
+            await DevelopmentAccountRecoveryStartup.RecoverAsync(builder, exclusiveEnrollment, recoveryRuntime, CancellationToken.None,
+                imageContainer: imageContainer);
+            if (imageContainer is not null)
+                await recoveryRuntime.RecoverOrganizationImagesAsync(
+                    builder.Configuration.GetConnectionString("IdentityOrganizationDeletion")!, imageContainer, TimeProvider.System,
+                    CancellationToken.None);
             await recoveryRuntime.EnsureSafeAsync(CancellationToken.None);
         }
     }
@@ -63,7 +71,7 @@ if (enrollment.IsEnrolled)
 }
 
 var accountDeletionEnabled = await DevelopmentAccountDeletionWorkerHosting.ConfigureAsync(
-    builder, enrollment, deletionRuntime, CancellationToken.None);
+    builder, enrollment, deletionRuntime, CancellationToken.None, imageContainer);
 
 if (organizationPurgeEnabled)
 {
@@ -76,7 +84,7 @@ if (organizationPurgeEnabled)
         throw new InvalidOperationException("Organization deletion batch size or interval is outside its permitted range.");
     builder.Services.AddHostedService(provider => new DevelopmentOrganizationPurgeWorker(
         deletionRuntime!, mutation, batch, TimeSpan.FromSeconds(interval),
-        provider.GetRequiredService<ILogger<DevelopmentOrganizationPurgeWorker>>()));
+        provider.GetRequiredService<ILogger<DevelopmentOrganizationPurgeWorker>>(), imageContainer));
 }
 var deliveryEnabled = builder.Configuration.GetValue<bool>("Worker:InvitationDeliveryEnabled");
 var maintenanceEnabled = builder.Configuration.GetValue<bool>("Worker:MaintenanceEnabled");

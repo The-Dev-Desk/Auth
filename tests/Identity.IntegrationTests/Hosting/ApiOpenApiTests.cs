@@ -138,6 +138,8 @@ public sealed class ApiOpenApiTests
 
         AssertResponseSchema(paths, "/v1/memberships/{membershipId}", "patch", "ChangeMembershipRoleResponse");
         AssertResponseSchema(paths, "/v1/organizations/{organizationId}", "patch", "UpdateOrganizationResponse");
+        Assert.True(paths.GetProperty("/v1/organizations/{organizationId}/restore").GetProperty("post")
+            .GetProperty("responses").TryGetProperty("409", out _));
         var creation = paths.GetProperty("/v1/invitations").GetProperty("post");
         Assert.Equal(128, ParameterSchema(creation, "Idempotency-Key").GetProperty("maxLength").GetInt32());
         Assert.Equal(64, ParameterSchema(creation, "X-Correlation-Id").GetProperty("maxLength").GetInt32());

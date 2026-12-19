@@ -10,6 +10,7 @@ locals {
     database         = "${local.resource_prefix}-sql"
     environment      = "${local.resource_prefix}-environment"
     registry         = "${local.resource_prefix}registry"
+    image_storage    = "st${local.resource_prefix}img"
     api              = "${local.resource_prefix}-api"
     web              = "${local.resource_prefix}-web"
     worker           = "${local.resource_prefix}-worker"
@@ -149,11 +150,16 @@ resource "azurerm_container_registry" "production" {
 }
 
 locals {
-  private_endpoints = local.development ? {} : {
-    sql      = { id = azurerm_mssql_server.database.id, group = "sqlServer" }
-    vault    = { id = azurerm_key_vault.main.id, group = "vault" }
-    registry = { id = azurerm_container_registry.production[0].id, group = "registry" }
-  }
+  private_endpoints = local.development ? {} : merge(
+    {
+      sql      = { id = azurerm_mssql_server.database.id, group = "sqlServer" }
+      vault    = { id = azurerm_key_vault.main.id, group = "vault" }
+      registry = { id = azurerm_container_registry.production[0].id, group = "registry" }
+    },
+    var.image_storage_enabled ? {
+      blob = { id = azurerm_storage_account.images[0].id, group = "blob" }
+    } : {}
+  )
 }
 
 resource "azurerm_private_endpoint" "production" {
@@ -177,8 +183,8 @@ resource "azurerm_private_endpoint" "production" {
 
   lifecycle {
     precondition {
-      condition     = var.private_endpoint_subnet_id != null && length(setsubtract(toset(["sql", "vault", "registry"]), toset(keys(var.private_dns_zone_ids)))) == 0
-      error_message = "Production requires a private endpoint subnet and linked SQL, vault, and registry private DNS zones."
+      condition     = var.private_endpoint_subnet_id != null && length(setsubtract(toset(concat(["sql", "vault", "registry"], var.image_storage_enabled ? ["blob"] : [])), toset(keys(var.private_dns_zone_ids)))) == 0
+      error_message = "Production requires a private endpoint subnet and linked private DNS zones for each enabled service."
     }
   }
 }

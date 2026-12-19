@@ -278,6 +278,21 @@ public sealed class OrganizationHttpTests(DatabaseFixture fixture) : HttpTestBas
         using var stale = await Mutate(client, HttpMethod.Post, $"{path}/restore", ownerToken, null, "\"1\"", null);
         Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
 
+        var imagePurge = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT dbo.OrganizationImagePurgeIntents (OrganizationId, OperationId) VALUES ({owner.OrganizationId}, {imagePurge})");
+        try
+        {
+            using var purging = await Mutate(client, HttpMethod.Post, $"{path}/restore", ownerToken, null, "\"2\"", null);
+            Assert.Equal(HttpStatusCode.Conflict, purging.StatusCode);
+            Assert.Contains("organization-purge-in-progress", await purging.Content.ReadAsStringAsync());
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"DELETE dbo.OrganizationImagePurgeIntents WHERE OrganizationId={owner.OrganizationId} AND OperationId={imagePurge}");
+        }
+
         await using var connection = new SqlConnection(Fixture.ConnectionString);
         await connection.OpenAsync();
         await using (var setup = new SqlCommand("ALTER TABLE AuditRecords WITH NOCHECK ADD CONSTRAINT test_reject_organization_restore CHECK (Action <> 'organization.restored')", connection))

@@ -25,6 +25,7 @@ using Identity.Application.Features.Users.Verification;
 using Identity.Application.Identity;
 using Identity.Auth0;
 using Identity.Infrastructure.Email;
+using Identity.Infrastructure.Images;
 using Identity.Infrastructure.Persistence;
 using Identity.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -79,6 +80,8 @@ internal static class IamHosting
         builder.Services.AddSingleton(mfa);
         builder.Services.AddSingleton<IIdentityProvider, Auth0IdentityProvider>();
         builder.Services.AddApiDatabase(connectionString);
+        if (builder.Configuration.GetValue<bool>("Images:Enabled"))
+            builder.Services.AddImageStorage(ImageStorageClient.Create(builder.Configuration, builder.Environment));
         builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("database", timeout: TimeSpan.FromSeconds(4));
         builder.Services.AddScoped<OnboardingService>();
         builder.Services.AddScoped<AccountRegistrationService>();

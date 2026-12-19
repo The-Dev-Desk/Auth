@@ -6,6 +6,41 @@
 @membershipId = 00000000-0000-0000-0000-000000000004
 @attemptKey = replace-with-attempt-key
 
+### Read the private profile photo (404 when absent)
+GET {{baseUrl}}/v1/me/photo
+Authorization: Bearer {{accessToken}}
+
+### Upload a PNG profile photo (replace the local file path; maximum 5 MB)
+PUT {{baseUrl}}/v1/me/photo
+Authorization: Bearer {{accessToken}}
+Content-Type: image/png
+
+< ./photo.png
+
+### Remove the profile photo
+DELETE {{baseUrl}}/v1/me/photo
+Authorization: Bearer {{accessToken}}
+
+### Read a private organization logo
+GET {{baseUrl}}/v1/organizations/{{organizationId}}/logo
+Authorization: Bearer {{accessToken}}
+X-Tenant-Id: {{organizationId}}
+
+### Upload a logo (replace If-Match with the current organization ETag)
+PUT {{baseUrl}}/v1/organizations/{{organizationId}}/logo
+Authorization: Bearer {{accessToken}}
+X-Tenant-Id: {{organizationId}}
+If-Match: "0"
+Content-Type: image/png
+
+< ./logo.png
+
+### Remove a logo (replace If-Match with the current organization ETag)
+DELETE {{baseUrl}}/v1/organizations/{{organizationId}}/logo
+Authorization: Bearer {{accessToken}}
+X-Tenant-Id: {{organizationId}}
+If-Match: "1"
+
 ### Create or retrieve the verified current account without an organization
 POST {{baseUrl}}/v1/me/registration
 Authorization: Bearer {{accessToken}}

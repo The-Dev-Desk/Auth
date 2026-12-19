@@ -292,9 +292,13 @@ The former `/account` link returns to Organizations. Display-name
 editing is available when enabled by the API. The application database stores
 the name, initially set to the account email; it is not synchronized to Auth0.
 My profile also provides light and dark appearance, saved in the current
-browser rather than synchronized across devices. Profile photos are preview-only and are not uploaded or saved. The
-preview accepts JPG, PNG, and WebP files up to 5 MB and 4096 × 4096 pixels;
-these are preview limits, not server-side upload protections.
+browser rather than synchronized across devices. When image storage is enabled,
+My profile uploads or removes the account photo, and organization
+administrators can manage the logo under General. The logo replaces the suite
+mark inside that organization; the suite mark remains on account pages.
+Images are fetched privately through the API. Uploads accept JPG, PNG and
+WebP up to 5 MB and 4096 × 4096 pixels; the server validates and normalizes
+them. See [image storage operations](../docs/identity/operations.md#profile-and-organization-images).
 
 Both appearances use the same typography scale: 16px body text and at least
 14px for navigation, field labels, and supporting controls at the browser's

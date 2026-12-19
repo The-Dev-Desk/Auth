@@ -49,7 +49,7 @@ internal static class OrganizationMutationEndpoints
             .DescribeExpectedVersion()
             .WithSummary("Restore an archived organization owned by the current user")
             .Produces<UpdateOrganizationResponse>().DescribeVersionResponse("200")
-            .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404)
+            .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)
             .ProducesProblem(412).ProducesProblem(428).ProducesProblem(429);
     }
 
@@ -84,6 +84,7 @@ internal static class OrganizationMutationEndpoints
         OrganizationUpdateStatus.Inaccessible => ApiProblems.Inaccessible(),
         OrganizationUpdateStatus.Forbidden => ApiProblems.Create(403, "forbidden", "Insufficient permission"),
         OrganizationUpdateStatus.PreconditionFailed => PreconditionFailed(),
+        OrganizationUpdateStatus.PurgeInProgress => ApiProblems.Create(409, "organization-purge-in-progress", "Organization deletion is in progress"),
         _ => throw new InvalidOperationException("Unknown organization update result.")
     };
 

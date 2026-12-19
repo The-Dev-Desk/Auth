@@ -40,6 +40,21 @@ describe('API client', () => {
     expect(headers.get('X-Tenant-Id')).toBe('tenant')
   })
 
+  it('sends authenticated binary uploads and reads binary responses', async () => {
+    const result = new Blob(['image'], { type: 'image/png' })
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(result, { status: 200 }))
+    const upload = new Blob(['upload'], { type: 'image/jpeg' })
+    const api = createApi(async () => 'token')
+    const response = await api<Blob>('/image', { method: 'PUT', tenantId: 'tenant', body: upload, responseType: 'blob' })
+    const options = fetchMock.mock.calls[0][1]
+    const headers = options?.headers as Headers
+    expect(headers.get('Authorization')).toBe('Bearer token')
+    expect(headers.get('X-Tenant-Id')).toBe('tenant')
+    expect(headers.get('Content-Type')).toBe('image/jpeg')
+    expect(options?.body).toBe(upload)
+    expect(response).toBeInstanceOf(Blob)
+  })
+
   it('rejects invalid concurrency versions without making a request', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
     await expect(createApi(async () => 'token')('/memberships/id', {

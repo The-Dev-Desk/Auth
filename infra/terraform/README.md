@@ -52,6 +52,19 @@ requires an endpoint subnet and the SQL, vault, and registry private DNS
 zones linked to the client VNet. Private DNS, network reachability, and
 appropriate operator access must be verified independently.
 
+Optional `image_storage_enabled` provisions a private image container and
+grants the API identity Blob Data Contributor at container scope. Storage uses
+Entra authorization, disallows shared keys and anonymous access, and retains
+deleted blobs and containers for seven days. Development exposes the
+authenticated storage endpoint; production additionally requires a linked
+`blob` private DNS zone and a private endpoint. Storage provisioning alone
+does not enable uploads: `image_uploads_enabled` defaults to false. Set it
+only after applying the image migration, verifying managed-identity data-plane
+access and arranging deletion, recovery, retention and restore procedures.
+The API requires IAM and receives the storage origin and its own user-assigned
+identity client ID. Terraform mock tests do not establish actual Azure
+provisioning or access; independently verify the target environment.
+
 `app_images` contains immutable, digest-pinned API, web, worker, and migration
 image references. Development additionally requires `development_registry`
 with a registry username and a **versioned Key Vault secret reference**, not

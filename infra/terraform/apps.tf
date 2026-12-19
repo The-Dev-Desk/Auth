@@ -120,6 +120,11 @@ resource "azurerm_container_app" "api" {
             Iam__KeyVaultManagedIdentityClientId = azurerm_user_assigned_identity.runtime["api"].client_id
             Iam__KeyVaultInvitationKeySecretName = var.invitation_delivery.encryption_secret_name
           },
+          var.image_uploads_enabled && var.image_storage_enabled ? {
+            Images__Enabled                 = "true"
+            Images__ServiceUri              = "https://${azurerm_storage_account.images[0].name}.blob.core.windows.net/"
+            Images__ManagedIdentityClientId = azurerm_user_assigned_identity.runtime["api"].client_id
+          } : {},
           var.iam == null ? {} : {
             for index, client_id in var.iam.allowed_client_ids : "Iam__TenantMfaAllowedClients__${index}" => client_id
           },
@@ -178,6 +183,10 @@ resource "azurerm_container_app" "api" {
       condition     = startswith(var.app_images.api, "${local.registry_server}/")
       error_message = "The API image must come from the configured registry."
     }
+    precondition {
+      condition     = !var.image_uploads_enabled || (var.image_storage_enabled && var.iam != null)
+      error_message = "Image uploads require provisioned image storage and IAM."
+    }
   }
 
   depends_on = [
@@ -185,7 +194,8 @@ resource "azurerm_container_app" "api" {
     azurerm_role_assignment.development_registry_secret,
     azurerm_role_assignment.api_secrets,
     azurerm_role_assignment.invitation_key,
-    azurerm_role_assignment.registry_pull
+    azurerm_role_assignment.registry_pull,
+    azurerm_role_assignment.image_storage_api
   ]
 }
 

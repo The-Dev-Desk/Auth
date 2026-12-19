@@ -1,4 +1,5 @@
 using System.Transactions;
+using Identity.Infrastructure.Images;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Operations;
 using Microsoft.EntityFrameworkCore;
@@ -10,8 +11,9 @@ namespace Identity.Infrastructure.Persistence.Organizations.Deletion;
 /// <param name="timeProvider">The eligibility clock.</param>
 /// <param name="journalPath">The absolute path of an already initialized journal outside database backups.</param>
 /// <param name="accountDb">An optional independent account recovery context for shared verification.</param>
+/// <param name="imageCleanup">The image cleanup operation when image storage is enabled.</param>
 internal sealed class OrganizationDeletionCoordinator(IdentityDbContext db, TimeProvider timeProvider, string journalPath,
-    IdentityDbContext? accountDb = null)
+    IdentityDbContext? accountDb = null, OrganizationImagePurge? imageCleanup = null)
 {
     private readonly LocalDeletionJournal journal = new(journalPath);
     private readonly OrganizationDeletionStore store = new(db, timeProvider);
@@ -58,6 +60,33 @@ internal sealed class OrganizationDeletionCoordinator(IdentityDbContext db, Time
         return await IsPurgeSafeLockedAsync(cancellationToken);
     }
 
+    /// <summary>Replays a journaled organization purge whose image reservation is still present.</summary>
+    /// <param name="operationId">The existing durable operation identifier.</param>
+    /// <param name="organizationId">The reserved organization.</param>
+    /// <param name="expectedVersion">The archived organization's observed version.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task completed after cleanup, deletion, and journal commit.</returns>
+    internal async Task ResumeImagePurgeAsync(Guid operationId, Guid organizationId, long expectedVersion,
+        CancellationToken cancellationToken)
+    {
+        if (operationId == Guid.Empty || organizationId == Guid.Empty)
+            throw new ArgumentException("Operation and organization identifiers must be nonempty.");
+        if (accountDb is null || imageCleanup is null)
+            throw new InvalidOperationException("Image purge replay requires shared recovery and image cleanup.");
+        EnsureIndependent();
+        using var coordination = await DevelopmentDeletionJournalLock.AcquireAsync(journalPath, cancellationToken);
+        await new DevelopmentDeletionRecoveryGuard(db, accountDb, journalPath)
+            .EnsureSafeForOrganizationImageReplayLockedAsync(operationId, cancellationToken);
+        var operation = journal.Read().Single(x => x.OperationId == operationId);
+        if (operation.ResourceId != organizationId)
+            throw new InvalidOperationException("The organization image purge target conflicts with the journal.");
+        if (!await imageCleanup.PrepareAsync(organizationId, expectedVersion, operationId, timeProvider.GetUtcNow(), cancellationToken))
+            throw new InvalidOperationException("The organization image purge is no longer eligible.");
+        if (!await store.DeleteAsync(organizationId, expectedVersion, operationId, cancellationToken))
+            throw new InvalidOperationException("The reserved organization purge could not be completed.");
+        journal.Commit(operationId, "organization", organizationId);
+    }
+
     private async Task<OrganizationPurgeResult> DeleteCoreAsync(
         Guid operationId, Guid organizationId, long expectedVersion, bool allowBlockedPending, CancellationToken cancellationToken)
     {
@@ -84,8 +113,16 @@ internal sealed class OrganizationDeletionCoordinator(IdentityDbContext db, Time
 
         cancellationToken.ThrowIfCancellationRequested();
         journal.Begin(operationId, "organization", organizationId);
+        if (imageCleanup is not null &&
+            !await imageCleanup.PrepareAsync(organizationId, expectedVersion, operationId, timeProvider.GetUtcNow(), cancellationToken))
+        {
+            journal.Cancel(operationId, "organization", organizationId);
+            return OrganizationPurgeResult.NotEligible;
+        }
         if (!await store.DeleteAsync(organizationId, expectedVersion, operationId, cancellationToken))
         {
+            if (imageCleanup is not null)
+                throw new InvalidOperationException("The reserved organization purge could not be completed.");
             journal.Cancel(operationId, "organization", organizationId);
             return OrganizationPurgeResult.NotEligible;
         }
@@ -118,6 +155,12 @@ internal sealed class OrganizationDeletionCoordinator(IdentityDbContext db, Time
             if (!operations.TryGetValue(marker.OperationId, out var operation) || operation.Kind != "organization" ||
                 operation.ResourceId != marker.OrganizationId || operation.Phase is not ("pending" or "committed"))
                 throw new InvalidOperationException("The database contains an operation missing from the journal.");
+        }
+        foreach (var intent in await store.ListImagePurgeIntentsAsync(cancellationToken))
+        {
+            if (!operations.TryGetValue(intent.OperationId, out var operation) || operation.Kind != "organization" ||
+                operation.ResourceId != intent.OrganizationId || operation.Phase != "pending")
+                throw new InvalidOperationException("An image purge reservation conflicts with the journal.");
         }
         foreach (var operation in operations.Values)
         {

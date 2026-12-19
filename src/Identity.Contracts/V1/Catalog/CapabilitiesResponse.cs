@@ -8,5 +8,7 @@ namespace Identity.Contracts.V1.Catalog;
 /// <param name="DisplayName">Whether account display-name management is enabled.</param>
 /// <param name="ManagedVerification">Whether managed verification endpoints are enabled.</param>
 /// <param name="OrganizationDescriptions">Whether organization descriptions are supported.</param>
+/// <param name="Images">Whether profile photos and organization logos are available.</param>
 public sealed record CapabilitiesResponse(bool InvitationsEnabled, bool AccountDeletion = false, bool OrganizationDeletion = false,
-    bool SsoSetup = false, bool DisplayName = false, bool ManagedVerification = false, bool OrganizationDescriptions = false);
+    bool SsoSetup = false, bool DisplayName = false, bool ManagedVerification = false, bool OrganizationDescriptions = false,
+    bool Images = false);
