@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { StrictMode } from 'react'
@@ -48,7 +48,7 @@ it('automatically requests a managed invitation email once with its invitation c
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/v1/me/verification-handoff', expect.objectContaining({
     method: 'POST', body: JSON.stringify({ invitation: 'invitation-secret' }),
   })))
-  expect(await screen.findByText(/delivery is not guaranteed/i)).toBeTruthy()
+  expect(await screen.findByText(/your verification email has been requested/i)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Resend verification email' }))
   await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/v1/me/verification-handoff')).toHaveLength(2))
   expect(fetchMock.mock.calls.at(-1)?.[1]?.body).toBe(JSON.stringify({ invitation: 'invitation-secret' }))
@@ -88,7 +88,7 @@ it('requests a managed verification email without sending identity fields or cla
   const fetchMock = mockManagedFetch(async () => new Response(null, { status: 202 }))
   renderHelp()
   fireEvent.click(await screen.findByRole('button', { name: 'Request another email' }))
-  expect(await screen.findByText(/delivery is not guaranteed/i)).toBeTruthy()
+  expect(await screen.findByText(/your verification email has been requested/i)).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/v1/me/verification-handoff', expect.objectContaining({
     method: 'POST', headers: { Authorization: 'Bearer access-token', 'Content-Type': 'application/json' },
     body: JSON.stringify({ invitation: null }),
@@ -115,7 +115,7 @@ it('shows the server retry countdown and enables resend when it ends', async () 
   renderHelp()
   const button = await screen.findByRole('button', { name: 'Request another email' })
   fireEvent.click(button)
-  expect((await screen.findByRole('status')).textContent).toBe('Try again in 0:01.')
+  expect(await screen.findByText('Try again in 0:01.')).toBeTruthy()
   expect(button.hasAttribute('disabled')).toBe(true)
   clock.mockRestore()
   await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false), { timeout: 3000 })
@@ -156,7 +156,7 @@ it('offers sign-in recovery when the verification email request is unauthorized'
 
 it('tells a new user to open the verification email and contact support when resend is disabled', () => {
   renderSignup()
-  expect(screen.getByText(/check your inbox for a verification link/i)).toBeTruthy()
+  expect(screen.getByText(/open the verification link in your email/i)).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Resend verification email' })).toBeNull()
   expect(screen.getByText(/contact support for help verifying your email/i)).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Sign up with a different email' })).toBeTruthy()
@@ -173,8 +173,90 @@ it('resends a verification email from signup without claiming delivery', async (
   const fetchMock = mockManagedFetch(async () => new Response(null, { status: 202 }))
   renderSignup('person@example.test')
   fireEvent.click(await screen.findByRole('button', { name: 'Resend verification email' }))
-  expect(await screen.findByText(/delivery is not guaranteed/i)).toBeTruthy()
+  expect(await screen.findByText(/your verification email has been requested/i)).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
   expect(fetchMock).toHaveBeenCalledWith('/v1/me/verification-handoff', expect.objectContaining({ method: 'POST' }))
+})
+
+it('shows progress until an automatic email request is accepted', async () => {
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  auth.user = { sub: 'new-user' }
+  sessionStorage.clear()
+  let finish: ((response: Response) => void) | undefined
+  mockManagedFetch(() => new Promise((resolve) => { finish = resolve }))
+  renderSignup('person@example.test')
+
+  expect(screen.getByRole('status').textContent).toMatch(/checking whether verification email is available/i)
+  expect(await screen.findByText(/requesting your verification email/i)).toBeTruthy()
+  expect(screen.queryByText(/your verification email has been requested/i)).toBeNull()
+  await act(async () => finish?.(new Response(null, { status: 202 })))
+  expect(await screen.findByText(/your verification email has been requested/i)).toBeTruthy()
+})
+
+it('does not claim a new request when a recent automatic request was already made', async () => {
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  auth.user = { sub: 'new-user' }
+  sessionStorage.clear()
+  sessionStorage.setItem('identity.verification-email-request', JSON.stringify({
+    context: JSON.stringify(['new-user', null]), expires: Date.now() + 60_000,
+  }))
+  const fetchMock = mockManagedFetch(async () => new Response(null, { status: 202 }))
+  renderSignup()
+
+  await screen.findByRole('button', { name: 'Resend verification email' })
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  expect(fetchMock.mock.calls.every(([url]) => url === '/v1/capabilities')).toBe(true)
+})
+
+it('retains the accepted confirmation when verification is remounted without requesting another email', async () => {
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  auth.user = { sub: 'new-user' }
+  sessionStorage.clear()
+  const fetchMock = mockManagedFetch(async () => new Response(null, { status: 202 }))
+  const page = <QueryClientProvider client={new QueryClient()}><MemoryRouter>
+    <VerificationHelp action="creating your account" signup />
+  </MemoryRouter></QueryClientProvider>
+  const { unmount } = render(page)
+
+  expect(await screen.findByText(/your verification email has been requested/i)).toBeTruthy()
+  unmount()
+  render(page)
+  expect(await screen.findByText(/your verification email has been requested/i)).toBeTruthy()
+  expect(fetchMock.mock.calls.filter(([url]) => url === '/v1/me/verification-handoff')).toHaveLength(1)
+})
+
+it('does not restore an earlier confirmation after a resend fails', async () => {
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  auth.user = { sub: 'new-user' }
+  sessionStorage.clear()
+  let requests = 0
+  mockManagedFetch(async () => new Response(null, { status: ++requests === 1 ? 202 : 503 }))
+  const page = <QueryClientProvider client={new QueryClient()}><MemoryRouter>
+    <VerificationHelp action="creating your account" signup />
+  </MemoryRouter></QueryClientProvider>
+  const { unmount } = render(page)
+
+  await screen.findByText(/your verification email has been requested/i)
+  fireEvent.click(screen.getByRole('button', { name: 'Resend verification email' }))
+  await screen.findByText(/verification email requests are currently unavailable/i)
+  unmount()
+  render(page)
+  await screen.findByRole('button', { name: 'Resend verification email' })
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  expect(screen.queryByText(/your verification email has been requested/i)).toBeNull()
+  expect(requests).toBe(2)
+})
+
+it('replaces automatic request progress with an error when delivery is unavailable', async () => {
+  vi.stubEnv('VITE_MANAGED_VERIFICATION_ENABLED', 'true')
+  auth.user = { sub: 'new-user' }
+  sessionStorage.clear()
+  mockManagedFetch(async () => new Response(null, { status: 503 }))
+  renderSignup()
+
+  expect(await screen.findByText(/verification email requests are currently unavailable/i)).toBeTruthy()
+  expect(screen.queryByText(/requesting your verification email/i)).toBeNull()
+  expect(screen.queryByText(/your verification email has been requested/i)).toBeNull()
 })
 
 it('hides resend and offers support when the API capability is disabled', async () => {

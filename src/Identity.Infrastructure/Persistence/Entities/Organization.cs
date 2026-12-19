@@ -9,6 +9,9 @@ public sealed class Organization
     /// <summary>Gets or sets the organization name.</summary>
     public string Name { get; set; } = null!;
 
+    /// <summary>Gets or sets the optional description.</summary>
+    public string? Description { get; set; }
+
     /// <summary>Gets or sets the organization status.</summary>
     public string Status { get; set; } = null!;
 

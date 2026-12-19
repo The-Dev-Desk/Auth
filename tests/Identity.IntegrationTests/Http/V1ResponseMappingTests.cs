@@ -45,21 +45,55 @@ public sealed class V1ResponseMappingTests
             new OnboardingResult(user, organization, membership).ToResponse());
         AssertJson(new { organizationId = organization, membershipId = membership, version = 9L },
             new CreatedOrganization(organization, membership, 9).ToResponse());
-        AssertJson(new { id = organization, name = "Organization", version = 9L },
+        AssertJson(new { id = organization, name = "Organization", version = 9L, description = (string?)null },
             new OrganizationDetails(organization, "Organization", 9).ToResponse());
         AssertJson(new { id = user, email = "user@example.invalid", ownsOrganization = false },
             new CurrentUserDetails(user, "user@example.invalid", false).ToResponse());
-        AssertJson(new { id = organization, name = "Organization", membershipId = membership, role = "Owner" },
+        AssertJson(new { id = organization, name = "Organization", membershipId = membership, role = "Owner", description = (string?)null, membershipVersion = (long?)null },
             new CurrentUserOrganizationDetails(organization, "Organization", membership, "Owner").ToResponse());
         AssertJson(new { id = user, email = "user@example.invalid", status = "active", version = 4L },
             new TenantUserDetails(user, "user@example.invalid", "active", 4).ToResponse());
         AssertJson(new { id = membership, userId = user, role = "User", isActive = true, version = 4L },
             new MembershipDetails(membership, user, "User", true, 4).ToResponse());
-        AssertJson(new { id = membership, actorType = "user", actorId = "actor", action = "changed", targetType = "user", targetId = "target", occurredAt = timestamp, reason = (string?)null, correlationId = "correlation" },
+        AssertJson(new { id = membership, actorType = "user", actorId = "actor", action = "changed", targetType = "user", targetId = "target", occurredAt = timestamp, reason = (string?)null, correlationId = "correlation", actorEmail = (string?)null, affectedEmail = (string?)null },
             new AuditRecordDetails(membership, "user", "actor", "changed", "user", "target", timestamp, null, "correlation").ToResponse());
         AssertJson(new { id = membership, code = "Owner", permissions = ExpectedRolePermissions },
             new RoleDetails(membership, "Owner", ["read", "write"]).ToResponse());
         AssertJson(new { id = membership, code = "read" }, new PermissionDetails(membership, "read").ToResponse());
+    }
+
+    /// <summary>Maps the current membership version for safe self-removal.</summary>
+    [Fact]
+    public void CurrentOrganizationMappingIncludesMembershipVersion()
+    {
+        var organization = Guid.NewGuid();
+        var membership = Guid.NewGuid();
+        AssertJson(new { id = organization, name = "Organization", membershipId = membership, role = "Member", description = (string?)null, membershipVersion = 7L },
+            new CurrentUserOrganizationDetails(organization, "Organization", membership, "Member", MembershipVersion: 7).ToResponse());
+    }
+
+    /// <summary>Maps the optional current-person labels on audit responses.</summary>
+    [Fact]
+    public void AuditMappingIncludesCurrentPeople()
+    {
+        var id = Guid.NewGuid();
+        var timestamp = DateTimeOffset.UtcNow;
+        var record = new AuditRecordDetails(id, "user", "actor", "membership.created", "membership", "target",
+            timestamp, null, "correlation", "actor@example.invalid", "affected@example.invalid");
+        AssertJson(new
+        {
+            id,
+            actorType = "user",
+            actorId = "actor",
+            action = "membership.created",
+            targetType = "membership",
+            targetId = "target",
+            occurredAt = timestamp,
+            reason = (string?)null,
+            correlationId = "correlation",
+            actorEmail = "actor@example.invalid",
+            affectedEmail = "affected@example.invalid"
+        }, record.ToResponse());
     }
 
     /// <summary>Serializes and compares expected and actual values using the version-one JSON settings.</summary>

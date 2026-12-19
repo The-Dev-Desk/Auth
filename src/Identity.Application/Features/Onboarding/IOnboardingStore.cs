@@ -11,6 +11,7 @@ public interface IOnboardingStore
     /// <param name="idempotencyKey">The key identifying this request.</param>
     /// <param name="correlationId">The audit correlation identifier.</param>
     /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="description">The optional organization description.</param>
     /// <returns>The created or replayed onboarding result.</returns>
-    Task<OnboardingResult> CreateAsync(IdentityProfile profile, string organizationName, string idempotencyKey, string correlationId, CancellationToken cancellationToken);
+    Task<OnboardingResult> CreateAsync(IdentityProfile profile, string organizationName, string idempotencyKey, string correlationId, CancellationToken cancellationToken, string? description = null);
 }

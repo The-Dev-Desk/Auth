@@ -26,6 +26,37 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     ];
     private static readonly int[] DuplicateKeyErrorNumbers = [2601, 2627];
 
+    /// <summary>Initializes existing active accounts from email without restoring deleted profile data.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Fact]
+    public async Task DisplayNameMigrationBackfillsActiveAccounts()
+    {
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            InitialCatalog = $"IdentityDisplayNames_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var db = new IdentityDbContext(options);
+        try
+        {
+            var migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync("20261218093640_AddOrganizationDescriptions");
+            var active = Guid.NewGuid();
+            var disabled = Guid.NewGuid();
+            const string email = "active@example.invalid";
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateStandaloneUser @UserId={active}, @Email={email}, @NormalizedEmail={"ACTIVE@EXAMPLE.INVALID"};
+                INSERT dbo.Users (Id, Status, Email, NormalizedEmail) VALUES ({disabled}, N'disabled', N'', N'');
+                """);
+            await migrator.MigrateAsync();
+            Assert.Equal(email, await db.Users.Where(user => user.Id == active).Select(user => user.DisplayName).SingleAsync());
+            Assert.Null(await db.Users.Where(user => user.Id == disabled).Select(user => user.DisplayName).SingleAsync());
+        }
+        finally { await db.Database.EnsureDeletedAsync(); }
+    }
+
     /// <summary>Verifies that the migrated baseline contains exactly the expected application tables.</summary>
     /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
@@ -625,10 +656,16 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 EXEC dbo.usp_CreateUserAndOrganization @UserId={owner}, @Email={ownerEmail},
                     @NormalizedEmail={ownerEmail.ToUpperInvariant()}, @OrganizationId={organization},
-                    @OrganizationName={"Test"}, @MembershipId={Guid.NewGuid()};
+                    @OrganizationName={"Test"}, @MembershipId={Guid.NewGuid()}, @Description={"Protected description"};
                 EXEC dbo.usp_CreateUserAndMembership @UserId={member}, @Email={memberEmail},
                     @NormalizedEmail={memberEmail.ToUpperInvariant()}, @OrganizationId={organization},
                     @MembershipId={membership}, @RoleCode={RoleCodes.Member};
+                """);
+            var descriptionError = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync("20261218022118_OrganizationRolesV2"));
+            Assert.Equal(51222, descriptionError.Number);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_UpdateOrganization @OrganizationId={organization}, @ExpectedVersion={0L},
+                    @Name={"Test"}, @Archive={false}, @Description={null}, @UpdateDescription={true};
                 """);
             var error = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync("20261218010000_StandaloneAccountCreation"));
             Assert.Equal(51221, error.Number);
@@ -714,13 +751,13 @@ public sealed class DatabaseTests(DatabaseFixture fixture)
     {
         await using var context = fixture.CreateContext();
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
-        Assert.Equal(22, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(23, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.False(context.Database.HasPendingModelChanges());
 
         var expected = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             ["Users"] = ["Id", "Status", "Email", "NormalizedEmail", "InvariantRevision"],
-            ["Organizations"] = ["Id", "Name", "Status", "ArchivedAt", "OwnerUserId", "Version", "InvariantRevision"],
+            ["Organizations"] = ["Id", "Name", "Description", "Status", "ArchivedAt", "OwnerUserId", "Version", "InvariantRevision"],
             ["Memberships"] = ["Id", "OrganizationId", "UserId", "RoleCode", "IsActive", "Version"],
             ["Roles"] = ["Id", "Code"]
         };

@@ -22,72 +22,54 @@ internal static class CurrentUserEndpoints
     {
         var group = app.MapGroup("/v1/me")
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme });
-        group.MapGet("", GetAsync).Produces<CurrentUserResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404);
+        group.MapGet("", GetAsync).RequireRateLimiting(IamHosting.ReadRateLimit)
+            .Produces<CurrentUserResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404).ProducesProblem(429);
         group.MapPost("/registration", RegisterAsync)
             .RequireRateLimiting(IamHosting.OnboardingRateLimit)
             .WithSummary("Create or retrieve the verified current account")
             .Produces<CurrentUserResponse>().ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(409)
             .ProducesProblem(429).ProducesProblem(503);
         group.MapGet("/display-name", GetDisplayNameAsync)
-            .RequireRateLimiting(IamHosting.OnboardingRateLimit)
+            .RequireRateLimiting(IamHosting.ReadRateLimit)
             .WithSummary("Get the current user's display name")
-            .Produces<DisplayNameResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404).ProducesProblem(429).ProducesProblem(503);
+            .Produces<DisplayNameResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404).ProducesProblem(429);
         group.MapPut("/display-name", UpdateDisplayNameAsync)
             .RequireRateLimiting(IamHosting.OnboardingRateLimit)
             .WithSummary("Update the current user's display name")
             .Produces<DisplayNameResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404).ProducesProblem(413)
-            .ProducesProblem(415).ProducesProblem(429).ProducesProblem(503);
+            .ProducesProblem(415).ProducesProblem(429);
         group.MapGet("/organizations", OrganizationsAsync).DescribePagination("name")
-            .Produces<CurrentUserOrganizationsResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404);
+            .RequireRateLimiting(IamHosting.ReadRateLimit)
+            .Produces<CurrentUserOrganizationsResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404).ProducesProblem(429);
         group.MapGet("/organizations/{organizationId:guid}", OrganizationAsync)
+            .RequireRateLimiting(IamHosting.ReadRateLimit)
             .WithSummary("Find an organization accessible to the current user")
-            .Produces<CurrentUserOrganization>().ProducesProblem(400).Produces(401).ProducesProblem(404);
+            .Produces<CurrentUserOrganization>().ProducesProblem(400).Produces(401).ProducesProblem(404).ProducesProblem(429);
         group.MapGet("/archived-organizations", ArchivedOrganizationsAsync).DescribePagination()
+            .RequireRateLimiting(IamHosting.ReadRateLimit)
             .WithSummary("List archived organizations owned by the current user")
-            .Produces<ArchivedOrganizationsResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404);
+            .Produces<ArchivedOrganizationsResponse>().ProducesProblem(400).Produces(401).ProducesProblem(404).ProducesProblem(429);
     }
 
     private static async Task<IResult> GetDisplayNameAsync(HttpContext context, ICurrentUserStore store,
-        IConfiguration configuration, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
-        return await AccessDisplayNameAsync(context, store, configuration, null, cancellationToken);
+        context.Response.Headers.CacheControl = "no-store";
+        var user = await store.FindAsync(context.User.FindFirst("iss")!.Value, context.User.FindFirst("sub")!.Value, cancellationToken);
+        return user is null ? NotFound() : Results.Ok(new DisplayNameResponse(user.DisplayName));
     }
 
     private static async Task<IResult> UpdateDisplayNameAsync(HttpContext context, UpdateDisplayNameRequest request,
-        ICurrentUserStore store, IConfiguration configuration, CancellationToken cancellationToken)
+        ICurrentUserStore store, CancellationToken cancellationToken)
     {
         context.Response.Headers.CacheControl = "no-store";
         var name = request.DisplayName?.Trim();
         if (string.IsNullOrEmpty(name) || name.Length > 100 || name.Any(char.IsControl))
             return ApiProblems.Create(400, "invalid-display-name", "Enter a display name of 1 to 100 characters without control characters");
-        return await AccessDisplayNameAsync(context, store, configuration, name, cancellationToken);
-    }
-
-    private static async Task<IResult> AccessDisplayNameAsync(HttpContext context, ICurrentUserStore store,
-        IConfiguration configuration, string? displayName, CancellationToken cancellationToken)
-    {
-        context.Response.Headers.CacheControl = "no-store";
-        if (!configuration.GetValue<bool>("Iam:DisplayNameEnabled"))
-            return ApiProblems.Create(503, "display-name-unavailable", "Display name settings are unavailable");
         var issuer = context.User.FindFirst("iss")!.Value;
         var subject = context.User.FindFirst("sub")!.Value;
-        if (await store.FindAsync(issuer, subject, cancellationToken) is null)
-            return NotFound();
-        try
-        {
-            var provider = context.RequestServices.GetRequiredService<IDisplayNameProvider>();
-            if (displayName is not null)
-            {
-                await provider.SetDisplayNameAsync(issuer, subject, displayName, cancellationToken);
-                return Results.Ok(new DisplayNameResponse(displayName));
-            }
-            return Results.Ok(new DisplayNameResponse(await provider.GetDisplayNameAsync(issuer, subject, cancellationToken)));
-        }
-        catch (IdentityProviderUnavailableException)
-        {
-            context.Response.Headers.RetryAfter = "30";
-            return ApiProblems.Create(503, "identity-provider-unavailable", "Identity provider unavailable");
-        }
+        return await store.UpdateDisplayNameAsync(issuer, subject, name, cancellationToken)
+            ? Results.Ok(new DisplayNameResponse(name)) : NotFound();
     }
 
     private static async Task<IResult> RegisterAsync(HttpContext context, AccountRegistrationService service,

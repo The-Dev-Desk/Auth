@@ -24,6 +24,7 @@ using Identity.Infrastructure.Persistence.Onboarding;
 using Identity.Infrastructure.Persistence.Operations;
 using Identity.Infrastructure.Persistence.Organizations;
 using Identity.Infrastructure.Persistence.Organizations.Update;
+using Identity.Infrastructure.Persistence.Users;
 using Identity.Infrastructure.Persistence.ProviderLogs;
 using Identity.Infrastructure.Security;
 using Microsoft.Data.SqlClient;
@@ -107,6 +108,7 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
                 var accepted = await new AcceptInvitationService(new TestIdentityProvider(invitee), new InvitationAcceptanceStore(api, TimeProvider.System), TimeProvider.System)
                     .AcceptAsync(invitee.Issuer, invitee.Subject, InvitationToken.Encode(accept.Invitation.Id, tokenBytes), "test", true);
                 Assert.Equal(InvitationAcceptanceStatus.Accepted, accepted.Status);
+                Assert.Equal(invitee.Email, (await new CurrentUserStore(api).FindAsync(invitee.Issuer, invitee.Subject, CancellationToken.None))!.DisplayName);
             }
             finally { CryptographicOperations.ZeroMemory(tokenBytes); }
 
@@ -151,6 +153,11 @@ public sealed class DatabaseRuntimeRoleTests(DatabaseFixture fixture)
             var profile = new IdentityProfile("https://issuer.example.invalid/", Guid.NewGuid().ToString(), $"{Guid.NewGuid():N}@example.invalid", true, "User");
             var result = await new OnboardingStore(db, TimeProvider.System).CreateAsync(profile, "Owner", "onboarding", "test", CancellationToken.None);
             db.ChangeTracker.Clear();
+            var userStore = new CurrentUserStore(db);
+            Assert.Equal(profile.Email, (await userStore.FindAsync(profile.Issuer, profile.Subject, CancellationToken.None))!.DisplayName);
+            Assert.True(await userStore.UpdateDisplayNameAsync(profile.Issuer, profile.Subject, "New name", CancellationToken.None));
+            Assert.Equal("New name", (await userStore.FindAsync(profile.Issuer, profile.Subject, CancellationToken.None))!.DisplayName);
+            Assert.False(await userStore.UpdateDisplayNameAsync(profile.Issuer, "unknown", "Other", CancellationToken.None));
             Assert.Equal(OrganizationUpdateStatus.Updated, (await new UpdateOrganizationService(new OrganizationUpdateStore(db, TimeProvider.System))
                 .RenameAsync(profile.Issuer, profile.Subject, result.OrganizationId, "Updated", 0, "test", CancellationToken.None)).Status);
             foreach (var sql in new[]

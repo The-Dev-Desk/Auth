@@ -10,7 +10,8 @@ public interface IOrganizationCreationStore
     /// <param name="idempotencyKey">The key identifying this request.</param>
     /// <param name="correlationId">The audit correlation identifier.</param>
     /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="description">The optional organization description.</param>
     /// <returns>The creation result.</returns>
     Task<OrganizationCreationResult> CreateAsync(string issuer, string subject, string name, string idempotencyKey,
-        string correlationId, CancellationToken cancellationToken);
+        string correlationId, CancellationToken cancellationToken, string? description = null);
 }

@@ -5,6 +5,7 @@ using Identity.Application.Features.Organizations;
 using Identity.Application.Features.Organizations.Create;
 using Identity.Contracts.V1.Organizations;
 using Identity.Domain;
+using Identity.Domain.Organizations;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -22,16 +23,23 @@ internal static class OrganizationEndpoints
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
             .RequireRateLimiting(IamHosting.OnboardingRateLimit)
             .AddEndpointFilter(new RequireTenantMfaFilter())
-            .WithMetadata(new RequestSizeLimitAttribute(4096))
+            .WithMetadata(new RequestSizeLimitAttribute(16384))
             .DescribeIdempotencyKey()
             .Produces<CreateOrganizationResponse>().Produces<CreateOrganizationResponse>(StatusCodes.Status201Created).DescribeVersionResponse("200", "201")
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)
             .Produces(413).Produces(415).ProducesProblem(429);
         app.MapGet("/v1/organizations/{organizationId:guid}", GetAsync)
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
-            .RequireRateLimiting(IamHosting.OnboardingRateLimit)
+            .RequireRateLimiting(IamHosting.ReadRateLimit)
             .AddEndpointFilter(new TenantAuthorizationFilter(PermissionCodes.Tenant.OrganizationRead))
             .DescribeTenantHeader().Produces<OrganizationResponse>().DescribeVersionResponse("200")
+            .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
+        app.MapGet("/v1/organizations/{organizationId:guid}/member-count", MemberCountAsync)
+            .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
+            .RequireRateLimiting(IamHosting.ReadRateLimit)
+            .AddEndpointFilter(new TenantAuthorizationFilter(PermissionCodes.Tenant.OrganizationRead))
+            .WithSummary("Get the number of active organization members")
+            .DescribeTenantHeader().Produces<OrganizationMemberCountResponse>()
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
     }
 
@@ -45,12 +53,14 @@ internal static class OrganizationEndpoints
 
         if (!RequestValidation.IsValidOrganizationName(request.OrganizationName))
             return ApiProblems.Create(400, "invalid-organization-name", "Invalid organization name");
+        if (!OrganizationDescriptionRules.IsValid(request.Description))
+            return ApiProblems.Create(400, "invalid-organization-description", "Invalid organization description");
 
         OrganizationCreationResult result;
         try
         {
             result = await service.CreateAsync(TenantHttp.Issuer(context), TenantHttp.Subject(context),
-                request.OrganizationName, key!, TenantHttp.Correlation(context), cancellationToken);
+                request.OrganizationName, key!, TenantHttp.Correlation(context), cancellationToken, request.Description);
         }
         catch (OrganizationCreationAttemptException)
         {
@@ -75,5 +85,12 @@ internal static class OrganizationEndpoints
     {
         var organization = await reader.FindAsync(organizationId, cancellationToken);
         return organization is null ? ApiProblems.Inaccessible() : TenantHttp.Versioned(context, organization.Version, organization.ToResponse());
+    }
+
+    private static async Task<IResult> MemberCountAsync(HttpContext context, Guid organizationId, IOrganizationReader reader,
+        CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        return Results.Ok(new OrganizationMemberCountResponse(await reader.CountMembersAsync(organizationId, cancellationToken)));
     }
 }

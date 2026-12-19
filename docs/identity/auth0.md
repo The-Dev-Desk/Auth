@@ -304,32 +304,11 @@ Create a separate **Machine to Machine application**, authorize it for the **Aut
 
 A machine-to-machine token is used internally for profile lookup; it is not a substitute for the human bearer token required by administrative workflows.
 
-#### Optional display-name settings
+#### Display-name settings
 
-Display-name editing is disabled by default. To enable it, first review the
-security impact: Auth0's `update:users` Management API permission is
-tenant-wide and can update much more than a display name. A separate
-machine-to-machine client limits credential sharing, **not** the permission's
-tenant-wide reach. Use separate Auth0 tenants where that boundary is needed.
-Do not grant write access to the existing profile-read client.
-
-Create a separate Management API machine-to-machine client with `read:users`
-and `update:users`. Supply its ID and secret through secure server configuration
-as `Iam:DisplayNameAuth0ClientId` and `Iam:DisplayNameAuth0ClientSecret`, and
-set `Iam:DisplayNameEnabled=true`. Never place the secret in the SPA or source
-control. Verify the granted scopes, provider responses, and supported
-database, social, and enterprise connections in a non-production tenant before
-enabling this capability for users.
-
-The API derives the target from the authenticated issuer and subject and
-reads/writes only the `identity_display_name` property of Auth0 `user_metadata`.
-Auth0 merges metadata at its first level, so unrelated top-level metadata is
-not replaced. This value is separate from upstream-synchronized root profile
-attributes; no connection synchronization change is required. Names are not
-stored in the application database, updates are last-write-wins, and provider
-errors are surfaced. Review other applications' use of this metadata key before
-enabling the feature. Setting a name is optional and is not part of invitation
-acceptance or signup.
+The application database stores the display name, initially the account's email.
+Users can change it in My profile. It is not synchronized to Auth0 and does not
+require an Auth0 user-write permission or signup-page customization.
 
 #### Invitation account guidance
 
@@ -386,7 +365,7 @@ and back up the shared template before changing it, include each intended SPA
 client explicitly, and test the login, signup, MFA and consent screens in each
 environment. The application does not deploy this template automatically.
 
-#### Optional managed verification handoff
+## Optional managed verification handoff
 
 The managed flow is disabled by default and requires coordinated API, SPA,
 Auth0, and SendGrid configuration. It sends a branded verification email from

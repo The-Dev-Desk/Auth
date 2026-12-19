@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using Identity.Application.Features.Organizations.Create;
 using Identity.Infrastructure.Persistence.Auditing;
 using Identity.Infrastructure.Persistence.Concurrency;
@@ -19,7 +17,7 @@ internal sealed class OrganizationCreationStore(IdentityDbContext db, TimeProvid
 
     /// <inheritdoc />
     public async Task<OrganizationCreationResult> CreateAsync(string issuer, string subject, string name, string idempotencyKey,
-        string correlationId, CancellationToken cancellationToken)
+        string correlationId, CancellationToken cancellationToken, string? description = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await CoreLock.AcquireAsync(db, cancellationToken);
@@ -32,9 +30,9 @@ internal sealed class OrganizationCreationStore(IdentityDbContext db, TimeProvid
             return new(OrganizationCreationStatus.Inaccessible);
 
         var principalHash = IdempotencyHash.ForPrincipal(issuer, subject);
-        var requestHash = SHA256.HashData(Encoding.UTF8.GetBytes(name));
+        var requestHash = OrganizationCreationAttempts.HashRequest(name, description);
         var attemptExpiry = await OrganizationCreationAttempts.ValidateAsync(db, principalHash, idempotencyKey,
-            name, false, timeProvider.GetUtcNow(), cancellationToken);
+            name, description, false, timeProvider.GetUtcNow(), cancellationToken);
         var existing = await IdempotencyRecords.FindAsync(db, principalHash, Operation, idempotencyKey, cancellationToken);
         if (existing is not null)
         {
@@ -51,7 +49,7 @@ internal sealed class OrganizationCreationStore(IdentityDbContext db, TimeProvid
         var result = new CreatedOrganization(organizationId, membershipId, 0);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             EXEC dbo.usp_CreateOrganization @UserId={userId.Value}, @OrganizationId={organizationId},
-                @OrganizationName={name}, @MembershipId={membershipId};
+                @OrganizationName={name}, @MembershipId={membershipId}, @Description={description};
             """, cancellationToken);
         var now = timeProvider.GetUtcNow();
         var receipt = IdempotencyRecords.Create(principalHash, Operation, idempotencyKey, requestHash, result, now);

@@ -26,7 +26,7 @@ internal sealed class OrganizationCreationAttemptStore(IdentityDbContext db, Tim
     }
 
     /// <inheritdoc />
-    public async Task<OrganizationCreationAttemptStartResult> StartAsync(string issuer, string subject, string name, CancellationToken cancellationToken)
+    public async Task<OrganizationCreationAttemptStartResult> StartAsync(string issuer, string subject, string name, CancellationToken cancellationToken, string? description = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await CoreLock.AcquireAsync(db, cancellationToken);
@@ -43,7 +43,7 @@ internal sealed class OrganizationCreationAttemptStore(IdentityDbContext db, Tim
         var registered = await db.Set<ExternalIdentity>().AnyAsync(
             x => x.Issuer == issuer && x.Subject == subject, cancellationToken);
         var attempt = new OrganizationCreationAttempt(
-            OrganizationCreationAttempts.Prefix + Guid.NewGuid().ToString("N"), name, !registered, now.AddDays(30));
+            OrganizationCreationAttempts.Prefix + Guid.NewGuid().ToString("N"), name, !registered, now.AddDays(30), Description: description);
         db.Add(OrganizationCreationAttempts.Create(principal, attempt, now));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

@@ -235,8 +235,6 @@ The API and worker are separate hosts: configure each independently. Feature fla
 | `Iam:Issuer`, `Iam:Audience` | Exact trusted Auth0 issuer and API Identifier |
 | `Iam:Auth0ManagementIssuer` | Canonical Auth0 tenant HTTPS origin for the Management API audience; omit when it matches `Iam:Issuer` |
 | `Iam:Auth0ClientId`, `Iam:Auth0ClientSecret` | Server-only Management API profile-read credentials |
-| `Iam:DisplayNameEnabled` | Enables optional display-name settings; defaults to `false` |
-| `Iam:DisplayNameAuth0ClientId`, `Iam:DisplayNameAuth0ClientSecret` | Separate server-only Management API credentials for display-name settings; see [Auth0 setup and security implications](auth0.md#optional-display-name-settings) |
 | `Iam:Auth0InvitationConnection` | Optional exact Auth0 database connection name for invitation account guidance; for Compose, set `Iam__Auth0InvitationConnection` in the host environment |
 | `Iam:ManagedVerificationEnabled` | Enables application-managed verification endpoints; defaults to `false` |
 | `Iam:VerificationSpaOrigin` | Exact HTTPS SPA origin for managed links and ticket returns |
@@ -287,7 +285,7 @@ Use double underscores in environment variables, for example `Iam__Enabled=true`
 - `Iam:CorsOrigins` accepts at most 32 **exact HTTPS origins**, without paths, trailing slashes, wildcards, credentials, query, or fragment. Example: `["https://console.example.com"]`. It applies only to `/v1`, allows GET/POST/PATCH/DELETE and documented headers, exposes ETag/Location/Retry-After/X-Correlation-Id, and does not enable credentialed cookies. CORS is not authorization.
 - `Iam:TrustedProxyNetworks` accepts only the controlled edge's CIDRs; `/0` is prohibited. Forwarded headers are ignored by default. Configure proxies to overwrite untrusted incoming headers and supply symmetric `X-Forwarded-For` and `X-Forwarded-Proto` chains; forwarded host headers are not trusted. Restrict direct access to the backend.
 - `Iam:ForwardLimit` defaults to 1 and permits 1-5 hops. Do not broaden trust merely to make a test request work.
-- The default onboarding and mutation rate limits are per API instance, partitioned by source and authenticated subject. `Iam:AnonymousPermitLimit` and `Iam:AuthenticatedPermitLimit` default to 10 and 20 requests/minute. Separate `Iam:MutationAnonymousPermitLimit` and `Iam:MutationAuthenticatedPermitLimit` have the same defaults. Each accepts 1-10000.
+- The default onboarding and mutation rate limits are per API instance, partitioned by source and authenticated subject. `Iam:AnonymousPermitLimit` and `Iam:AuthenticatedPermitLimit` default to 10 and 20 requests/minute. Separate `Iam:MutationAnonymousPermitLimit` and `Iam:MutationAuthenticatedPermitLimit` have the same defaults. Routine portal reads use a separate budget, configured with `Iam:ReadAnonymousPermitLimit` (default 10) and `Iam:ReadAuthenticatedPermitLimit` (default 120). Each setting accepts 1-10000 requests/minute.
 - An optional SQL-backed limiter adds shared budgets across replicas. It is disabled by default and requires the new migration and a shared secret. See [shared rate-limit operation and rollout](operations.md#shared-rate-limiting) before enabling it. An edge limiter remains necessary for traffic before authentication and for DDoS protection.
 
 ### Optional Auth0 log ingestion

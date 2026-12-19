@@ -19,10 +19,11 @@ public sealed class OnboardingService(IIdentityProvider identityProvider, IOnboa
     /// <param name="idempotencyKey">The key identifying this request.</param>
     /// <param name="correlationId">The audit correlation identifier.</param>
     /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="description">The optional organization description.</param>
     /// <returns>The created or replayed onboarding result.</returns>
     public async Task<OnboardingResult> CreateOrganizationAsync(
         string issuer, string subject, string organizationName, string idempotencyKey, string correlationId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? description = null)
     {
         if (!Uri.TryCreate(issuer, UriKind.Absolute, out var issuerUri) || issuerUri.Scheme != Uri.UriSchemeHttps ||
             !string.IsNullOrEmpty(issuerUri.UserInfo) || Encoding.UTF8.GetByteCount(issuer) > 512)
@@ -39,6 +40,8 @@ public sealed class OnboardingService(IIdentityProvider identityProvider, IOnboa
         {
             throw new ArgumentException("The organization name must contain 1 to 200 non-control characters.", nameof(organizationName));
         }
+        if (!OrganizationDescriptionRules.IsValid(description))
+            throw new ArgumentException("The organization description is invalid.", nameof(description));
 
         if (!RequestIdentifierValidation.IsValidIdempotencyKey(idempotencyKey))
         {
@@ -53,6 +56,7 @@ public sealed class OnboardingService(IIdentityProvider identityProvider, IOnboa
         if (connectionPolicy is not null && !connectionPolicy.IsAllowed(profile))
             throw new InvitationRequiredException();
 
-        return await store.CreateAsync(profile, organizationName.Trim(), idempotencyKey, correlationId, cancellationToken);
+        return await store.CreateAsync(profile, organizationName.Trim(), idempotencyKey, correlationId, cancellationToken,
+            string.IsNullOrWhiteSpace(description) ? null : description.Trim());
     }
 }

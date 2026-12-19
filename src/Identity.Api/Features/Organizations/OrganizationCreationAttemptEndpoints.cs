@@ -3,6 +3,7 @@ using Identity.Api.Http;
 using Identity.Api.Security;
 using Identity.Application.Features.Organizations.Create;
 using Identity.Contracts.V1.Organizations;
+using Identity.Domain.Organizations;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -24,7 +25,7 @@ internal static class OrganizationCreationAttemptEndpoints
             .Produces<OrganizationCreationAttemptResponse>()
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(429);
         group.MapPost("", StartAsync).WithSummary("Start or retrieve an organization creation attempt")
-            .WithMetadata(new RequestSizeLimitAttribute(4096))
+            .WithMetadata(new RequestSizeLimitAttribute(16384))
             .Produces<OrganizationCreationAttemptResponse>().ProducesProblem(400)
             .Produces(401).ProducesProblem(403).Produces(413).Produces(415).ProducesProblem(429);
         group.MapDelete("/{key}", CloseAsync).WithSummary("Acknowledge or cancel an organization creation attempt")
@@ -53,11 +54,14 @@ internal static class OrganizationCreationAttemptEndpoints
         context.Response.Headers.CacheControl = "no-store";
         if (!RequestValidation.IsValidOrganizationName(request.OrganizationName))
             return ApiProblems.Create(400, "invalid-organization-name", "Invalid organization name");
+        if (!OrganizationDescriptionRules.IsValid(request.Description))
+            return ApiProblems.Create(400, "invalid-organization-description", "Invalid organization description");
 
         try
         {
             var result = await store.StartAsync(TenantHttp.Issuer(context), TenantHttp.Subject(context),
-                request.OrganizationName.Trim(), cancellationToken);
+                request.OrganizationName.Trim(), cancellationToken,
+                string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim());
             return Results.Ok(new OrganizationCreationAttemptResponse(result.Attempt, result.Started));
         }
         catch (OrganizationCreationAttemptException)

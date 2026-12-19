@@ -17,5 +17,5 @@ internal static class OrganizationResponseMapping
     /// <param name="value">The organization details.</param>
     /// <returns>The corresponding organization response.</returns>
     internal static OrganizationResponse ToResponse(this OrganizationDetails value) =>
-        new(value.Id, value.Name, value.Version);
+        new(value.Id, value.Name, value.Version, value.Description);
 }

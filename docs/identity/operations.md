@@ -34,6 +34,11 @@ required. Coordinate deployment so old and new application versions do not
 serve traffic against the catalog concurrently. Verify backup, migration,
 runtime permissions, and deployment order in the target environment.
 
+The `RestrictMemberDirectory` migration removes `user.read` and
+`membership.read` from the Member role. Apply it before relying on directory
+privacy; rolling it back restores those grants. Coordinate the API and SPA
+rollout so the member-count endpoint is available to the updated dashboard.
+
 The API, web, worker, and migration images update their OS packages during the build. Rebuild all images regularly with fresh base images and without cached package-update layers (for example, `docker build --pull --no-cache` with the appropriate Dockerfile), then scan and review each resulting image before deploying its digest. Previously built images are not patched automatically.
 
 ### Deployment automation
@@ -204,21 +209,26 @@ availability or a fixed Azure bill.
 
 ### Shared rate limiting
 
-The default in-memory onboarding and mutation limits apply independently on each
+The default in-memory onboarding, mutation, and routine-read limits apply independently on each
 API instance. The optional SQL-backed limiter adds one-minute UTC fixed-window
 budgets shared by all API replicas using the same database. It applies the
-onboarding policy to other `/v1` routes without a recognized policy. Each
+onboarding policy to other `/v1` routes without a recognized policy. Routine
+authenticated reads default to 120 requests per minute; anonymous reads default
+to 10. Set `Iam:ReadAuthenticatedPermitLimit` and `Iam:ReadAnonymousPermitLimit`
+to adjust them. Sensitive onboarding and mutation limits remain separate. Each
 policy has a global budget, a source-address budget, and, for authenticated
 callers with a `sub` claim, a separate subject budget. The source and subject
 budgets use the corresponding anonymous or authenticated policy limit. Requests
-must satisfy every applicable budget; onboarding and mutation are independent.
+must satisfy every applicable budget; all three policies are independent.
 Existing per-instance limits still run first and can reject earlier.
 
 To enable, set `Iam:SharedRateLimitingEnabled=true`, supply
 `Iam:SharedRateLimitHashKey` as a base64-encoded cryptographically random
 32-byte secret, and optionally set `Iam:SharedGlobalPermitLimit` (1-10000,
 default 1000 requests per policy per minute). All replicas must use the same
-secret and all four existing policy limits, as well as the same global limit.
+secret, all six policy limits, and the same global limit. Apply the
+`ReadRateLimitPolicy` database migration before deploying API instances that use
+the read policy. Coordinate the rollout and settings across replicas.
 Supply secrets through the deployment's secret manager, never committed
 configuration or logs. Source addresses and subjects are stored as keyed hashes,
 not plaintext. Expired buckets older than the preceding window are deleted on
@@ -240,6 +250,7 @@ Before enabling, review and apply the new database migration through the
 separately approved migration process, verify the restricted API role can
 execute the procedure, and deploy identical configuration to all replicas.
 The development deployment's migration baseline guard must not be bypassed.
+
 Local tests use two independent in-process hosts and disposable SQL Server;
 they are not an Azure multi-replica or production load test. Each reservation
 serializes on a per-policy SQL lock and adds a database round trip. Measure

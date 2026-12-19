@@ -15,5 +15,9 @@ internal sealed class OrganizationReader(IdentityDbContext db) : IOrganizationRe
     /// <inheritdoc />
     public Task<OrganizationDetails?> FindAsync(Guid organizationId, CancellationToken cancellationToken) =>
         db.Set<Organization>().AsNoTracking().Where(x => x.Id == organizationId && x.Status == "active")
-            .Select(x => new OrganizationDetails(x.Id, x.Name, x.Version)).SingleOrDefaultAsync(cancellationToken);
+            .Select(x => new OrganizationDetails(x.Id, x.Name, x.Version, x.Description)).SingleOrDefaultAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public Task<int> CountMembersAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        db.Set<Membership>().AsNoTracking().CountAsync(x => x.OrganizationId == organizationId && x.IsActive, cancellationToken);
 }

@@ -13,18 +13,18 @@ function renderSettings(api: ApiRequest) {
   return render(<QueryClientProvider client={client}><MemoryRouter><DisplayNameSettings api={api} subject="user" /></MemoryRouter></QueryClientProvider>)
 }
 
-it('does not request provider data when display name editing is disabled', async () => {
+it('does not request display names when editing is disabled', async () => {
   const calls = vi.fn()
   const api: ApiRequest = async <T,>(path: string) => {
     calls(path)
     return { displayName: false } as T
   }
   renderSettings(api)
-  expect(await screen.findByText(/not enabled/)).toBeTruthy()
+  expect(await screen.findByText(/currently unavailable/)).toBeTruthy()
   expect(calls).not.toHaveBeenCalledWith('/me/display-name')
 })
 
-it('saves a user-controlled name and confirms the provider result', async () => {
+it('saves a user-controlled name and confirms the result', async () => {
   const calls = vi.fn()
   const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => {
     calls(path, options)
@@ -40,16 +40,16 @@ it('saves a user-controlled name and confirms the provider result', async () => 
   expect((screen.getByRole('textbox', { name: 'Display name' }) as HTMLInputElement).value).toBe('New name')
 })
 
-it('surfaces provider errors without claiming a successful update', async () => {
+it('surfaces save errors without claiming a successful update', async () => {
   const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => {
     if (path === '/capabilities') return { displayName: true } as T
-    if (options?.method === 'PUT') throw new ApiError(503, 'urn:identity:errors:identity-provider-unavailable', 'Identity provider unavailable')
+    if (options?.method === 'PUT') throw new ApiError(503, undefined, 'Unable to save display name')
     return { displayName: 'Old name' } as T
   }
   renderSettings(api)
   fireEvent.change(await screen.findByRole('textbox', { name: 'Display name' }), { target: { value: 'New name' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save display name' }))
-  await waitFor(() => expect(screen.getByText('Identity provider unavailable')).toBeTruthy())
+  await waitFor(() => expect(screen.getByText('Unable to save display name')).toBeTruthy())
   expect(screen.queryByText('Display name updated.')).toBeNull()
 })
 

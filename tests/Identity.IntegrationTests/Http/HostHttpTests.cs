@@ -64,6 +64,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             "* /alive",
             "* /health",
             "DELETE /v1/memberships/{membershipId:guid}",
+            "DELETE /v1/memberships/{membershipId:guid}/self",
             "DELETE /v1/organization-creation-attempt/{key}",
             "GET /openapi/{documentName}.json",
             "GET /v1/audit-records",
@@ -77,6 +78,7 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             "GET /v1/memberships",
             "GET /v1/organization-creation-attempt/",
             "GET /v1/organizations/{organizationId:guid}",
+            "GET /v1/organizations/{organizationId:guid}/member-count",
             "GET /v1/permissions",
             "GET /v1/roles",
             "GET /v1/users",
@@ -208,6 +210,68 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
             item.Endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName));
     }
 
+    /// <summary>Allows routine reads independently of the stricter onboarding budget.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Fact]
+    public async Task RoutineReadsHaveAnIndependentDefaultBudget()
+    {
+        using var key = RSA.Create(2048);
+        using var factory = CreateFactory(key, new FakeIdentityProvider(), authenticatedLimit: 2);
+        using var client = CreateClient(factory);
+        var token = Token(key, Guid.NewGuid().ToString("N"));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        for (var i = 0; i < 120; i++)
+        {
+            using var response = await client.GetAsync("/v1/capabilities");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        using var limitedRead = await client.GetAsync("/v1/capabilities");
+        Assert.Equal(HttpStatusCode.TooManyRequests, limitedRead.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = null;
+        for (var i = 0; i < 10; i++)
+        {
+            using var response = await client.GetAsync("/v1/capabilities");
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+        using var limitedAnonymousRead = await client.GetAsync("/v1/capabilities");
+        Assert.Equal(HttpStatusCode.TooManyRequests, limitedAnonymousRead.StatusCode);
+
+        using var first = await Send(client, token, null, "Name");
+        using var second = await Send(client, token, null, "Name");
+        using var limitedOnboarding = await Send(client, token, null, "Name");
+        Assert.Equal(HttpStatusCode.BadRequest, first.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, second.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limitedOnboarding.StatusCode);
+    }
+
+    /// <summary>Assigns routine portal reads to the separate read policy.</summary>
+    [Fact]
+    public void RoutinePortalReadsUseTheReadPolicy()
+    {
+        using var key = RSA.Create(2048);
+        using var factory = CreateFactory(key, new FakeIdentityProvider(), invitationKeys: new FakeInvitationKeys());
+        using var client = CreateClient(factory);
+        var expected = new[]
+        {
+            "GET /v1/me/", "GET /v1/me/display-name", "GET /v1/me/organizations",
+            "GET /v1/me/organizations/{organizationId:guid}", "GET /v1/me/archived-organizations",
+            "GET /v1/organizations/{organizationId:guid}", "GET /v1/capabilities", "GET /v1/roles",
+            "GET /v1/permissions", "GET /v1/users", "GET /v1/users/{userId:guid}", "GET /v1/memberships",
+            "GET /v1/invitations", "GET /v1/audit-records"
+        };
+        var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .SelectMany(endpoint => (endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? [])
+                .Select(method => (Route: $"{method} {endpoint.RoutePattern.RawText}", Endpoint: endpoint)))
+            .Where(item => expected.Contains(item.Route, StringComparer.Ordinal))
+            .ToArray();
+        Assert.Equal(expected.Order(StringComparer.Ordinal), endpoints.Select(item => item.Route).Order(StringComparer.Ordinal));
+        Assert.All(endpoints, item => Assert.Equal(IamHosting.ReadRateLimit,
+            item.Endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName));
+    }
+
     /// <summary>Partitions mutation rate limits by caller and keeps them independent from onboarding limits.</summary>
     /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
@@ -262,6 +326,22 @@ public sealed class HostHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
     {
         using var key = RSA.Create(2048);
         using var factory = CreateFactory(key, new FakeIdentityProvider(), mutationAnonymousLimit: anonymous, mutationAuthenticatedLimit: authenticated);
+        var exception = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Assert.Contains("must be between 1 and 10000", exception.Message);
+    }
+
+    /// <summary>Rejects read-rate configuration outside the supported bounds during startup.</summary>
+    /// <param name="anonymous">The configured anonymous read request limit.</param>
+    /// <param name="authenticated">The configured authenticated read request limit.</param>
+    [Theory]
+    [InlineData(0, 120)]
+    [InlineData(10001, 120)]
+    [InlineData(10, 0)]
+    [InlineData(10, 10001)]
+    public void InvalidReadRateLimitsFailStartup(int anonymous, int authenticated)
+    {
+        using var key = RSA.Create(2048);
+        using var factory = CreateFactory(key, new FakeIdentityProvider(), readAnonymousLimit: anonymous, readAuthenticatedLimit: authenticated);
         var exception = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
         Assert.Contains("must be between 1 and 10000", exception.Message);
     }

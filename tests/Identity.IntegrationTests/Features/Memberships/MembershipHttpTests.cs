@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using Identity.Api.Http;
+using Identity.Application.Authorization;
 using Identity.Contracts.V1.Audit;
 using Identity.Contracts.V1.Memberships;
 using Identity.Contracts.V1.Pagination;
@@ -9,7 +10,10 @@ using Identity.Contracts.V1.Users;
 using Identity.Domain;
 using Identity.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 using CreateOrganizationResponse = Identity.Contracts.V1.Onboarding.CreateOrganizationResponse;
 
@@ -53,6 +57,59 @@ public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(
         Assert.Equal(HttpStatusCode.BadRequest, reversed.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, noZone.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, missingSort.StatusCode);
+    }
+
+    /// <summary>Exposes activity emails only when the viewer has the corresponding read permissions.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Fact]
+    public async Task AuditPersonEmailsRequireTheirSeparatePermissions()
+    {
+        using var key = RSA.Create(2048);
+        const string email = "audit-owner@example.invalid";
+        using var factory = CreateFactory(key, new FakeIdentityProvider { Email = email });
+        using var client = CreateClient(factory);
+        var token = Token(key, Guid.NewGuid().ToString("N"));
+        using var created = await Send(client, token, "audit-person", "Audit org");
+        var organization = (await created.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        using var response = await GetTenant(client, "/v1/audit-records?sort=recent", "Bearer", token, organization.OrganizationId);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var records = (await response.Content.ReadFromJsonAsync<PageResponse<AuditRecordResponse>>())!.Items;
+        var membership = Assert.Single(records, x => x.Action == "membership.created");
+        Assert.Equal(email, membership.ActorEmail);
+        Assert.Equal(email, membership.AffectedEmail);
+
+        using var restrictedFactory = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IUserTenantAuthorization>();
+            services.AddSingleton<IUserTenantAuthorization>(new AuditOnlyAuthorization());
+        }));
+        using var restrictedClient = CreateClient(restrictedFactory);
+        using var restrictedResponse = await GetTenant(restrictedClient, "/v1/audit-records?sort=recent", "Bearer", token, organization.OrganizationId);
+        Assert.Equal(HttpStatusCode.OK, restrictedResponse.StatusCode);
+        var restricted = (await restrictedResponse.Content.ReadFromJsonAsync<PageResponse<AuditRecordResponse>>())!.Items;
+        Assert.All(restricted, record => { Assert.Null(record.ActorEmail); Assert.Null(record.AffectedEmail); });
+
+        using var usersOnlyFactory = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IUserTenantAuthorization>();
+            services.AddSingleton<IUserTenantAuthorization>(new AuditOnlyAuthorization(includeUsers: true));
+        }));
+        using var usersOnlyClient = CreateClient(usersOnlyFactory);
+        using var usersOnlyResponse = await GetTenant(usersOnlyClient, "/v1/audit-records?sort=recent", "Bearer", token, organization.OrganizationId);
+        Assert.Equal(HttpStatusCode.OK, usersOnlyResponse.StatusCode);
+        var usersOnly = (await usersOnlyResponse.Content.ReadFromJsonAsync<PageResponse<AuditRecordResponse>>())!.Items;
+        var usersOnlyMembership = Assert.Single(usersOnly, x => x.Action == "membership.created");
+        Assert.Equal(email, usersOnlyMembership.ActorEmail);
+        Assert.Null(usersOnlyMembership.AffectedEmail);
+    }
+
+    private sealed class AuditOnlyAuthorization(bool includeUsers = false) : IUserTenantAuthorization
+    {
+        public Task<TenantAccessDecision> CheckAccessAsync(string issuer, string subject, Guid organizationId, string? permission,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new TenantAccessDecision(permission == PermissionCodes.Tenant.AuditRead ||
+                (includeUsers && permission == PermissionCodes.Tenant.UserRead)
+                ? TenantAuthorizationDecision.Granted : TenantAuthorizationDecision.Forbidden, false));
     }
 
     /// <summary>Verifies membership mutations enforce tenant scope, permissions, and optimistic concurrency.</summary>
@@ -174,7 +231,7 @@ public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(
         Assert.Single(await db.AuditRecords.AsNoTracking().Where(x => x.OrganizationId == owner.OrganizationId && x.Action == "membership.removed").ToListAsync());
     }
 
-    /// <summary>Verifies removing the last membership revokes tenant access while preserving the user's identity.</summary>
+    /// <summary>Verifies only an administrator can remove their own membership while preserving their identity.</summary>
     /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
     public async Task RemovingLastMembershipPreservesIdentityAndRevokesTenantAccess()
@@ -196,14 +253,40 @@ public sealed class MembershipHttpTests(DatabaseFixture fixture) : HttpTestBase(
         db.Memberships.Add(new Membership { Id = membershipId, OrganizationId = owner.OrganizationId, UserId = userId, RoleCode = RoleCodes.Member, IsActive = true });
         await db.SaveChangesAsync();
 
-        using var before = await GetTenant(client, "/v1/users", "Bearer", memberToken, owner.OrganizationId);
+        using var before = await GetTenant(client, $"/v1/organizations/{owner.OrganizationId:D}/member-count", "Bearer", memberToken, owner.OrganizationId);
         Assert.Equal(HttpStatusCode.OK, before.StatusCode);
 
-        using var removed = await Mutate(client, HttpMethod.Delete, $"/v1/memberships/{membershipId:D}", ownerToken,
+        var path = $"/v1/memberships/{membershipId:D}";
+        using var memberSelf = await Mutate(client, HttpMethod.Delete, path, memberToken, owner.OrganizationId, "\"0\"", null);
+        using var memberSelfEndpoint = await Mutate(client, HttpMethod.Delete, $"{path}/self", memberToken, owner.OrganizationId, "\"0\"", null);
+        Assert.Equal(HttpStatusCode.Forbidden, memberSelf.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, memberSelfEndpoint.StatusCode);
+        using var ownerLeave = await Mutate(client, HttpMethod.Delete, $"/v1/memberships/{owner.MembershipId:D}", ownerToken,
             owner.OrganizationId, "\"0\"", null);
+        using var ownerSelfEndpoint = await Mutate(client, HttpMethod.Delete, $"/v1/memberships/{owner.MembershipId:D}/self", ownerToken,
+            owner.OrganizationId, "\"0\"", null);
+        Assert.Equal(HttpStatusCode.Conflict, ownerLeave.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, ownerSelfEndpoint.StatusCode);
+
+        var membership = await db.Memberships.SingleAsync(x => x.Id == membershipId);
+        membership.RoleCode = RoleCodes.Admin;
+        await db.SaveChangesAsync();
+        await db.Entry(membership).ReloadAsync();
+        var version = $"\"{membership.Version}\"";
+        using var otherMembership = await Mutate(client, HttpMethod.Delete, $"/v1/memberships/{owner.MembershipId:D}/self", memberToken,
+            owner.OrganizationId, "\"0\"", null);
+        Assert.Equal(HttpStatusCode.NotFound, otherMembership.StatusCode);
+        using var staleLeave = await Mutate(client, HttpMethod.Delete, path, memberToken, owner.OrganizationId, "\"999\"", null);
+        using var staleSelfEndpoint = await Mutate(client, HttpMethod.Delete, $"{path}/self", memberToken, owner.OrganizationId, "\"999\"", null);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, staleLeave.StatusCode);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, staleSelfEndpoint.StatusCode);
+        using var noMfa = await Mutate(client, HttpMethod.Delete, path, Token(key, subject, includeMfa: false),
+            owner.OrganizationId, version, null);
+        Assert.Equal(HttpStatusCode.Forbidden, noMfa.StatusCode);
+        using var removed = await Mutate(client, HttpMethod.Delete, path, memberToken, owner.OrganizationId, version, null);
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
 
-        using var after = await GetTenant(client, "/v1/users", "Bearer", memberToken, owner.OrganizationId);
+        using var after = await GetTenant(client, $"/v1/organizations/{owner.OrganizationId:D}/member-count", "Bearer", memberToken, owner.OrganizationId);
         using var profile = await Get(client, "/v1/me", memberToken);
         using var organizations = await Get(client, "/v1/me/organizations", memberToken);
         Assert.Equal(HttpStatusCode.NotFound, after.StatusCode);

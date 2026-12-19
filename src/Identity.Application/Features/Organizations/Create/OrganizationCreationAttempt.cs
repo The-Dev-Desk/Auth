@@ -6,8 +6,9 @@ namespace Identity.Application.Features.Organizations.Create;
 /// <param name="Onboarding">Whether the attempt creates the initial application user.</param>
 /// <param name="ExpiresAt">The time until which the attempt is recoverable.</param>
 /// <param name="OrganizationId">The created organization, if the attempt has committed.</param>
+/// <param name="Description">The optional description saved with the attempt.</param>
 public sealed record OrganizationCreationAttempt(
-    string Key, string OrganizationName, bool Onboarding, DateTimeOffset ExpiresAt, Guid? OrganizationId = null);
+    string Key, string OrganizationName, bool Onboarding, DateTimeOffset ExpiresAt, Guid? OrganizationId = null, string? Description = null);
 
 /// <summary>Reports whether a new creation attempt was started.</summary>
 /// <param name="Attempt">The current attempt.</param>

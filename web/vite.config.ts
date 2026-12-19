@@ -10,9 +10,14 @@ export default defineConfig(({ command, mode }) => {
   }
   const certificate = process.env.LOCAL_HTTPS_CERT_PATH
   const key = process.env.LOCAL_HTTPS_KEY_PATH
+  const localHost = process.env.LOCAL_HTTPS_HOST
   const useHttps = command === 'serve' && !process.env.VITEST
   if (useHttps && (!certificate || !key)) {
     throw new Error('Local HTTPS requires LOCAL_HTTPS_CERT_PATH and LOCAL_HTTPS_KEY_PATH. See web/README.md.')
+  }
+  if (localHost && (localHost.length > 253 ||
+    !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(localHost))) {
+    throw new Error('LOCAL_HTTPS_HOST must be an exact DNS hostname.')
   }
 
   return {
@@ -21,6 +26,7 @@ export default defineConfig(({ command, mode }) => {
       port: 5174,
       strictPort: true,
       https: useHttps && certificate && key ? { cert: readFileSync(certificate), key: readFileSync(key) } : undefined,
+      ...(localHost ? { allowedHosts: [localHost], hmr: { host: localHost } } : {}),
       proxy: {
         '/v1': {
           target: 'https://localhost:7225',

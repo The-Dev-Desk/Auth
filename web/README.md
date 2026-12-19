@@ -10,8 +10,7 @@ authority for authentication evidence, permissions, and tenant isolation.
 
 The SPA uses an indigo, slate, and sky-blue brand palette. The reusable
 desk-shaped SVG marks are in [public/brand](public/brand): `mark.svg` is for
-light backgrounds and `mark-dark.svg` is for dark backgrounds. The SPA itself
-currently uses the light theme. This branding does not change Auth0's hosted
+light backgrounds and `mark-dark.svg` is for dark backgrounds. This branding does not change Auth0's hosted
 login or SendGrid emails.
 
 To replace the branding:
@@ -93,6 +92,87 @@ development only. Deployments need HTTPS, an SPA fallback for deep links, and
 a same-origin `/v1` reverse proxy; the Vite development proxy is not a
 production server.
 
+### Session restoration
+
+The SPA keeps Auth0 tokens in memory. After a page refresh, the Auth0 SDK
+attempts to restore the session using a hidden iframe; it can return a signed-out
+state if that attempt fails. Check that the exact SPA origin is in the Auth0
+application's **Allowed Web Origins** and that the Auth0 session is still
+active. Browser restrictions on third-party cookies can also prevent the iframe
+from accessing that session, including when using localhost with an Auth0
+domain. Consent or another required interaction can prevent silent sign-in.
+In particular, Auth0 treats localhost callbacks as non-verifiable and can
+require user confirmation on each authorization, resulting in
+`consent_required` during a silent check even after an interactive sign-in.
+Enabling **Allow Skipping User Consent** alone does not necessarily remove
+that confirmation. See [Auth0's application impersonation guidance](https://auth0.com/docs/secure/security-guidance/measures-against-app-impersonation).
+
+#### Optional local hostname
+
+For silent restoration in local development, use a dedicated hostname under a
+domain you control, such as `identity-dev.example.com` (replace this example
+throughout). This requires local DNS, a trusted certificate for that hostname,
+and changes to your own Auth0 application; it does not change the default
+localhost setup.
+
+1. Make the hostname resolve to `127.0.0.1` on your development machine, for
+   example with a specific entry in the Windows hosts file. Editing that file
+   requires administrator access and affects all users of the machine. Check
+   for an existing entry before changing it; do not override a hostname used by
+   another service.
+2. Obtain a development certificate and private key for the hostname and store
+   them in a private directory outside the repository. For example, with
+   [mkcert](https://github.com/FiloSottile/mkcert) installed, run the following
+   in that directory:
+
+   ```powershell
+   mkcert -install
+   mkcert -cert-file identity-dev.pem -key-file identity-dev-key.pem identity-dev.example.com
+   ```
+
+   `mkcert -install` adds a local certificate authority to your trust stores.
+   Protect its CA private key: anyone with that key can impersonate sites
+   trusted by your browser. Review mkcert's security guidance and remove the
+   authority when it is no longer needed. Do not use these development keys in
+   deployed environments.
+3. In the **local** Auth0 SPA application's settings, add
+   `https://identity-dev.example.com:5174` to **Allowed Callback URLs**,
+   **Allowed Logout URLs**, and **Allowed Web Origins**. Use a first-party
+   application and, where appropriate, enable **Allow Skipping User Consent**
+   for the API. Do not disable Auth0's non-verifiable-callback confirmation for
+   production.
+4. In the terminal used to start Vite, point the existing certificate variables
+   to the new files and bind the server to loopback:
+
+   ```powershell
+   $env:LOCAL_HTTPS_CERT_PATH = 'C:\path\to\private\identity-dev.pem'
+   $env:LOCAL_HTTPS_KEY_PATH = 'C:\path\to\private\identity-dev-key.pem'
+   $env:LOCAL_HTTPS_HOST = 'identity-dev.example.com'
+   Remove-Item Env:\NODE_USE_SYSTEM_CA -ErrorAction SilentlyContinue
+   $env:NODE_EXTRA_CA_CERTS = "$env:LOCALAPPDATA\Identity\https\localhost.pem"
+   npm run dev -- --host 127.0.0.1
+   ```
+
+   The extra CA file is the public .NET development certificate exported in
+   the local setup above; it lets Node verify the HTTPS API when system trust
+   alone is insufficient. Update the path if you exported it elsewhere.
+   The exact hostname also allows Vite's hot-reload WebSocket; do not use a
+   wildcard or a hostname you do not control. Open
+   `https://identity-dev.example.com:5174`, sign in, and test refresh on an
+   organization page. Also test sign-out, account switching, and invitations;
+   local invitation and verification links must use the intended app origin.
+   Browser third-party-cookie restrictions can still block restoration if the
+   app and Auth0 domains are not same-site. A custom hostname alone does not
+   guarantee silent authentication.
+
+The SDK suppresses errors from this startup check. When troubleshooting, use
+the browser's developer tools and Auth0 logs to identify the error code without
+sharing authorization codes, tokens, cookies, or full request URLs. See
+[Auth0 silent authentication](https://auth0.com/docs/authenticate/login/configure-silent-authentication).
+Refresh-token rotation with persistent browser storage is an alternative, but
+requires Auth0 configuration and changes the exposure of tokens to injected
+scripts; it is not enabled by this SPA.
+
 New users must verify their Auth0 email before registering a local account,
 creating their first organization, or accepting an invitation. An explicitly
 unverified new user sees **Verify your email**, with an option to sign up with a
@@ -171,7 +251,7 @@ membership. If acceptance fails, the invitation is retained for recovery.
 The marketing site can link to `/create-organization` on the SPA origin. The
 route continues through Universal Login and uses the existing onboarding or
 organization-creation API according to whether the account is registered.
-The Organizations chooser and switcher offer creation shortcuts to registered
+The Organizations page offers a creation action to registered
 users, including members and users with no active organization. The marketing
 site is a public entry point, not an authorization boundary. A role in an
 existing organization does not control creation of an independent organization.
@@ -184,30 +264,63 @@ This capability reports route configuration, not guaranteed email delivery.
 
 ## Organization administration
 
-After registration, a user with no active organizations sees an empty state and
-can create one; archived-owner recovery remains available. A sole active
-organization opens directly, while multiple organizations use a searchable,
-paged chooser. Invitations and authorized deep links take precedence. The
-chooser separates **Open** from permission-gated **Manage**; the switcher and
-collapsible navigation provide access between organizations and administration.
-The account menu provides sign-out and global account settings. Display-name
-editing is optional and available only when enabled by the API; it stores a
-user-controlled value in Auth0, not the application database. See the
-[Auth0 setup](../docs/identity/auth0.md) before enabling it.
+After registration, users see a searchable, paged Organizations list, including
+when they belong to only one organization. Users with no active organizations
+can create one or use an invitation; archived-owner recovery remains available.
+The Create organization action is beside the page heading and is emphasized
+when the active organization list is empty.
+Invitations and authorized deep links take precedence. Organization cards show
+the name, optional description, and role. Role badges use the same style on
+organization pages and in the members table. Account navigation provides
+Organizations and a **Subscriptions** placeholder; it does not yet display real
+subscription data. Inside an organization, **Home**
+is separate from organization administration. The left navigation offers
+**General**, **Members**, and **Activity** according to the member's
+permissions. Members and Invitations are grouped as tabs under Members. The header breadcrumb links the logo to the organization list and
+provides a searchable organization switcher. Selecting an organization opens
+its Home page. Invitations are created from Members.
+The Home page shows the active member count for every role. The organization-wide
+member directory is available to Owners and Admins, not Members.
+The avatar menu shows the signed-in identity and provides **My profile** and
+sign-out. User avatars use the first and last name initials, or the email's
+first character when no display name is available. Organization
+avatars use up to two initials after removing leading articles and legal
+suffixes where possible; their colors remain stable for the same identity.
+Selected left-navigation items have a visible bar in both expanded and
+collapsed layouts. Account deletion, when enabled, is available in **My profile**.
+The former `/account` link returns to Organizations. Display-name
+editing is available when enabled by the API. The application database stores
+the name, initially set to the account email; it is not synchronized to Auth0.
+My profile also provides light and dark appearance, saved in the current
+browser rather than synchronized across devices. Profile photos are preview-only and are not uploaded or saved. The
+preview accepts JPG, PNG, and WebP files up to 5 MB and 4096 × 4096 pixels;
+these are preview limits, not server-side upload protections.
+
+Both appearances use the same typography scale: 16px body text and at least
+14px for navigation, field labels, and supporting controls at the browser's
+default font size.
+
+Descriptions are optional, accept up to 1,000 UTF-16 code units, and can be
+added during creation or edited in General. Creation recovery retains the
+original description. Apply the organization-description database migration
+using the deployment's migration process and deploy the updated API before the
+SPA; the migration refuses rollback while descriptions exist.
+The SPA reports when an older API does not support descriptions.
 
 The organization page shows actions according to the current role's permissions.
-On the **Members** tab, authorized users can edit roles or remove eligible
+On the **Members** page, authorized users can edit roles or remove eligible
 members from their table rows. The **Invitations** tab contains pending invitations,
-history, and available resend and revoke actions. **Settings** contains renaming,
-ownership transfer, and archival; **Activity** contains audit records. Ownership
+history, and available resend and revoke actions. **General** contains name and description editing,
+ownership transfer, and a separately identified archival action; **Activity** contains audit records. Ownership
 transfer opens a dialog to select a member, provide a reason, and confirm.
 Invitations can be filtered by email and history status; activity can be filtered
 by event type and an inclusive range of local calendar dates. Both lists are
 filtered by the API before pagination, and changing a filter returns to the
 first page. Deploy or restart the updated API before using these filters: older
 API versions may ignore them.
-Organization, member, and ownership-candidate searches update after typing pauses;
-each new search starts on the first page. Ownership candidates are selected from
+Search fields show a loading indicator in place of the search icon while results
+are being updated. Organization, member, invitation, and ownership-candidate
+searches update after typing pauses; each new search starts on the first page. Ownership candidates are selected from
 the search suggestions. Recent search and membership results are cached in memory
 for 15 seconds and invalidated after changes; the API still checks eligibility.
 When the API supplies `Retry-After` with a rate-limit response, the client displays
@@ -278,9 +391,12 @@ example values; the development release uses separately configured public
 environment variables. See [deployment automation](../docs/identity/operations.md#deployment-automation).
 
 Organization setup uses a server-persisted attempt associated with the signed-in
-provider identity. For 30 days, returning on another tab or device offers the
-same unfinished setup or the organization created by a lost response. Review a
-completed setup before starting another, or discard an unfinished one. The
+provider identity. For 30 days, an unfinished setup or a completed result is
+recoverable on another tab or device. Starting another organization closes a
+completed attempt; a matching name displays the existing organization and
+requires explicit confirmation. A concurrent setup found during submission is
+shown before another attempt can be submitted.
+An unfinished setup must be resumed or discarded first. The
 server fences late requests after closure; it does not deduplicate separate
 direct API requests that bypass the attempt protocol. After 30 days, check active
 and archived organizations before starting again. Do not assume a network

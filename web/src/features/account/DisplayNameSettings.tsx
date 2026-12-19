@@ -9,9 +9,9 @@ type DisplayName = { displayName: string | null }
 
 export function DisplayNameSettings({ api, subject }: { api: ApiRequest; subject: string }) {
   const { capability, profile } = useDisplayName(api, subject)
-  if (capability.isLoading) return <Typography>Loading account settings…</Typography>
+  if (capability.isLoading) return <Typography>Loading profile…</Typography>
   if (capability.error) return <ErrorAlert error={capability.error} onRetry={() => void capability.refetch()} />
-  if (!capability.data) return <Typography>Display name editing is not enabled for this deployment.</Typography>
+  if (!capability.data) return <Typography>Display name editing is currently unavailable.</Typography>
   if (profile.isLoading) return <Typography>Loading display name…</Typography>
   if (profile.error && !profile.data) return <ErrorAlert error={profile.error} onRetry={() => void profile.refetch()} />
   if (!profile.data) return <Alert severity="error">Unable to load your display name.</Alert>
@@ -41,18 +41,21 @@ function DisplayNameForm({ api, subject, initial }: { api: ApiRequest; subject: 
     update.mutate(name.trim())
   }
   return (
-    <Stack component="form" onSubmit={submit} spacing={2} sx={{ alignItems: 'flex-start' }}>
-      <Typography>Your display name is shared across your organizations.</Typography>
-      <TextField label="Display name" value={name} disabled={update.isPending} onChange={(event) => { setEditedName(event.target.value); update.reset() }}
-        required slotProps={{ htmlInput: { maxLength: 100 } }} sx={{ width: '100%', maxWidth: 400 }} />
+    <Stack component="form" onSubmit={submit} spacing={1.5} sx={{ alignItems: 'flex-start', minWidth: 0 }}>
+      <Typography component="h2" variant="h6">Display name</Typography>
+      <Typography sx={{ color: 'text.secondary' }}>Your display name is shared across your organizations.</Typography>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ width: '100%', alignItems: { xs: 'flex-start', sm: 'center' } }}>
+        <TextField label="Display name" value={name} disabled={update.isPending} onChange={(event) => { setEditedName(event.target.value); update.reset() }}
+          required size="small" fullWidth slotProps={{ htmlInput: { maxLength: 100 } }} />
+        <Button type="submit" variant="contained" disabled={update.isPending || !name.trim()} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+          {update.isPending ? 'Saving…' : 'Save display name'}
+        </Button>
+      </Stack>
       {update.error && <>
         <ErrorAlert error={update.error} />
-        <Typography color="text.secondary">The update may have reached the identity provider. Reopen account settings to check before retrying.</Typography>
+        <Typography color="text.secondary">The update may have been saved. Reopen your profile to check before retrying.</Typography>
       </>}
       {update.isSuccess && <Alert severity="success">Display name updated.</Alert>}
-      <Button type="submit" variant="contained" disabled={update.isPending || !name.trim()}>
-        {update.isPending ? 'Saving…' : 'Save display name'}
-      </Button>
     </Stack>
   )
 }

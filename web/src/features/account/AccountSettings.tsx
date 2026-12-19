@@ -8,11 +8,11 @@ import { TransitionLoading } from '../../shared/TransitionLoading'
 import { VerificationHelp } from '../onboarding/VerificationHelp'
 import { AccountDeletion } from './AccountDeletion'
 import { getAccountProfile } from './accountProfile'
-import { DisplayNameSettings } from './DisplayNameSettings'
 
-export function AccountSettings({ api, subject, email, signOut, onVerificationWaitChange }: {
+export function AccountSettings({ api, subject, email, signOut, onVerificationWaitChange, onContinueSetup }: {
   api: ApiRequest; subject: string; email?: string; signOut: () => Promise<void>
   onVerificationWaitChange?: (waiting: boolean) => void
+  onContinueSetup?: () => void
 }) {
   const profile = useQuery({
     queryKey: ['profile', subject],
@@ -36,14 +36,12 @@ export function AccountSettings({ api, subject, email, signOut, onVerificationWa
   if (profile.error instanceof ApiError && profile.error.problemType === 'urn:identity:errors:organization-attempt-pending') return (
     <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
       <Alert severity="info">You have an unfinished organization setup. Continue or cancel it before creating your account.</Alert>
-      <Button component={Link} to="/create-organization" variant="contained">Continue setup</Button>
+      <Button component={Link} to="/create-organization" variant="contained" onClick={onContinueSetup}>Continue setup</Button>
     </Stack>
   )
   if (profile.error) return <ErrorAlert error={profile.error} onRetry={() => void profile.refetch()} />
   return (
     <Stack spacing={2}>
-      <Typography component="h1" variant="h4">Account settings</Typography>
-      <DisplayNameSettings api={api} subject={subject} />
       <AccountDeletion api={api} subject={subject} signOut={signOut} />
     </Stack>
   )

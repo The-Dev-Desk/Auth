@@ -14,9 +14,10 @@ public sealed class CreateOrganizationService(IOrganizationCreationStore store)
     /// <param name="idempotencyKey">The key identifying this request.</param>
     /// <param name="correlationId">The audit correlation identifier.</param>
     /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="description">The optional organization description.</param>
     /// <returns>The creation result.</returns>
     public Task<OrganizationCreationResult> CreateAsync(string issuer, string subject, string name, string idempotencyKey,
-        string correlationId, CancellationToken cancellationToken = default)
+        string correlationId, CancellationToken cancellationToken = default, string? description = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(issuer);
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
@@ -25,6 +26,8 @@ public sealed class CreateOrganizationService(IOrganizationCreationStore store)
         {
             throw new ArgumentException("The organization name is invalid.", nameof(name));
         }
+        if (!OrganizationDescriptionRules.IsValid(description))
+            throw new ArgumentException("The organization description is invalid.", nameof(description));
 
         if (!RequestIdentifierValidation.IsValidIdempotencyKey(idempotencyKey))
         {
@@ -33,6 +36,7 @@ public sealed class CreateOrganizationService(IOrganizationCreationStore store)
 
         RequestIdentifierValidation.ValidateCorrelationId(correlationId);
 
-        return store.CreateAsync(issuer, subject, name.Trim(), idempotencyKey, correlationId, cancellationToken);
+        return store.CreateAsync(issuer, subject, name.Trim(), idempotencyKey, correlationId, cancellationToken,
+            string.IsNullOrWhiteSpace(description) ? null : description.Trim());
     }
 }

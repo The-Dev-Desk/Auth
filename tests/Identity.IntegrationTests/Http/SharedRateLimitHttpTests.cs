@@ -14,6 +14,30 @@ namespace Identity.IntegrationTests.Http;
 [Collection(DatabaseCollection.Name)]
 public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
+    /// <summary>Enforces read limits across replicas without spending the onboarding budget.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Fact]
+    public async Task ReadBudgetIsSharedAndIndependentOfSensitiveOperations()
+    {
+        using var key = RSA.Create(2048);
+        var hashKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        using var baseOne = CreateFactory(key, new FakeIdentityProvider(), authenticatedLimit: 1, readAuthenticatedLimit: 2);
+        using var baseTwo = CreateFactory(key, new FakeIdentityProvider(), authenticatedLimit: 1, readAuthenticatedLimit: 2);
+        using var one = Configure(baseOne, hashKey, "100");
+        using var two = Configure(baseTwo, hashKey, "100");
+        _ = one.Server;
+        _ = two.Server;
+        await PrepareWindowAsync();
+        var token = Token(key, Guid.NewGuid().ToString("N"));
+
+        Assert.Equal(200, (await SendAsync(one, "198.51.100.1", token)).Status);
+        Assert.Equal(200, (await SendAsync(two, "198.51.100.1", token)).Status);
+        Assert.Equal(429, (await SendAsync(one, "198.51.100.1", token)).Status);
+        var firstSensitive = await SendAsync(two, "198.51.100.1", token, "POST", "/v1/onboarding/organizations");
+        Assert.NotEqual(429, firstSensitive.Status);
+        Assert.Equal(429, (await SendAsync(one, "198.51.100.1", token, "POST", "/v1/onboarding/organizations")).Status);
+    }
+
     /// <summary>Enforces source and global budgets across two hosts and keeps policies independent.</summary>
     /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
@@ -21,8 +45,8 @@ public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTest
     {
         using var key = RSA.Create(2048);
         var hashKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-        using var baseOne = CreateFactory(key, new FakeIdentityProvider(), anonymousLimit: 2);
-        using var baseTwo = CreateFactory(key, new FakeIdentityProvider(), anonymousLimit: 2);
+        using var baseOne = CreateFactory(key, new FakeIdentityProvider(), readAnonymousLimit: 2);
+        using var baseTwo = CreateFactory(key, new FakeIdentityProvider(), readAnonymousLimit: 2);
         using var one = Configure(baseOne, hashKey, "3");
         using var two = Configure(baseTwo, hashKey, "3");
         _ = one.Server;
@@ -47,9 +71,9 @@ public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTest
     {
         using var key = RSA.Create(2048);
         var hashKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-        using var baseOne = CreateFactory(key, new FakeIdentityProvider(), authenticatedLimit: 2,
+        using var baseOne = CreateFactory(key, new FakeIdentityProvider(), readAuthenticatedLimit: 2,
             invitationKeys: new FakeInvitationKeys(), enterpriseSsoEnabled: true);
-        using var baseTwo = CreateFactory(key, new FakeIdentityProvider(), authenticatedLimit: 2,
+        using var baseTwo = CreateFactory(key, new FakeIdentityProvider(), readAuthenticatedLimit: 2,
             invitationKeys: new FakeInvitationKeys(), enterpriseSsoEnabled: true);
         using var one = Configure(baseOne, hashKey, "100");
         using var two = Configure(baseTwo, hashKey, "100");
@@ -70,8 +94,8 @@ public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTest
     {
         using var key = RSA.Create(2048);
         var hashKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-        using var baseOne = CreateFactory(key, new FakeIdentityProvider(), authenticatedLimit: 2);
-        using var baseTwo = CreateFactory(key, new FakeIdentityProvider(), authenticatedLimit: 2);
+        using var baseOne = CreateFactory(key, new FakeIdentityProvider(), readAuthenticatedLimit: 2);
+        using var baseTwo = CreateFactory(key, new FakeIdentityProvider(), readAuthenticatedLimit: 2);
         using var one = Configure(baseOne, hashKey, "100");
         using var two = Configure(baseTwo, hashKey, "100");
         _ = one.Server;
@@ -121,8 +145,8 @@ public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTest
         _ = two.Server;
         await PrepareWindowAsync();
 
-        Assert.Equal(401, (await SendAsync(one, "198.51.100.1", path: "/v1/me")).Status);
-        Assert.Equal(429, (await SendAsync(two, "198.51.100.1", path: "/v1/me")).Status);
+        Assert.Equal(404, (await SendAsync(one, "198.51.100.1", path: "/v1/not-a-route")).Status);
+        Assert.Equal(429, (await SendAsync(two, "198.51.100.1", path: "/v1/not-a-route")).Status);
     }
 
     /// <summary>Uses forwarded addresses only when the immediate proxy is trusted.</summary>
@@ -132,8 +156,8 @@ public sealed class SharedRateLimitHttpTests(DatabaseFixture fixture) : HttpTest
     {
         using var key = RSA.Create(2048);
         var hashKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-        using var baseOne = CreateFactory(key, new FakeIdentityProvider(), anonymousLimit: 1);
-        using var baseTwo = CreateFactory(key, new FakeIdentityProvider(), anonymousLimit: 1);
+        using var baseOne = CreateFactory(key, new FakeIdentityProvider(), readAnonymousLimit: 1);
+        using var baseTwo = CreateFactory(key, new FakeIdentityProvider(), readAnonymousLimit: 1);
         using var one = Configure(baseOne, hashKey, "100", trustedProxy: true);
         using var two = Configure(baseTwo, hashKey, "100", trustedProxy: true);
         _ = one.Server;

@@ -27,7 +27,8 @@ public interface IOrganizationUpdateTransaction : IAsyncDisposable
     /// <param name="expectedVersion">The expected organization version.</param>
     /// <param name="correlationId">The audit correlation identifier.</param>
     /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="description">The new description, an empty string to clear it, or null to leave it unchanged.</param>
     /// <returns>A task that completes when the update and audit have been committed.</returns>
     Task CompleteAsync(OrganizationUpdateState state, Guid actorUserId, string? name, bool archive,
-        long expectedVersion, string correlationId, CancellationToken cancellationToken);
+        long expectedVersion, string correlationId, CancellationToken cancellationToken, string? description = null);
 }

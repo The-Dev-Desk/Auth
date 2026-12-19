@@ -48,7 +48,7 @@ describe('API client', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('honors a shared policy cooldown across reads and invitations without blocking unrelated endpoints', async () => {
+  it('keeps read and onboarding policy cooldowns independent', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
     const fetchMock = vi.spyOn(globalThis, 'fetch')
@@ -62,17 +62,29 @@ describe('API client', () => {
     await expect(api('/users?search=second')).rejects.toMatchObject({ status: 429 })
     await expect(api('/invitations?email=test')).rejects.toMatchObject({ status: 429 })
     await expect(api('/audit-records?sort=recent')).rejects.toMatchObject({ status: 429 })
-    await expect(api('/invitations', { method: 'POST' })).rejects.toMatchObject({ status: 429 })
-    await expect(api('/organization-creation-attempt')).rejects.toMatchObject({ status: 429 })
-    await expect(api('/organization-creation-attempt/key?completed=false', { method: 'DELETE' })).rejects.toMatchObject({ status: 429 })
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    await api('/me/organizations?search=test')
+    await expect(api('/me/organizations?search=test')).rejects.toMatchObject({ status: 429 })
+    await api('/invitations', { method: 'POST' })
+    await api('/organization-creation-attempt')
     await api('/memberships/1', { method: 'DELETE', expectedVersion: 1 })
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
     vi.advanceTimersByTime(10_000)
     await api('/users?search=second')
-    expect(fetchMock).toHaveBeenCalledTimes(4)
+    expect(fetchMock).toHaveBeenCalledTimes(5)
     vi.useRealTimers()
+  })
+
+  it('does not block reads when an onboarding operation is rate limited', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ type: 'urn:identity:errors:rate-limited' }), {
+        status: 429, headers: { 'Retry-After': '10', 'content-type': 'application/problem+json' },
+      }))
+      .mockResolvedValue(new Response('{}', { status: 200 }))
+    const api = createApi(async () => 'token')
+    await expect(api('/invitations', { method: 'POST' })).rejects.toMatchObject({ status: 429 })
+    await expect(api('/organization-creation-attempt')).rejects.toMatchObject({ status: 429 })
+    await api('/invitations?view=pending')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('keeps an invitation-specific resend cooldown separate from the shared policy', async () => {

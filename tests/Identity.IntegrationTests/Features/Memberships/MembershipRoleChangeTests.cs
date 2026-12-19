@@ -62,7 +62,7 @@ public sealed class MembershipRoleChangeTests(DatabaseFixture fixture)
 
         await using var db = CreateContext();
         var adminRole = await db.Roles.Where(x => x.Code == RoleCodes.Admin).Select(x => x.Id).SingleAsync();
-        var permission = await db.Permissions.Where(x => x.Code == PermissionCodes.Tenant.MembershipRead).Select(x => x.Id).SingleAsync();
+        var permission = await db.Permissions.Where(x => x.Code == PermissionCodes.Tenant.OrganizationRead).Select(x => x.Id).SingleAsync();
         await db.Database.ExecuteSqlRawAsync("DISABLE TRIGGER dbo.TR_RolePermissions_Protect ON dbo.RolePermissions");
         try
         {

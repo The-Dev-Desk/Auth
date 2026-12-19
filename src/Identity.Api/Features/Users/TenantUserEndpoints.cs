@@ -20,7 +20,7 @@ internal static class TenantUserEndpoints
     {
         var group = app.MapGroup("/v1")
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
-            .RequireRateLimiting(IamHosting.OnboardingRateLimit);
+            .RequireRateLimiting(IamHosting.ReadRateLimit);
         group.MapGet("/users", UsersAsync).AddEndpointFilter(new TenantAuthorizationFilter(PermissionCodes.Tenant.UserRead))
             .DescribeTenantHeader().DescribePagination("email").Produces<PageResponse<TenantUserResponse>>()
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);

@@ -1,5 +1,6 @@
 using Identity.Application.Features.Onboarding;
 using Identity.Application.Features.Organizations.Create;
+using Identity.Application.Features.Organizations.Update;
 using Identity.Application.Identity;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Entities;
@@ -7,6 +8,7 @@ using Identity.Infrastructure.Persistence.Idempotency;
 using Identity.Infrastructure.Persistence.Onboarding;
 using Identity.Infrastructure.Persistence.Organizations;
 using Identity.Infrastructure.Persistence.Organizations.Create;
+using Identity.Infrastructure.Persistence.Organizations.Update;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -127,6 +129,15 @@ public sealed class DatabaseOnboardingTests(DatabaseFixture fixture)
         Assert.Equal(attempts[0], attempts[1]);
         var attempt = attempts[0];
         Assert.True(attempt.Onboarding);
+        var legacyJson = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            attempt.Key, attempt.OrganizationName, attempt.Onboarding, attempt.ExpiresAt, attempt.OrganizationId
+        }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        await using (var legacyDb = fixture.CreateContext())
+        {
+            await legacyDb.IdempotencyRecords.Where(x => x.Key == attempt.Key)
+                .ExecuteUpdateAsync(update => update.SetProperty(x => x.ResponseJson, legacyJson));
+        }
         var results = await Task.WhenAll(Create(profile, attempt.OrganizationName, attempt.Key),
             Create(profile, attempt.OrganizationName, attempt.Key));
         Assert.Equal(results[0], results[1]);
@@ -143,6 +154,44 @@ public sealed class DatabaseOnboardingTests(DatabaseFixture fixture)
         var second = (await store.StartAsync(profile.Issuer, profile.Subject, attempt.OrganizationName, CancellationToken.None)).Attempt;
         Assert.False(second.Onboarding);
         Assert.NotEqual(attempt.Key, second.Key);
+    }
+
+    /// <summary>Preserves descriptions in recoverable attempts and fences mismatched retries for both creation paths.</summary>
+    /// <param name="onboarding">Whether the attempt creates the initial organization.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RecoverableCreationIncludesDescription(bool onboarding)
+    {
+        var profile = Profile();
+        if (!onboarding)
+            await Create(profile, "First", "initial");
+        await using var db = fixture.CreateContext();
+        var attempts = new OrganizationCreationAttemptStore(db, TimeProvider.System);
+        var attempt = (await attempts.StartAsync(profile.Issuer, profile.Subject, "Example", CancellationToken.None, "Shared work")).Attempt;
+        Assert.Equal(onboarding, attempt.Onboarding);
+        Assert.Equal("Shared work", (await attempts.FindAsync(profile.Issuer, profile.Subject, CancellationToken.None))!.Description);
+
+        if (onboarding)
+        {
+            var store = new OnboardingStore(db, TimeProvider.System);
+            await Assert.ThrowsAsync<OrganizationCreationAttemptException>(() =>
+                store.CreateAsync(profile, "Example", attempt.Key, "test", CancellationToken.None));
+            var created = await store.CreateAsync(profile, "Example", attempt.Key, "test", CancellationToken.None, "Shared work");
+            Assert.Equal("Shared work", (await db.Organizations.AsNoTracking().SingleAsync(x => x.Id == created.OrganizationId)).Description);
+            Assert.Equal(created, await store.CreateAsync(profile, "Example", attempt.Key, "test", CancellationToken.None, "Shared work"));
+        }
+        else
+        {
+            var store = new OrganizationCreationStore(db, TimeProvider.System);
+            await Assert.ThrowsAsync<OrganizationCreationAttemptException>(() =>
+                store.CreateAsync(profile.Issuer, profile.Subject, "Example", attempt.Key, "test", CancellationToken.None, "Changed"));
+            var created = await store.CreateAsync(profile.Issuer, profile.Subject, "Example", attempt.Key, "test", CancellationToken.None, "Shared work");
+            Assert.Equal("Shared work", (await db.Organizations.AsNoTracking().SingleAsync(x => x.Id == created.Organization!.OrganizationId)).Description);
+            Assert.Equal(OrganizationCreationStatus.Replayed, (await store.CreateAsync(profile.Issuer, profile.Subject, "Example",
+                attempt.Key, "test", CancellationToken.None, "Shared work")).Status);
+        }
     }
 
     /// <summary>Recovers additional creation and rejects cancelled, expired, or modified attempts.</summary>
@@ -232,11 +281,17 @@ public sealed class DatabaseOnboardingTests(DatabaseFixture fixture)
         try
         {
             var attempts = new OrganizationCreationAttemptStore(db, TimeProvider.System);
-            var attempt = (await attempts.StartAsync(profile.Issuer, profile.Subject, "Restricted", CancellationToken.None)).Attempt;
+            var attempt = (await attempts.StartAsync(profile.Issuer, profile.Subject, "Restricted", CancellationToken.None, "Initial description")).Attempt;
             var created = await new OnboardingStore(db, TimeProvider.System)
-                .CreateAsync(profile, "Restricted", attempt.Key, "test", CancellationToken.None);
+                .CreateAsync(profile, "Restricted", attempt.Key, "test", CancellationToken.None, "Initial description");
             Assert.Equal(created.OrganizationId, (await attempts.FindAsync(profile.Issuer, profile.Subject, CancellationToken.None))!.OrganizationId);
             Assert.True(await attempts.CloseAsync(profile.Issuer, profile.Subject, attempt.Key, true, CancellationToken.None));
+            var additional = await new OrganizationCreationStore(db, TimeProvider.System)
+                .CreateAsync(profile.Issuer, profile.Subject, "Additional", "restricted-additional", "test", CancellationToken.None, "Additional description");
+            var updated = await new UpdateOrganizationService(new OrganizationUpdateStore(db, TimeProvider.System))
+                .RenameAsync(profile.Issuer, profile.Subject, additional.Organization!.OrganizationId, "Additional", 0, "test", CancellationToken.None, "Updated description");
+            Assert.Equal(OrganizationUpdateStatus.Updated, updated.Status);
+            Assert.Equal("Updated description", (await db.Organizations.AsNoTracking().SingleAsync(x => x.Id == additional.Organization.OrganizationId)).Description);
         }
         finally
         {

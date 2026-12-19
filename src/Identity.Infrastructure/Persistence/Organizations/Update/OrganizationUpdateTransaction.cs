@@ -27,16 +27,18 @@ internal sealed class OrganizationUpdateTransaction(IdentityDbContext db, IDbCon
     public async Task<OrganizationUpdateState> ReadAsync(Guid organizationId, CancellationToken cancellationToken)
     {
         var organization = await db.Set<Organization>().AsNoTracking().SingleAsync(x => x.Id == organizationId, cancellationToken);
-        return new OrganizationUpdateState(organization.Id, organization.Name, organization.Status, organization.Version, organization.OwnerUserId);
+        return new OrganizationUpdateState(organization.Id, organization.Name, organization.Status, organization.Version, organization.OwnerUserId, organization.Description);
     }
 
     /// <inheritdoc />
     public async Task CompleteAsync(OrganizationUpdateState state, Guid actorUserId, string? name, bool archive,
-        long expectedVersion, string correlationId, CancellationToken cancellationToken)
+        long expectedVersion, string correlationId, CancellationToken cancellationToken, string? description = null)
     {
+        var newDescription = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        var updateDescription = description is not null;
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             EXEC dbo.usp_UpdateOrganization @OrganizationId={state.Id}, @ExpectedVersion={expectedVersion},
-                @Name={name}, @Archive={archive};
+                @Name={name}, @Archive={archive}, @Description={newDescription}, @UpdateDescription={updateDescription};
             """, cancellationToken);
         if (archive)
         {

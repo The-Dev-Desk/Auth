@@ -3,17 +3,18 @@
 @organizationId = 00000000-0000-0000-0000-000000000001
 @invitationId = 00000000-0000-0000-0000-000000000002
 @userId = 00000000-0000-0000-0000-000000000003
+@membershipId = 00000000-0000-0000-0000-000000000004
 @attemptKey = replace-with-attempt-key
 
 ### Create or retrieve the verified current account without an organization
 POST {{baseUrl}}/v1/me/registration
 Authorization: Bearer {{accessToken}}
 
-### Read the authenticated account's optional display name
+### Read the authenticated account's display name
 GET {{baseUrl}}/v1/me/display-name
 Authorization: Bearer {{accessToken}}
 
-### Update the authenticated account's optional display name
+### Update the authenticated account's display name
 PUT {{baseUrl}}/v1/me/display-name
 Authorization: Bearer {{accessToken}}
 Content-Type: application/json
@@ -56,6 +57,17 @@ Authorization: Bearer {{accessToken}}
 ### Read an accessible organization and its current membership
 GET {{baseUrl}}/v1/me/organizations/{{organizationId}}
 Authorization: Bearer {{accessToken}}
+
+### Read the active member count without listing members
+GET {{baseUrl}}/v1/organizations/{{organizationId}}/member-count
+Authorization: Bearer {{accessToken}}
+X-Tenant-Id: {{organizationId}}
+
+### Remove the signed-in Admin's membership using its current membershipVersion
+DELETE {{baseUrl}}/v1/memberships/{{membershipId}}/self
+Authorization: Bearer {{accessToken}}
+X-Tenant-Id: {{organizationId}}
+If-Match: "0"
 
 ### Request a sensitive SSO setup ticket only when SSO setup is explicitly enabled
 POST {{baseUrl}}/v1/organizations/{{organizationId}}/sso/setup

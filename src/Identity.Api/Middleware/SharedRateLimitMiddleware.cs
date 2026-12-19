@@ -13,10 +13,12 @@ namespace Identity.Api.Middleware;
 /// <param name="authenticatedLimit">The authenticated request limit for onboarding.</param>
 /// <param name="mutationAnonymousLimit">The anonymous request limit for mutations.</param>
 /// <param name="mutationAuthenticatedLimit">The authenticated request limit for mutations.</param>
+/// <param name="readAnonymousLimit">The anonymous request limit for reads.</param>
+/// <param name="readAuthenticatedLimit">The authenticated request limit for reads.</param>
 /// <param name="globalLimit">The global request limit.</param>
 internal sealed class SharedRateLimitSettings(
     byte[] key, int anonymousLimit, int authenticatedLimit, int mutationAnonymousLimit,
-    int mutationAuthenticatedLimit, int globalLimit)
+    int mutationAuthenticatedLimit, int readAnonymousLimit, int readAuthenticatedLimit, int globalLimit)
 {
     /// <summary>Hashes a rate-limit identifier using the configured key.</summary>
     /// <param name="value">The identifier to hash.</param>
@@ -30,6 +32,7 @@ internal sealed class SharedRateLimitSettings(
     {
         IamHosting.OnboardingRateLimit => (1, anonymousLimit, authenticatedLimit),
         IamHosting.TenantMutationRateLimit => (2, mutationAnonymousLimit, mutationAuthenticatedLimit),
+        IamHosting.ReadRateLimit => (3, readAnonymousLimit, readAuthenticatedLimit),
         _ => (0, 0, 0)
     };
 
@@ -58,7 +61,7 @@ internal sealed class SharedRateLimitMiddleware(
 
         var subject = context.User.Identity?.IsAuthenticated == true ? context.User.FindFirst("sub")?.Value : null;
         var name = context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
-        if (name is not (IamHosting.OnboardingRateLimit or IamHosting.TenantMutationRateLimit))
+        if (name is not (IamHosting.OnboardingRateLimit or IamHosting.TenantMutationRateLimit or IamHosting.ReadRateLimit))
             name = IamHosting.OnboardingRateLimit;
         var (policy, anonymousLimit, authenticatedLimit) = settings.Policy(name);
         if (policy == 0)

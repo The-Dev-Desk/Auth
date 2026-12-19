@@ -30,17 +30,17 @@ internal static class CatalogEndpoints
             return Results.Ok(new CapabilitiesResponse(invitationsEnabled,
                 accountDeletionMapped && app.Environment.IsDevelopment() && DevelopmentAccountDeletionEndpoints.Available(gate),
                 organizationRuntime is not null && await organizationRuntime.IsOrganizationPurgeEnabledAsync(context.RequestAborted),
-                ssoSetupEnabled, app.Configuration.GetValue<bool>("Iam:DisplayNameEnabled"),
-                app.Configuration.GetValue<bool>("Iam:ManagedVerificationEnabled")));
+                ssoSetupEnabled, DisplayName: true,
+                app.Configuration.GetValue<bool>("Iam:ManagedVerificationEnabled"), OrganizationDescriptions: true));
         })
             .WithSummary("Get enabled API capabilities")
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
-            .RequireRateLimiting(IamHosting.OnboardingRateLimit)
+            .RequireRateLimiting(IamHosting.ReadRateLimit)
             .Produces<CapabilitiesResponse>().ProducesProblem(400).Produces(401).ProducesProblem(429);
 
         var group = app.MapGroup("/v1")
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
-            .RequireRateLimiting(IamHosting.OnboardingRateLimit)
+            .RequireRateLimiting(IamHosting.ReadRateLimit)
             .AddEndpointFilter(new TenantAuthorizationFilter(null))
             .DescribeTenantHeader();
         group.MapGet("/roles", RolesAsync).Produces<IReadOnlyList<RoleResponse>>()

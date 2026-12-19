@@ -309,6 +309,10 @@ namespace Identity.Infrastructure.Persistence.Database.Migrations
                     b.Property<DateTimeOffset?>("ArchivedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<long>("InvariantRevision")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint")
@@ -838,16 +842,6 @@ namespace Identity.Infrastructure.Persistence.Database.Migrations
                         {
                             RoleId = new Guid("8718cb2f-45b5-7652-d154-c6c71b4cb7e8"),
                             PermissionId = new Guid("dbca1786-42bd-0e69-5a95-4b7cc0d322c6")
-                        },
-                        new
-                        {
-                            RoleId = new Guid("8718cb2f-45b5-7652-d154-c6c71b4cb7e8"),
-                            PermissionId = new Guid("2e962f47-d5e8-4fa6-aa9c-a668e74d0539")
-                        },
-                        new
-                        {
-                            RoleId = new Guid("8718cb2f-45b5-7652-d154-c6c71b4cb7e8"),
-                            PermissionId = new Guid("a9271828-dde1-f8a9-e6d5-9347ecafba02")
                         });
                 });
 
@@ -855,6 +849,10 @@ namespace Identity.Infrastructure.Persistence.Database.Migrations
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(320)
+                        .HasColumnType("nvarchar(320)");
 
                     b.Property<string>("Email")
                         .IsRequired()

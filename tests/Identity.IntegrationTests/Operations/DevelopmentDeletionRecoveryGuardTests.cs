@@ -1020,7 +1020,7 @@ public sealed class DevelopmentDeletionRecoveryGuardTests(DatabaseFixture fixtur
         builder.Services.AddAuthorization();
         builder.Services.AddRateLimiter(options =>
         {
-            foreach (var name in new[] { IamHosting.OnboardingRateLimit, IamHosting.TenantMutationRateLimit })
+            foreach (var name in new[] { IamHosting.OnboardingRateLimit, IamHosting.TenantMutationRateLimit, IamHosting.ReadRateLimit })
                 options.AddFixedWindowLimiter(name, limiter =>
                 {
                     limiter.PermitLimit = 10;

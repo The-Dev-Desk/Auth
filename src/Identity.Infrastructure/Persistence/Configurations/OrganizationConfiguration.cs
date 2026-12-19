@@ -20,6 +20,7 @@ internal sealed class OrganizationConfiguration : IEntityTypeConfiguration<Organ
         organizations.HasKey(x => x.Id);
         organizations.Property(x => x.Id).ValueGeneratedNever();
         organizations.Property(x => x.Name).HasMaxLength(200).IsRequired();
+        organizations.Property(x => x.Description).HasMaxLength(1000);
         organizations.Property(x => x.Status).HasMaxLength(16).UseCollation("Latin1_General_100_BIN2").IsRequired();
         organizations.Property(x => x.Version).HasDefaultValue(0L).IsConcurrencyToken();
         organizations.Property(x => x.InvariantRevision).HasDefaultValue(0L);
