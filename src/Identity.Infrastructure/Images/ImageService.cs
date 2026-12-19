@@ -22,7 +22,17 @@ internal sealed class ImageService(SqlImageAccessStore access, SqlImageMutationS
     public async Task<ImageRead> ReadAsync(string issuer, string subject, Guid? organizationId, CancellationToken cancellationToken)
     {
         var kind = organizationId.HasValue ? ImageOwnerKind.Organization : ImageOwnerKind.User;
-        var result = await new ImageReader(access, blobs).ReadAsync(issuer, subject, kind, organizationId, cancellationToken);
+        ImageReadResult result;
+        try
+        {
+            result = await new ImageReader(access, blobs).ReadAsync(issuer, subject, kind, organizationId, cancellationToken);
+        }
+        catch (RequestFailedException exception) when (
+            (exception.Status == 412 && exception.ErrorCode == "LeaseIdMissing") ||
+            (exception.Status == 409 && exception.ErrorCode is "LeaseAlreadyPresent" or "LeaseAlreadyAcquired"))
+        {
+            return new(ImageReadStatus.Pending);
+        }
         return result.Status switch
         {
             ImageAccessStatus.Inaccessible => new(ImageReadStatus.Inaccessible),

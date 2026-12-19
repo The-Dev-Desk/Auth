@@ -51,6 +51,7 @@ public sealed class ImageSlots : Migration
         );
         """);
         UpdateRestoreProcedure(migrationBuilder, true);
+        UpdateDeleteProcedure(migrationBuilder, true);
 
         var reservePurge = """
             CREATE PROCEDURE dbo.usp_ReserveOrganizationImagePurge
@@ -574,6 +575,7 @@ public sealed class ImageSlots : Migration
             DROP PROCEDURE dbo.usp_HasSlotUserImagePurge;
             """);
         UpdateRestoreProcedure(migrationBuilder, false);
+        UpdateDeleteProcedure(migrationBuilder, false);
         foreach (var procedure in new[] { "usp_CompleteAccountDeletion", "usp_CompleteAccountDeletionChecked" })
         {
             var script = $$"""
@@ -616,6 +618,32 @@ public sealed class ImageSlots : Migration
             DECLARE @old nvarchar(max) = N'{{oldText.Replace("'", "''", StringComparison.Ordinal)}}';
             IF CHARINDEX(@old, @definition) = 0 OR CHARINDEX(@old, @definition, CHARINDEX(@old, @definition) + 1) <> 0
                 THROW 51304, 'Unexpected organization restore procedure definition.', 1;
+            SET @definition = REPLACE(@definition, @old, N'{{newText.Replace("'", "''", StringComparison.Ordinal)}}');
+            EXEC sys.sp_executesql @definition;
+            """;
+        migrationBuilder.Sql($"EXEC(N'{script.Replace("'", "''", StringComparison.Ordinal)}');");
+    }
+
+    private static void UpdateDeleteProcedure(MigrationBuilder migrationBuilder, bool blockConflicts)
+    {
+        const string anchor = "DELETE dbo.OutboxSecrets WHERE OrganizationId = @OrganizationId;";
+        const string guarded = """
+            IF EXISTS (SELECT 1 FROM dbo.OrganizationImagePurgeIntents
+                            WHERE OrganizationId = @OrganizationId AND OperationId <> @OperationId)
+                            THROW 51306, 'Organization image purge conflicts with deletion.', 1;
+                        DELETE dbo.OutboxSecrets WHERE OrganizationId = @OrganizationId;
+            """;
+        var oldText = blockConflicts ? anchor : guarded;
+        var newText = blockConflicts ? guarded : anchor;
+        var script = $$"""
+            DECLARE @definition nvarchar(max) = OBJECT_DEFINITION(OBJECT_ID(N'dbo.usp_DeleteArchivedOrganization'));
+            IF @definition IS NULL THROW 51304, 'Required organization deletion procedure is unavailable.', 1;
+            IF LEFT(@definition, 16) = N'CREATE PROCEDURE' SET @definition = STUFF(@definition, 1, 6, N'ALTER');
+            IF LEFT(@definition, 15) <> N'ALTER PROCEDURE'
+                THROW 51304, 'Unexpected organization deletion procedure definition.', 1;
+            DECLARE @old nvarchar(max) = N'{{oldText.Replace("'", "''", StringComparison.Ordinal)}}';
+            IF CHARINDEX(@old, @definition) = 0 OR CHARINDEX(@old, @definition, CHARINDEX(@old, @definition) + 1) <> 0
+                THROW 51304, 'Unexpected organization deletion procedure definition.', 1;
             SET @definition = REPLACE(@definition, @old, N'{{newText.Replace("'", "''", StringComparison.Ordinal)}}');
             EXEC sys.sp_executesql @definition;
             """;

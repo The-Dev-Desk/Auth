@@ -47,7 +47,7 @@ if (exclusiveEnrollment is not null)
                 imageContainer: imageContainer);
             if (imageContainer is not null)
                 await recoveryRuntime.RecoverOrganizationImagesAsync(
-                    builder.Configuration.GetConnectionString("IdentityOrganizationDeletion")!, imageContainer, TimeProvider.System,
+                    builder.Configuration.GetConnectionString("IdentityOrganizationDeletion"), imageContainer, TimeProvider.System,
                     CancellationToken.None);
             await recoveryRuntime.EnsureSafeAsync(CancellationToken.None);
         }

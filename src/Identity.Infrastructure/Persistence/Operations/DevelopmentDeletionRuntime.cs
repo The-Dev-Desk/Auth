@@ -92,12 +92,12 @@ public sealed class DevelopmentDeletionRuntime
     }
 
     /// <summary>Replays proven organization image purges before exposing the enrolled database.</summary>
-    /// <param name="mutationConnection">The local organization deletion connection.</param>
+    /// <param name="mutationConnection">The local organization deletion connection, required when reservations exist.</param>
     /// <param name="container">The private image container.</param>
     /// <param name="timeProvider">The eligibility clock.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task completed after all proven reservations are replayed.</returns>
-    public async Task RecoverOrganizationImagesAsync(string mutationConnection, BlobContainerClient container,
+    public async Task RecoverOrganizationImagesAsync(string? mutationConnection, BlobContainerClient container,
         TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         EnsureActive();
@@ -106,16 +106,19 @@ public sealed class DevelopmentDeletionRuntime
         ArgumentNullException.ThrowIfNull(container);
         ArgumentNullException.ThrowIfNull(timeProvider);
         await VerifyRecoveryTargetsAsync(cancellationToken);
-        await using var mutation = Context(ValidateLocalConnection(Required(mutationConnection)));
+        await using var recovery = Context(organizationRecoveryConnection);
+        var intents = await new OrganizationDeletionStore(recovery, timeProvider).ListImagePurgeIntentsAsync(cancellationToken);
+        if (intents.Count > 100)
+            throw new InvalidOperationException("Organization image recovery exceeded its startup bound.");
+        if (intents.Count == 0)
+            return;
+        await using var mutation = Context(Required(mutationConnection));
         await using var application = Context(applicationConnection);
         await using var accounts = Context(accountRecoveryConnection);
         await EnsureSameDatabaseAsync(application, mutation, cancellationToken);
         var imageStore = new SqlImagePurgeStore(mutation, ImageOwnerKind.Organization);
         var coordinator = new OrganizationDeletionCoordinator(mutation, timeProvider, journalPath, accounts,
             new OrganizationImagePurge(imageStore, new ImageBlobStore(container)));
-        var intents = await new OrganizationDeletionStore(mutation, timeProvider).ListImagePurgeIntentsAsync(cancellationToken);
-        if (intents.Count > 100)
-            throw new InvalidOperationException("Organization image recovery exceeded its startup bound.");
         foreach (var intent in intents)
         {
             EnsureActive();
@@ -273,7 +276,8 @@ public sealed class DevelopmentDeletionRuntime
         return value;
     }
 
-    private static string Required(string value) => ValidateLocalConnection(value);
+    private static string Required(string? value) => ValidateLocalConnection(
+        value ?? throw new InvalidOperationException("Development deletion database connections are required."));
 
     private void EnsureActive()
     {

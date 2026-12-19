@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Specialized;
 using Identity.Contracts.V1.Onboarding;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -53,7 +54,8 @@ public sealed class ImageHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtu
         var token = Token(key, subject);
         using var created = await Send(client, token, "image-http", "Image test");
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var organization = (await created.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!.OrganizationId;
+        var account = (await created.Content.ReadFromJsonAsync<CreateOrganizationResponse>())!;
+        var organization = account.OrganizationId;
         using var bitmap = new SKBitmap(32, 16);
         bitmap.Erase(SKColors.CornflowerBlue);
         using var image = SKImage.FromBitmap(bitmap);
@@ -75,6 +77,14 @@ public sealed class ImageHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtu
         Assert.Equal("image/png", photo.Content.Headers.ContentType!.MediaType);
         Assert.True(photo.Headers.CacheControl!.NoStore);
         Assert.NotEmpty(await photo.Content.ReadAsByteArrayAsync());
+        var photoLease = container.GetBlobClient($"users/{account.UserId:N}").GetBlobLeaseClient();
+        await photoLease.AcquireAsync(TimeSpan.FromSeconds(60));
+        using (var busyPhoto = await Request(client, HttpMethod.Get, "/v1/me/photo", token))
+        {
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, busyPhoto.StatusCode);
+            Assert.Equal(TimeSpan.FromSeconds(5), busyPhoto.Headers.RetryAfter!.Delta);
+        }
+        await photoLease.ReleaseAsync();
         using var removed = await Request(client, HttpMethod.Delete, "/v1/me/photo", token);
         Assert.Equal(HttpStatusCode.Accepted, removed.StatusCode);
         using var absent = await Request(client, HttpMethod.Get, "/v1/me/photo", token);
@@ -96,6 +106,14 @@ public sealed class ImageHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtu
         using var logo = await Request(client, HttpMethod.Get, logoUrl, token, tenant: organization);
         Assert.Equal(HttpStatusCode.OK, logo.StatusCode);
         Assert.NotEmpty(await logo.Content.ReadAsByteArrayAsync());
+        var logoLease = container.GetBlobClient($"organizations/{organization:N}").GetBlobLeaseClient();
+        await logoLease.AcquireAsync(TimeSpan.FromSeconds(60));
+        using (var busyLogo = await Request(client, HttpMethod.Get, logoUrl, token, tenant: organization))
+        {
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, busyLogo.StatusCode);
+            Assert.Equal(TimeSpan.FromSeconds(5), busyLogo.Headers.RetryAfter!.Delta);
+        }
+        await logoLease.ReleaseAsync();
         using var logoRemoved = await Request(client, HttpMethod.Delete, logoUrl, token, tenant: organization, version: "\"1\"");
         Assert.Equal(HttpStatusCode.Accepted, logoRemoved.StatusCode);
         using var logoAbsent = await Request(client, HttpMethod.Get, logoUrl, token, tenant: organization);

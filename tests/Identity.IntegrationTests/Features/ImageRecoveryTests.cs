@@ -165,6 +165,9 @@ public sealed class ImageRecoveryTests(DatabaseFixture fixture)
                     connection.ConnectionString, container, TimeProvider.System, CancellationToken.None));
             }
             using var enrollment = DevelopmentDeletionEnrollment.OpenExclusiveHost(root, true);
+            var runtime = new DevelopmentDeletionRuntime(connection.ConnectionString, connection.ConnectionString,
+                connection.ConnectionString, enrollment);
+            await runtime.RecoverOrganizationImagesAsync(null, container, TimeProvider.System, CancellationToken.None);
             var journalPath = enrollment.JournalPath;
             var user = Guid.NewGuid();
             var organization = Guid.NewGuid();
@@ -211,8 +214,8 @@ public sealed class ImageRecoveryTests(DatabaseFixture fixture)
                 coordinator.ResumeImagePurgeAsync(operation, Guid.NewGuid(), version + 1, CancellationToken.None));
             await Assert.ThrowsAsync<SqlException>(() =>
                 coordinator.ResumeImagePurgeAsync(operation, organization, version + 2, CancellationToken.None));
-            var runtime = new DevelopmentDeletionRuntime(connection.ConnectionString, connection.ConnectionString,
-                connection.ConnectionString, enrollment);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                runtime.RecoverOrganizationImagesAsync(null, container, TimeProvider.System, CancellationToken.None));
             await runtime.RecoverOrganizationImagesAsync(connection.ConnectionString, container, TimeProvider.System, CancellationToken.None);
             await runtime.EnsureSafeAsync(CancellationToken.None);
             Assert.Equal("committed", Assert.Single(journal.Read()).Phase);

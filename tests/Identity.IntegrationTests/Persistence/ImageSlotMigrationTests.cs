@@ -269,6 +269,9 @@ public sealed class ImageSlotMigrationTests(DatabaseFixture fixture)
             Assert.Equal(547, prematurePurge.Number);
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"EXEC dbo.usp_CompleteOrganizationImagePurge @OrganizationId={organization}, @OperationId={purge}");
+            var mismatchedPurge = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+                $"EXEC dbo.usp_DeleteArchivedOrganization @OrganizationId={organization}, @ExpectedVersion={archivedVersion}, @Now={now}, @OperationId={Guid.NewGuid()}"));
+            Assert.Equal(51306, mismatchedPurge.Number);
             var restoreAfterCleanup = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync(
                 $"EXEC dbo.usp_RestoreOrganization @OrganizationId={organization}, @OwnerUserId={user}, @ExpectedVersion={archivedVersion}"));
             Assert.Equal(51306, restoreAfterCleanup.Number);
