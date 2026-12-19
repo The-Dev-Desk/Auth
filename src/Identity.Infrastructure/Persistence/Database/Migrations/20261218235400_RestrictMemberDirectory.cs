@@ -39,6 +39,7 @@ namespace Identity.Infrastructure.Persistence.Database.Migrations
             migrationBuilder.InsertData(
                 table: "RolePermissions",
                 columns: new[] { "PermissionId", "RoleId" },
+                columnTypes: new[] { "uniqueidentifier", "uniqueidentifier" },
                 values: new object[,]
                 {
                     { new Guid("2e962f47-d5e8-4fa6-aa9c-a668e74d0539"), new Guid("8718cb2f-45b5-7652-d154-c6c71b4cb7e8") },
