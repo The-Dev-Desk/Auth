@@ -62,6 +62,7 @@ describe('API client', () => {
     await expect(api('/users?search=second')).rejects.toMatchObject({ status: 429 })
     await expect(api('/invitations?email=test')).rejects.toMatchObject({ status: 429 })
     await expect(api('/audit-records?sort=recent')).rejects.toMatchObject({ status: 429 })
+    await expect(api('/organizations/1/member-count')).rejects.toMatchObject({ status: 429 })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     await expect(api('/me/organizations?search=test')).rejects.toMatchObject({ status: 429 })
     await api('/invitations', { method: 'POST' })
@@ -72,6 +73,17 @@ describe('API client', () => {
     await api('/users?search=second')
     expect(fetchMock).toHaveBeenCalledTimes(5)
     vi.useRealTimers()
+  })
+
+  it('shares member-count rate limits with other reads', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ type: 'urn:identity:errors:rate-limited' }), {
+        status: 429, headers: { 'Retry-After': '10', 'content-type': 'application/problem+json' },
+      }))
+    const api = createApi(async () => 'token')
+    await expect(api('/organizations/1/member-count')).rejects.toMatchObject({ status: 429 })
+    await expect(api('/users')).rejects.toMatchObject({ status: 429 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('does not block reads when an onboarding operation is rate limited', async () => {

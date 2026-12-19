@@ -49,8 +49,13 @@ internal sealed class OrganizationUpdateTransaction(IdentityDbContext db, IDbCon
         }
         db.Add(AuditRecords.ForUser(state.Id, actorUserId, archive ? "organization.archived" : "organization.updated",
             "organization", state.Id, timeProvider.GetUtcNow(), correlationId,
-            beforeJson: AuditRecords.Serialize(new { state.Name, state.Status }),
-            afterJson: AuditRecords.Serialize(new { Name = archive ? state.Name : name, Status = archive ? "archived" : state.Status })));
+            beforeJson: AuditRecords.Serialize(new { state.Name, state.Status, state.Description }),
+            afterJson: AuditRecords.Serialize(new
+            {
+                Name = archive ? state.Name : name,
+                Status = archive ? "archived" : state.Status,
+                Description = archive || !updateDescription ? state.Description : newDescription
+            })));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }

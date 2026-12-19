@@ -221,6 +221,22 @@ public sealed class OrganizationHttpTests(DatabaseFixture fixture) : HttpTestBas
         Assert.True(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(maxLengthRequest).Length > 4096);
         using var maxLength = await Mutate(client, HttpMethod.Patch, path, token, created.OrganizationId, "\"3\"", maxLengthRequest);
         Assert.Equal(HttpStatusCode.OK, maxLength.StatusCode);
+        using var archived = await Mutate(client, HttpMethod.Post, $"{path}/archive", token, created.OrganizationId, "\"4\"", null);
+        Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
+
+        await using var db = CreateContext();
+        var audits = await db.AuditRecords.Where(x => x.OrganizationId == created.OrganizationId &&
+            (x.Action == "organization.updated" || x.Action == "organization.archived")).ToListAsync();
+        static string? Description(string json)
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(json);
+            return document.RootElement.GetProperty("description").GetString();
+        }
+        var snapshots = audits.Select(a => (a.Action, Before: Description(a.BeforeJson!), After: Description(a.AfterJson!))).ToArray();
+        Assert.Contains(("organization.updated", "A shared workspace", "Changed"), snapshots);
+        Assert.Contains(("organization.updated", "Changed", "Changed"), snapshots);
+        Assert.Contains(("organization.updated", "Changed", (string?)null), snapshots);
+        Assert.Contains(("organization.archived", new string('\u754c', 1000), new string('\u754c', 1000)), snapshots);
     }
 
     /// <summary>Verifies owner-only closure and recovery preserve memberships and enforce authentication, MFA, versions, and audit atomicity.</summary>

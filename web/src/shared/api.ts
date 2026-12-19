@@ -65,7 +65,7 @@ function policyGroup(path: string, method: string): string | undefined {
     endpoint === '/capabilities' || endpoint === '/invitations' || endpoint === '/users' ||
     endpoint.startsWith('/users/') || endpoint === '/memberships' ||
     endpoint === '/audit-records' || endpoint === '/roles' || endpoint === '/permissions' ||
-    /^\/organizations\/[^/]+$/.test(endpoint)
+    /^\/organizations\/[^/]+(?:\/member-count)?$/.test(endpoint)
   )) return 'read-policy'
   if (endpoint === '/me/display-name') return 'onboarding-policy'
   if (endpoint === '/invitations' || endpoint.startsWith('/invitations/')) return 'onboarding-policy'
