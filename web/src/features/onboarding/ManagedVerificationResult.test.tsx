@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ManagedVerificationResult } from './ManagedVerificationResult'
 import { captureVerificationHandoff } from './verificationHandoff'
@@ -43,7 +43,7 @@ it('does not redirect or switch accounts when a returning handoff remains unveri
   ))
   const redirect = vi.fn()
   render(<ManagedVerificationResult search="?handoff=complete&success=true" redirect={redirect} />)
-  expect(await screen.findByText(/unable to continue verification/i)).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: /we couldn’t verify your email/i })).toBeTruthy()
   expect(redirect).not.toHaveBeenCalled()
   expect(sessionStorage.getItem('identity.verification-result')).toBeNull()
 })
@@ -52,7 +52,9 @@ it('does not redirect on an unavailable handoff', async () => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }))
   const redirect = vi.fn()
   render(<ManagedVerificationResult search="" redirect={redirect} />)
-  expect(await screen.findByText(/unable to continue verification/i)).toBeTruthy()
+  expect(await screen.findByText(/link may have expired/i)).toBeTruthy()
+  expect(screen.getByRole('link', { name: /Continue to / }).getAttribute('href')).toBe('/')
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   expect(redirect).not.toHaveBeenCalled()
 })
 
@@ -60,8 +62,25 @@ it('shows recovery when browser storage is unavailable', async () => {
   vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('storage unavailable') })
   const redirect = vi.fn()
   render(<ManagedVerificationResult search="" redirect={redirect} />)
-  expect(await screen.findByText(/unable to continue verification/i)).toBeTruthy()
+  expect(await screen.findByText(/trouble checking your verification link/i)).toBeTruthy()
   expect(redirect).not.toHaveBeenCalled()
+})
+
+it('retries a temporarily unavailable handoff without losing its credential', async () => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      verified: true, subject: 'verified-subject', email: 'person@example.test', invitation: null,
+    }), { status: 200 }))
+  const redirect = vi.fn()
+  render(<ManagedVerificationResult search="" redirect={redirect} />)
+
+  expect(await screen.findByText(/trouble checking your verification link/i)).toBeTruthy()
+  expect(screen.queryByText(/link may have expired/i)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(redirect).toHaveBeenCalledExactlyOnceWith('/?verification=complete'))
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+  expect(fetchMock.mock.calls[1][1]?.body).toBe(JSON.stringify({ credential: 'opaque-secret' }))
 })
 
 it('removes the credential from the address even if saving it fails', () => {

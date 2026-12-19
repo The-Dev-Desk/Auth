@@ -22,69 +22,46 @@ namespace Identity.IntegrationTests.Features.Users;
 [Collection(DatabaseCollection.Name)]
 public sealed class UserHttpTests(DatabaseFixture fixture) : HttpTestBase(fixture)
 {
-    /// <summary>Requires a separate management client before enabling display-name writes.</summary>
-    [Fact]
-    public void DisplayNameCannotReuseProfileReadClient()
-    {
-        using var key = RSA.Create(2048);
-        using var baseFactory = CreateFactory(key, new FakeIdentityProvider());
-        using var factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("Iam:DisplayNameEnabled", "true");
-            builder.UseSetting("Iam:DisplayNameAuth0ClientId", "test-client");
-            builder.UseSetting("Iam:DisplayNameAuth0ClientSecret", "test-secret");
-        });
-        var error = Assert.Throws<InvalidOperationException>(() => CreateClient(factory));
-        Assert.Contains("separate Auth0 client", error.Message, StringComparison.Ordinal);
-    }
-
     /// <summary>Limits display-name operations to the authenticated active local account and validates updates.</summary>
     /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]
-    public async Task DisplayNameIsSelfScopedAndProviderErrorsAreExplicit()
+    public async Task DisplayNameDefaultsToEmailAndIsSelfScoped()
     {
         using var key = RSA.Create(2048);
-        var provider = new FakeDisplayNames();
-        using var baseFactory = CreateFactory(key, new FakeIdentityProvider());
-        using var factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("Iam:DisplayNameEnabled", "true");
-            builder.UseSetting("Iam:DisplayNameAuth0ClientId", "display-name-client");
-            builder.UseSetting("Iam:DisplayNameAuth0ClientSecret", "test-secret");
-            builder.ConfigureTestServices(services =>
-            {
-                services.RemoveAll<IDisplayNameProvider>();
-                services.AddSingleton<IDisplayNameProvider>(provider);
-            });
-        });
+        using var factory = CreateFactory(key, new FakeIdentityProvider());
         using var client = CreateClient(factory);
         var subject = Guid.NewGuid().ToString("N");
+        var otherSubject = Guid.NewGuid().ToString("N");
         var token = Token(key, subject, includeMfa: false);
+        var otherToken = Token(key, otherSubject, includeMfa: false);
         using var anonymous = await client.GetAsync("/v1/me/display-name");
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
         using var missing = await Get(client, "/v1/me/display-name", token);
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
-        Assert.Empty(provider.Names);
         using var registration = await Mutate(client, HttpMethod.Post, "/v1/me/registration", token, null, null, null);
         Assert.Equal(HttpStatusCode.OK, registration.StatusCode);
+        using var otherRegistration = await Mutate(client, HttpMethod.Post, "/v1/me/registration", otherToken, null, null, null);
+        Assert.Equal(HttpStatusCode.OK, otherRegistration.StatusCode);
+        var registered = (await registration.Content.ReadFromJsonAsync<CurrentUserResponse>())!;
+        var otherRegistered = (await otherRegistration.Content.ReadFromJsonAsync<CurrentUserResponse>())!;
         using var initial = await Get(client, "/v1/me/display-name", token);
-        Assert.Null((await initial.Content.ReadFromJsonAsync<DisplayNameResponse>())!.DisplayName);
+        Assert.Equal(registered.Email, (await initial.Content.ReadFromJsonAsync<DisplayNameResponse>())!.DisplayName);
         using var invalid = await Mutate(client, HttpMethod.Put, "/v1/me/display-name", token, null, null, new { displayName = "  " });
         using var tooLong = await Mutate(client, HttpMethod.Put, "/v1/me/display-name", token, null, null, new { displayName = new string('a', 101) });
         using var control = await Mutate(client, HttpMethod.Put, "/v1/me/display-name", token, null, null, new { displayName = "A\nB" });
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, control.StatusCode);
-        Assert.Empty(provider.Names);
-        using var saved = await Mutate(client, HttpMethod.Put, "/v1/me/display-name", token, null, null, new { displayName = "  Display name  ", subject = "other" });
+        using var saved = await Mutate(client, HttpMethod.Put, "/v1/me/display-name", token, null, null, new { displayName = "  Display name  ", subject = otherSubject });
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         Assert.Equal("no-store", saved.Headers.CacheControl!.ToString());
         Assert.Equal("Display name", (await saved.Content.ReadFromJsonAsync<DisplayNameResponse>())!.DisplayName);
-        Assert.Equal("Display name", provider.Names[subject]);
-        provider.Fail = true;
-        using var unavailable = await Get(client, "/v1/me/display-name", token);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
-        Assert.Contains("identity-provider-unavailable", await unavailable.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        using var reloaded = await Get(client, "/v1/me/display-name", token);
+        Assert.Equal("Display name", (await reloaded.Content.ReadFromJsonAsync<DisplayNameResponse>())!.DisplayName);
+        using var other = await Get(client, "/v1/me/display-name", otherToken);
+        Assert.Equal(otherRegistered.Email, (await other.Content.ReadFromJsonAsync<DisplayNameResponse>())!.DisplayName);
+        await using var db = CreateContext();
+        Assert.Equal("Display name", (await db.Users.SingleAsync(user => user.Id == registered.Id)).DisplayName);
     }
 
     /// <summary>Verifies standalone account registration is verified and idempotent under concurrency.</summary>
@@ -208,9 +185,9 @@ public sealed class UserHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
         Assert.Null(next.NextCursor);
         Assert.Equal(new[] { created.OrganizationId, other.OrganizationId }.Order(), new[] { page.Items[0].Id, next.Items[0].Id }.Order());
         var organizations = page.Items.Concat(next.Items).ToDictionary(item => item.Id);
-        Assert.Equal(new CurrentUserOrganization(created.OrganizationId, "First", created.MembershipId, RoleCodes.Owner), organizations[created.OrganizationId]);
+        Assert.Equal(new CurrentUserOrganization(created.OrganizationId, "First", created.MembershipId, RoleCodes.Owner, MembershipVersion: 0), organizations[created.OrganizationId]);
         var otherMembership = await db.Memberships.AsNoTracking().SingleAsync(x => x.OrganizationId == other.OrganizationId && x.UserId == created.UserId);
-        Assert.Equal(new CurrentUserOrganization(other.OrganizationId, "Second", otherMembership.Id, RoleCodes.Member), organizations[other.OrganizationId]);
+        Assert.Equal(new CurrentUserOrganization(other.OrganizationId, "Second", otherMembership.Id, RoleCodes.Member, MembershipVersion: 0), organizations[other.OrganizationId]);
         using var selected = await Get(client, $"/v1/me/organizations/{other.OrganizationId:D}", token);
         Assert.Equal(organizations[other.OrganizationId], await selected.Content.ReadFromJsonAsync<CurrentUserOrganization>());
         using var inaccessible = await Get(client, $"/v1/me/organizations/{created.OrganizationId:D}", otherToken);
@@ -292,30 +269,6 @@ public sealed class UserHttpTests(DatabaseFixture fixture) : HttpTestBase(fixtur
         using var changedStatus = await GetTenant(client, path, "Bearer", ownerToken, owner.OrganizationId);
         Assert.NotEqual(emailTag, changedStatus.Headers.ETag!.ToString());
         Assert.Equal("disabled", (await changedStatus.Content.ReadFromJsonAsync<TenantUserResponse>())!.Status);
-    }
-
-    private sealed class FakeDisplayNames : IDisplayNameProvider
-    {
-        /// <summary>Gets display names indexed by provider subject.</summary>
-        public Dictionary<string, string> Names { get; } = new(StringComparer.Ordinal);
-
-        /// <summary>Gets or sets whether provider calls fail.</summary>
-        public bool Fail { get; set; }
-
-        /// <inheritdoc />
-        public Task<string?> GetDisplayNameAsync(string issuer, string subject, CancellationToken cancellationToken)
-        {
-            if (Fail) throw new IdentityProviderUnavailableException("Test provider unavailable.");
-            return Task.FromResult(Names.GetValueOrDefault(subject));
-        }
-
-        /// <inheritdoc />
-        public Task SetDisplayNameAsync(string issuer, string subject, string displayName, CancellationToken cancellationToken)
-        {
-            if (Fail) throw new IdentityProviderUnavailableException("Test provider unavailable.");
-            Names[subject] = displayName;
-            return Task.CompletedTask;
-        }
     }
 
 }

@@ -6,18 +6,18 @@ namespace Identity.Domain;
 public static class DefaultRolePermissions
 {
     /// <summary>The version of the default role and permission seed data.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
-    private static readonly string[] ReadOnlyPermissions =
+    private static readonly string[] MemberPermissions =
     [
-        PermissionCodes.Tenant.OrganizationRead,
-        PermissionCodes.Tenant.UserRead,
-        PermissionCodes.Tenant.MembershipRead
+        PermissionCodes.Tenant.OrganizationRead
     ];
 
     private static readonly string[] AdminPermissions =
     [
-        .. ReadOnlyPermissions,
+        .. MemberPermissions,
+        PermissionCodes.Tenant.UserRead,
+        PermissionCodes.Tenant.MembershipRead,
         PermissionCodes.Tenant.MembershipWrite,
         PermissionCodes.Tenant.InvitationRead,
         PermissionCodes.Tenant.InvitationWrite,
@@ -33,6 +33,6 @@ public static class DefaultRolePermissions
         {
             [RoleCodes.Owner] = AdminPermissions.ToFrozenSet(StringComparer.Ordinal),
             [RoleCodes.Admin] = AdminPermissions.ToFrozenSet(StringComparer.Ordinal),
-            [RoleCodes.Member] = ReadOnlyPermissions.ToFrozenSet(StringComparer.Ordinal)
+            [RoleCodes.Member] = MemberPermissions.ToFrozenSet(StringComparer.Ordinal)
         }.ToFrozenDictionary(StringComparer.Ordinal);
 }

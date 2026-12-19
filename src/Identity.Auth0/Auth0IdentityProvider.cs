@@ -9,7 +9,7 @@ using Identity.Application.Identity;
 namespace Identity.Auth0;
 
 /// <summary>Manages trusted identities with Auth0.</summary>
-public sealed class Auth0IdentityProvider : IIdentityProvider, IDisplayNameProvider, IVerificationTicketProvider, IIdentityDeletionProvider, IInvitationAccountLookup, IDisposable
+public sealed class Auth0IdentityProvider : IIdentityProvider, IVerificationTicketProvider, IIdentityDeletionProvider, IInvitationAccountLookup, IDisposable
 {
     /// <summary>The request option marking an outgoing request as sensitive.</summary>
     public static readonly HttpRequestOptionsKey<bool> SensitiveRequestKey = new("Identity.SensitiveRequest");
@@ -82,67 +82,6 @@ public sealed class Auth0IdentityProvider : IIdentityProvider, IDisplayNameProvi
             var connection = profile.Identities is [{ Connection: { } single }] &&
                 !string.IsNullOrWhiteSpace(single) ? single : null;
             return new IdentityProfile(issuer, subject, profile.Email, profile.EmailVerified == true, name, connection);
-        }
-        catch (HttpRequestException)
-        {
-            throw new IdentityProviderUnavailableException("The identity provider could not be reached.");
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new IdentityProviderUnavailableException("The identity provider request timed out.");
-        }
-        catch (JsonException)
-        {
-            throw new IdentityProviderUnavailableException("The identity provider returned an invalid response.");
-        }
-        catch (FormatException)
-        {
-            throw new IdentityProviderUnavailableException("The identity provider returned an invalid response.");
-        }
-    }
-
-    /// <inheritdoc />
-    public async Task<string?> GetDisplayNameAsync(string issuer, string subject, CancellationToken cancellationToken)
-    {
-        return await AccessDisplayNameAsync(issuer, subject, null, cancellationToken);
-    }
-
-    /// <inheritdoc />
-    public async Task SetDisplayNameAsync(string issuer, string subject, string displayName, CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        var saved = await AccessDisplayNameAsync(issuer, subject, displayName, cancellationToken);
-        if (!string.Equals(saved, displayName, StringComparison.Ordinal))
-            throw new IdentityProviderUnavailableException("The identity provider did not confirm the display name.");
-    }
-
-    private async Task<string?> AccessDisplayNameAsync(string issuer, string subject, string? displayName, CancellationToken cancellationToken)
-    {
-        if (!string.Equals(issuer, settings.Issuer, StringComparison.Ordinal) ||
-            string.IsNullOrWhiteSpace(subject) || subject is "." or ".." ||
-            subject.Any(c => c is '/' or '\\' || char.IsControl(c)))
-            throw new InvalidOperationException("The authenticated identity is invalid.");
-
-        try
-        {
-            var token = await tokens.GetAsync(cancellationToken);
-            var path = $"api/v2/users/{Uri.EscapeDataString(subject)}";
-            using var request = new HttpRequestMessage(displayName is null ? HttpMethod.Get : HttpMethod.Patch,
-                displayName is null ? $"{path}?fields=user_id,user_metadata&include_fields=true" : path);
-            if (displayName is not null)
-                request.Content = JsonContent.Create(new { user_metadata = new { identity_display_name = displayName } });
-            request.Options.Set(SensitiveRequestKey, true);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            using var response = await client.SendAsync(request, cancellationToken);
-            if (response.StatusCode == HttpStatusCode.Unauthorized)
-                tokens.Invalidate(token);
-            EnsureSuccess(response);
-            if (response.StatusCode != HttpStatusCode.OK)
-                throw new IdentityProviderUnavailableException("The identity provider returned an unexpected response.");
-            var profile = await response.Content.ReadFromJsonAsync<DisplayNameResponse>(cancellationToken);
-            if (profile is null || !string.Equals(profile.UserId, subject, StringComparison.Ordinal))
-                throw new IdentityProviderUnavailableException("The identity provider returned an invalid user profile.");
-            return profile.Metadata?.DisplayName;
         }
         catch (HttpRequestException)
         {
@@ -338,11 +277,6 @@ public sealed class Auth0IdentityProvider : IIdentityProvider, IDisplayNameProvi
         [property: JsonPropertyName("name")] string? Name,
         [property: JsonPropertyName("nickname")] string? Nickname,
         [property: JsonPropertyName("identities")] AccountLookupIdentity?[]? Identities);
-
-    private sealed record DisplayNameResponse([property: JsonPropertyName("user_id")] string? UserId,
-        [property: JsonPropertyName("user_metadata")] DisplayNameMetadata? Metadata);
-
-    private sealed record DisplayNameMetadata([property: JsonPropertyName("identity_display_name")] string? DisplayName);
 
     private sealed record VerificationTicketResponse([property: JsonPropertyName("ticket")] string? Ticket);
 

@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using Identity.Application.Features.Onboarding;
 using Identity.Application.Identity;
 using Identity.Infrastructure.Persistence.Auditing;
@@ -22,10 +20,10 @@ internal sealed class OnboardingStore(IdentityDbContext db, TimeProvider timePro
 
     /// <inheritdoc />
     public async Task<OnboardingResult> CreateAsync(IdentityProfile profile, string organizationName, string idempotencyKey,
-        string correlationId, CancellationToken cancellationToken)
+        string correlationId, CancellationToken cancellationToken, string? description = null)
     {
         var principalHash = IdempotencyHash.ForPrincipal(profile.Issuer, profile.Subject);
-        var requestHash = SHA256.HashData(Encoding.UTF8.GetBytes(organizationName));
+        var requestHash = OrganizationCreationAttempts.HashRequest(organizationName, description);
         var now = timeProvider.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await CoreLock.AcquireAsync(db, cancellationToken);
@@ -34,7 +32,7 @@ internal sealed class OnboardingStore(IdentityDbContext db, TimeProvider timePro
             throw new IdentityAlreadyRegisteredException();
 
         var attemptExpiry = await OrganizationCreationAttempts.ValidateAsync(db, principalHash, idempotencyKey,
-            organizationName, true, timeProvider.GetUtcNow(), cancellationToken);
+            organizationName, description, true, timeProvider.GetUtcNow(), cancellationToken);
         var existing = await IdempotencyRecords.FindAsync(db, principalHash, Operation, idempotencyKey, cancellationToken);
         if (existing is not null)
         {
@@ -61,7 +59,7 @@ internal sealed class OnboardingStore(IdentityDbContext db, TimeProvider timePro
             EXEC dbo.usp_CreateUserAndOrganization
                 @UserId={userId}, @Email={profile.Email},
                 @NormalizedEmail={normalizedEmail}, @OrganizationId={organizationId},
-                @OrganizationName={organizationName}, @MembershipId={membershipId};
+                @OrganizationName={organizationName}, @MembershipId={membershipId}, @Description={description};
             """, cancellationToken);
 
         db.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = userId, Issuer = profile.Issuer, Subject = profile.Subject });

@@ -88,7 +88,7 @@ public sealed class OnboardingServiceTests
         public OnboardingResult Response { get; } = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
 
         /// <inheritdoc />
-        public Task<OnboardingResult> CreateAsync(IdentityProfile profile, string organizationName, string idempotencyKey, string correlationId, CancellationToken cancellationToken)
+        public Task<OnboardingResult> CreateAsync(IdentityProfile profile, string organizationName, string idempotencyKey, string correlationId, CancellationToken cancellationToken, string? description = null)
         {
             Calls++;
             OrganizationName = organizationName;

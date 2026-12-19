@@ -137,6 +137,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
         await using var db = fixture.CreateContext();
         var (_, organization, ownerIssuer, ownerSubject) = await SeedOwnerAsync(db);
         var (user, issuer, subject) = await SeedMemberAsync(db, organization);
+        Assert.True(await new CurrentUserStore(db).UpdateDisplayNameAsync(issuer, subject, "Private name", CancellationToken.None));
         var secondSubject = $"second-{Guid.NewGuid():N}";
         db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = secondSubject });
         var audit = AuditRecords.ForUser(organization, user, "historical", "user", user, DateTimeOffset.UtcNow, "test",
@@ -173,6 +174,7 @@ public sealed class AccountDeletionStorageTests(DatabaseFixture fixture)
         Assert.Equal(result, await store.PrepareAsync(issuer, subject, operation, "test", CancellationToken.None));
         var retained = await db.Users.AsNoTracking().SingleAsync(x => x.Id == user);
         Assert.Equal(("disabled", "", ""), (retained.Status, retained.Email, retained.NormalizedEmail));
+        Assert.Null(retained.DisplayName);
         Assert.False(await db.Memberships.AnyAsync(x => x.UserId == user));
         Assert.Equal(2, await db.ExternalIdentities.CountAsync(x => x.UserId == user));
         Assert.True(await db.Invitations.AnyAsync(x => x.Id == invitation.Id && x.CreatedByUserId == user && x.AcceptedByUserId == user));

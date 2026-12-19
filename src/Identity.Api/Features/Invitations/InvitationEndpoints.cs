@@ -30,7 +30,7 @@ internal static class InvitationEndpoints
             .Produces(413).Produces(415).ProducesProblem(429);
         app.MapGet("/v1/invitations", ListInvitationsEndpoint.ListAsync)
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
-            .RequireRateLimiting(IamHosting.OnboardingRateLimit)
+            .RequireRateLimiting(IamHosting.ReadRateLimit)
             .AddEndpointFilter(new TenantAuthorizationFilter(PermissionCodes.Tenant.InvitationRead))
             .DescribeTenantHeader().DescribePagination().DescribeInvitationView().Produces<PageResponse<InvitationResponse>>()
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);

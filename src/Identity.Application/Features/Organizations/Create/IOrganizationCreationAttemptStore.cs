@@ -15,8 +15,9 @@ public interface IOrganizationCreationAttemptStore
     /// <param name="subject">The authenticated subject.</param>
     /// <param name="name">The requested organization name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="description">The optional organization description.</param>
     /// <returns>The current attempt and whether it was started by this request.</returns>
-    Task<OrganizationCreationAttemptStartResult> StartAsync(string issuer, string subject, string name, CancellationToken cancellationToken);
+    Task<OrganizationCreationAttemptStartResult> StartAsync(string issuer, string subject, string name, CancellationToken cancellationToken, string? description = null);
 
     /// <summary>Closes an attempt after review or cancellation.</summary>
     /// <param name="issuer">The authenticated issuer.</param>

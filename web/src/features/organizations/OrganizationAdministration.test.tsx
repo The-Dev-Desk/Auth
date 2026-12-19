@@ -8,7 +8,7 @@ import { ApiError, type ApiRequest } from '../../shared/api'
 import { MemberTable, OrganizationAdministration } from './OrganizationAdministration'
 
 vi.mock('@auth0/auth0-react', () => ({ useAuth0: () => ({}) }))
-afterEach(() => { cleanup(); sessionStorage.clear() })
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals() })
 
 const permissions = ['organization.write', 'membership.read', 'membership.write', 'user.write', 'user.delete', 'invitation.read', 'invitation.write', 'audit.read']
 const roles = [{ id: 'owner', code: 'Owner', permissions }, { id: 'user', code: 'User', permissions: [] }, { id: 'admin', code: 'Admin', permissions: [] }]
@@ -21,7 +21,7 @@ function setup(grants = permissions, mutationError?: ApiError, roleCatalog = rol
       if (mutationError) throw mutationError
       return {}
     }
-    if (path === '/organizations/org') return { id: 'org', name: 'Example', version: 2 }
+    if (path === '/organizations/org') return { id: 'org', name: 'Example', version: 2, description: null }
     if (path.startsWith('/users?')) return { items: users, nextCursor: null }
     if (path.startsWith('/memberships?')) return { items: [{ id: 'member-1', userId: 'user-1', role: 'User', isActive: true, version: 3 }], nextCursor: null }
     if (path.startsWith('/invitations?')) return {
@@ -59,9 +59,9 @@ function setup(grants = permissions, mutationError?: ApiError, roleCatalog = rol
 it('renames and transfers ownership with resource versions and confirmation', async () => {
   const api = setup()
   fireEvent.change(await screen.findByRole('textbox', { name: 'Organization name' }), { target: { value: 'New name' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save organization name' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save organization details' }))
   await waitFor(() => expect(api).toHaveBeenCalledWith('/organizations/org', expect.objectContaining({
-    method: 'PATCH', tenantId: 'org', expectedVersion: 2, body: { name: 'New name' },
+    method: 'PATCH', tenantId: 'org', expectedVersion: 2, body: { name: 'New name', description: '' },
   })))
   await waitFor(() => expect(screen.getByRole('button', { name: 'Transfer ownership' }).hasAttribute('disabled')).toBe(false))
   fireEvent.click(screen.getByRole('button', { name: 'Transfer ownership' }))
@@ -78,6 +78,18 @@ it('renames and transfers ownership with resource versions and confirmation', as
   await waitFor(() => expect(api).toHaveBeenCalledWith('/organizations/org/ownership-transfers', expect.objectContaining({
     method: 'POST', expectedVersion: 2, body: { newOwnerUserId: 'user-1', reason: 'New administrator' },
   })))
+}, 15000)
+
+it('updates the description without changing the organization name', async () => {
+  const api = setup()
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Description (optional)' }), { target: { value: 'Our work' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save organization details' }))
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/organizations/org', expect.objectContaining({
+    method: 'PATCH', tenantId: 'org', expectedVersion: 2, body: { name: 'Example', description: 'Our work' },
+  })))
+  const confirmation = (await screen.findByText('Changes saved.')).closest<HTMLElement>('[role="alert"]')!
+  fireEvent.click(within(confirmation).getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(screen.queryByText('Changes saved.')).toBeNull())
 })
 
 it('allows cancelling a transfer and shows transfer errors inside the dialog', async () => {
@@ -102,10 +114,13 @@ it('searches owner candidates after typing pauses without a search button', asyn
   const dialog = screen.getByRole('dialog', { name: 'Transfer ownership' })
   fireEvent.change(within(dialog).getByRole('combobox', { name: 'Find a new owner by email' }), { target: { value: 'ale' } })
   fireEvent.change(within(dialog).getByRole('combobox', { name: 'Find a new owner by email' }), { target: { value: 'alex' } })
+  const searchField = within(dialog).getByRole('combobox', { name: 'Find a new owner by email' }).closest<HTMLElement>('.MuiFormControl-root')!
+  expect(within(searchField).getByRole('status').textContent).toBe('Loading owner candidates')
   expect(within(dialog).queryByRole('button', { name: 'Search' })).toBeNull()
   expect(api).not.toHaveBeenCalledWith('/users?pageSize=25&sort=email&search=ale', expect.anything())
   await waitFor(() => expect(api).toHaveBeenCalledWith('/users?pageSize=25&sort=email&search=alex', expect.objectContaining({ tenantId: 'org', signal: expect.any(AbortSignal) })))
   expect(await screen.findByRole('option', { name: 'alex@example.test' })).toBeTruthy()
+  await waitFor(() => expect(within(searchField).getByRole('status').textContent).toBe(''))
   expect((await axe.run(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } })).violations).toEqual([])
   const input = within(dialog).getByRole('combobox', { name: 'Find a new owner by email' })
   fireEvent.keyDown(input, { key: 'ArrowDown' })
@@ -144,26 +159,270 @@ it('confirms removal and explains owner protection', async () => {
 
 it('lists audit events and confirms invitation revocation', async () => {
   const api = setup()
-  expect(await screen.findByText('Member removed')).toBeTruthy()
+  expect(await screen.findByText('Membership removed')).toBeTruthy()
+  expect(screen.queryByText('Dates use your local time.')).toBeNull()
   expect(api).toHaveBeenCalledWith('/audit-records?pageSize=25&sort=recent', expect.objectContaining({ tenantId: 'org', signal: expect.any(AbortSignal) }))
-  expect(screen.getByText('future.event', { selector: 'p' })).toBeTruthy()
-  const details = screen.getAllByText('Technical details')[0].closest('details')!
+  expect(screen.getByText('future.event', { selector: 'span' })).toBeTruthy()
+  const member = screen.getByText('Membership removed').closest('li')!
+  const timestamp = member.querySelector('time')!
+  const instant = new Date('2026-01-01T00:00:00Z')
+  const timeZone = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(instant)
+    .find((part) => part.type === 'timeZoneName')!.value
+  expect(timestamp.dateTime).toBe('2026-01-01T00:00:00Z')
+  expect(timestamp.textContent).toContain(timeZone)
+  const summary = within(member).getByText('Technical details')
+  const details = summary.closest('details')!
+  const userId = within(member).getByLabelText('User ID: actor')
   expect(details.open).toBe(false)
-  expect(within(details).getByText(/membership.removed.*actor.*target/)).toBeTruthy()
+  expect(details.contains(userId)).toBe(true)
+  expect(details.contains(within(member).getByLabelText('Membership ID: target'))).toBe(true)
+  fireEvent.click(summary)
+  expect(details.open).toBe(true)
+  expect(within(details).getByText('Event')).toBeTruthy()
+  expect(within(details).getByText('membership.removed')).toBeTruthy()
+  expect(within(details).getByText('By (user ID)')).toBeTruthy()
+  expect(within(details).getByLabelText('Membership ID: target')).toBeTruthy()
+  expect(within(member).getByLabelText('User ID: actor')).toBe(userId)
+  fireEvent.click(summary)
+  expect(details.open).toBe(false)
+  expect(within(member).getByLabelText('User ID: actor')).toBe(userId)
   fireEvent.click(await screen.findByRole('button', { name: 'Revoke invited@example.test' }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke invitation' }))
   await waitFor(() => expect(api).toHaveBeenCalledWith('/invitations/invite-1/revoke', expect.objectContaining({
     method: 'POST', tenantId: 'org', expectedVersion: 5,
   })))
+  expect(await screen.findByText('Invitation revoked.')).toBeTruthy()
+  fireEvent.click(await screen.findByRole('button', { name: 'History' }))
+  expect(screen.queryByText('Invitation revoked.')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Pending' }))
+  expect(screen.queryByText('Invitation revoked.')).toBeNull()
+})
+
+it('clears the resend confirmation when changing invitation views', async () => {
+  setup()
+  fireEvent.click(await screen.findByRole('button', { name: 'Resend invited@example.test' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Resend invitation' }))
+  expect(await screen.findByText('Replacement invitation queued. Email delivery is not guaranteed.')).toBeTruthy()
+  fireEvent.click(await screen.findByRole('button', { name: 'History' }))
+  expect(screen.queryByText('Replacement invitation queued. Email delivery is not guaranteed.')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Pending' }))
+  expect(screen.queryByText('Replacement invitation queued. Email delivery is not guaranteed.')).toBeNull()
+})
+
+it('keeps revocation errors visible when changing invitation views', async () => {
+  setup(permissions, new ApiError(500, undefined, 'Unable to revoke invitation'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Revoke invited@example.test' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke invitation' }))
+  expect(await screen.findByText('Unable to revoke invitation')).toBeTruthy()
+  fireEvent.click(await screen.findByRole('button', { name: 'History' }))
+  expect(screen.getByText('Unable to revoke invitation')).toBeTruthy()
+})
+
+it('does not show a late revocation confirmation after changing views', async () => {
+  const api = setup()
+  const original = api.getMockImplementation()!
+  let finish: (() => void) | undefined
+  api.mockImplementation((path, options) => path.endsWith('/revoke')
+    ? new Promise(resolve => { finish = () => resolve({}) })
+    : original(path, options))
+  fireEvent.click(await screen.findByRole('button', { name: 'Revoke invited@example.test' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke invitation' }))
+  await waitFor(() => expect(finish).toBeDefined())
+  fireEvent.click(await screen.findByRole('button', { name: 'History' }))
+  await act(async () => { finish!() })
+  expect(screen.queryByText('Invitation revoked.')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Pending' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Revoke invited@example.test' }).hasAttribute('disabled')).toBe(false))
+  expect(screen.queryByText('Invitation revoked.')).toBeNull()
+})
+
+it('shows available people, system actions, and unavailable people in activity summaries', async () => {
+  const api: ApiRequest = async <T,>() => ({ items: [
+    { id: 'one', action: 'membership.created', actorType: 'user', actorId: 'actor', actorEmail: 'owner@example.test',
+      targetType: 'membership', targetId: 'member', affectedEmail: 'member@example.test', occurredAt: '2026-01-01T00:00:00Z', reason: null },
+    { id: 'two', action: 'invitation.expired', actorType: 'system', actorId: 'maintenance', actorEmail: null,
+      targetType: 'invitation', targetId: 'invite', affectedEmail: null, occurredAt: '2026-01-01T00:00:00Z', reason: null },
+    { id: 'three', action: 'organization.created', actorType: 'user', actorId: 'unknown',
+      targetType: 'organization', targetId: 'org', occurredAt: '2026-01-01T00:00:00Z', reason: null },
+    { id: 'four', action: 'organization.ownership_transferred', actorType: 'user', actorId: 'actor', actorEmail: 'owner@example.test',
+      targetType: 'organization', targetId: 'org', affectedEmail: 'new-owner@example.test', occurredAt: '2026-01-01T00:00:00Z', reason: null },
+    { id: 'five', action: 'user.created', actorType: 'user', actorId: 'actor', actorEmail: 'owner@example.test',
+      targetType: 'user', targetId: 'user-1', affectedEmail: 'member@example.test', occurredAt: '2026-01-01T00:00:00Z', reason: null },
+  ], nextCursor: null }) as T
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <OrganizationAdministration api={api} subject="subject" organization={organization} users={users} roles={roles}
+      permissions={permissions} invitationsEnabled section="activity" />
+  </MemoryRouter></QueryClientProvider>)
+  const member = (await screen.findByText('Membership created')).closest('li')!
+  const by = within(member).getByText('owner@example.test').closest('p')!
+  expect(by.textContent).toBe('By: owner@example.test')
+  expect(within(member).getByText('Membership created').closest('p')?.textContent).toBe('Membership created')
+  expect(within(member).getByText('member@example.test').closest('p')?.textContent).toBe('For: member@example.test')
+  const actorId = within(member).getByLabelText('User ID: actor')
+  expect(actorId.textContent).toBe('actor')
+  expect(by.contains(actorId)).toBe(false)
+  fireEvent.click(within(member).getByText('Technical details'))
+  const memberDetails = within(member).getByText('Technical details').closest('details')!
+  expect(within(memberDetails).getAllByRole('term').map((term) => term.textContent)).toEqual(['Event', 'By (user ID)', 'Membership ID'])
+  expect(memberDetails.contains(actorId)).toBe(true)
+  expect(within(memberDetails).getByText('Membership ID')).toBeTruthy()
+  expect(within(memberDetails).getByLabelText('Membership ID: member').textContent).toBe('member')
+  expect(within(memberDetails).queryByText('member@example.test')).toBeNull()
+  const expired = screen.getByText('Invitation expired').closest('li')!
+  expect(within(expired).getByText('System').closest('p')?.textContent).toBe('By: System')
+  fireEvent.click(within(expired).getByText('Technical details'))
+  expect(within(expired).getByText('Not available').closest('p')?.textContent).toBe('For: Not available')
+  expect(within(expired).getByText('By (system)')).toBeTruthy()
+  expect(within(expired).getByText('maintenance')).toBeTruthy()
+  expect(within(expired).getByText('Invitation ID')).toBeTruthy()
+  expect(within(expired).getByLabelText('Invitation ID: invite').textContent).toBe('invite')
+  const created = screen.getByText('Organization created').closest('li')!
+  expect(within(created).getByText('Not available').closest('p')?.textContent).toBe('By: Not available')
+  expect(within(created).queryByText('Affected person')).toBeNull()
+  fireEvent.click(within(created).getByText('Technical details'))
+  expect(within(created).getByText('Organization ID')).toBeTruthy()
+  expect(within(created).getByLabelText('Organization ID: org').textContent).toBe('org')
+  const transfer = screen.getByText('Ownership transferred').closest('li')!
+  fireEvent.click(within(transfer).getByText('Technical details'))
+  expect(within(transfer).getByText('Ownership transferred').closest('p')?.textContent).toBe('Ownership transferred')
+  expect(within(transfer).getByText('new-owner@example.test').closest('p')?.textContent).toBe('To: new-owner@example.test')
+  expect(within(transfer).getByText('owner@example.test').closest('p')?.textContent).toBe('By: owner@example.test')
+  expect(within(transfer).getByText('Organization ID')).toBeTruthy()
+  expect(within(transfer).getByLabelText('Organization ID: org').textContent).toBe('org')
+  const user = screen.getByText('User account created').closest('li')!
+  fireEvent.click(within(user).getByText('Technical details'))
+  expect(within(user).getByText('User account created').closest('p')?.textContent).toBe('User account created')
+  expect(within(user).getByText('member@example.test').closest('p')?.textContent).toBe('For: member@example.test')
+  expect(within(user).getByText('By (user ID)')).toBeTruthy()
+  expect(within(user).getByText('User ID')).toBeTruthy()
+  expect(within(user).getByLabelText('User ID: user-1').textContent).toBe('user-1')
+  expect(screen.getByText('Email addresses shown are current and may have changed.')).toBeTruthy()
+  expect((await axe.run(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } })).violations).toEqual([])
+})
+
+it('identifies people in member and invitation events and labels SSO events without hiding unknown events', async () => {
+  const peopleEvents = [
+    ['membership.created', 'membership', 'Membership created'],
+    ['membership.removed', 'membership', 'Membership removed'],
+    ['membership.role_changed', 'membership', 'Membership role changed'],
+    ['invitation.created', 'invitation', 'Invitation created'],
+    ['invitation.accepted', 'invitation', 'Invitation accepted'],
+    ['invitation.revoked', 'invitation', 'Invitation revoked'],
+    ['invitation.resent', 'invitation', 'Invitation resent'],
+    ['invitation.expired', 'invitation', 'Invitation expired'],
+  ] as const
+  const ssoEvents = [
+    ['organization.sso_setup_reserved', 'SSO setup initialized'],
+    ['organization.sso_setup_requested', 'SSO setup requested'],
+    ['organization.sso_active', 'SSO enabled'],
+    ['organization.sso_disabled', 'SSO disabled'],
+  ] as const
+  const items = [
+    ...peopleEvents.map(([action, targetType], index) => ({
+      id: action, action, actorType: 'user', actorId: 'actor', targetType, targetId: 'target',
+      affectedEmail: index === 1 ? null : `${index}@example.test`, occurredAt: '2026-01-01T00:00:00Z', reason: null,
+    })),
+    ...ssoEvents.map(([action]) => ({
+      id: action, action, actorType: 'user', actorId: 'actor', targetType: 'organization', targetId: 'org',
+      occurredAt: '2026-01-01T00:00:00Z', reason: null,
+    })),
+    { id: 'future', action: 'future.event', actorType: 'user', actorId: 'actor', targetType: 'membership', targetId: 'target',
+      affectedEmail: 'future@example.test', occurredAt: '2026-01-01T00:00:00Z', reason: null },
+    { id: 'mismatch', action: 'organization.updated', actorType: 'user', actorId: 'actor', targetType: 'membership', targetId: 'target',
+      occurredAt: '2026-01-01T00:00:00Z', reason: null },
+  ]
+  const api: ApiRequest = async <T,>() => ({ items, nextCursor: null }) as T
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <OrganizationAdministration api={api} subject="subject" organization={organization} users={users} roles={roles}
+      permissions={permissions} invitationsEnabled section="activity" />
+  </MemoryRouter></QueryClientProvider>)
+
+  await screen.findByText('Membership created')
+  peopleEvents.forEach(([, , label], index) => {
+    const heading = screen.getByText(label).closest('p')!
+    expect(heading.textContent).toBe(label)
+    const entry = heading.closest('li')!
+    const affected = within(entry).getAllByText(index === 1 ? 'Not available' : `${index}@example.test`)
+      .find((element) => element.closest('p')?.textContent?.startsWith('For: '))!
+    expect(affected.closest('p')?.textContent).toBe(`For: ${index === 1 ? 'Not available' : `${index}@example.test`}`)
+  })
+  ssoEvents.forEach(([, label]) => {
+    expect(screen.getByText(label).closest('p')?.textContent).toBe(label)
+  })
+  const future = screen.getByText('future.event', { selector: 'span' }).closest('li')!
+  const details = within(future).getByText('Technical details').closest('details')!
+  expect(details.contains(within(future).getByText('future@example.test'))).toBe(true)
+  expect(within(details).getByText('Membership ID')).toBeTruthy()
+  expect(within(details).getByLabelText('Membership ID: target').textContent).toBe('target')
+  const mismatch = screen.getByText('Organization updated').closest('li')!
+  expect(within(mismatch).getByText('Membership ID')).toBeTruthy()
+  expect(within(mismatch).getByLabelText('Membership ID: target').textContent).toBe('target')
+  const sso = screen.getByText('SSO enabled').closest('li')!
+  expect(within(sso).getByText('Organization ID')).toBeTruthy()
+  expect(within(sso).getByLabelText('Organization ID: org').textContent).toBe('org')
+})
+
+it('shortens and copies audit IDs without shortening system actors', async () => {
+  const actorId = '12345678-1234-1234-1234-123456789abc'
+  const targetId = 'abcdef12-1234-1234-1234-123456789def'
+  const systemId = 'scheduled-maintenance-worker'
+  const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'))
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  const api: ApiRequest = async <T,>() => ({ items: [
+    { id: 'one', action: 'membership.created', actorType: 'user', actorId, targetType: 'membership', targetId, occurredAt: '2026-01-01T00:00:00Z', reason: null },
+    { id: 'two', action: 'organization.created', actorType: 'system', actorId: systemId, targetType: 'organization', targetId, occurredAt: '2026-01-01T00:00:00Z', reason: null },
+  ], nextCursor: null }) as T
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <OrganizationAdministration api={api} subject="subject" organization={organization} users={users} roles={roles}
+      permissions={permissions} invitationsEnabled section="activity" />
+  </MemoryRouter></QueryClientProvider>)
+
+  const summaries = await screen.findAllByText('Technical details')
+  const details = summaries[0].closest('li')!
+  expect(within(details).getByLabelText(`User ID: ${actorId}`)).toBeTruthy()
+  fireEvent.click(summaries[0])
+  expect(within(details).getByLabelText(`Membership ID: ${targetId}`)).toBeTruthy()
+  expect(within(details).getByText('12345678…9abc')).toBeTruthy()
+  expect(within(details).getByText('abcdef12…9def')).toBeTruthy()
+  fireEvent.click(within(details).getByRole('button', { name: `Copy user ID ${actorId}` }))
+  expect((await within(details).findByRole('status')).textContent).toBe('Copied')
+  expect(writeText).toHaveBeenNthCalledWith(1, actorId)
+  fireEvent.click(within(details).getByRole('button', { name: `Copy membership ID ${targetId}` }))
+  expect((await within(details).findByRole('alert')).textContent).toContain(targetId)
+  expect(writeText).toHaveBeenNthCalledWith(2, targetId)
+  const systemDetails = summaries[1].closest('li')!
+  expect(within(systemDetails).getByText('By (system)')).toBeTruthy()
+  expect(within(systemDetails).getByText(systemId)).toBeTruthy()
+  expect(within(systemDetails).queryByRole('button', { name: /copy user ID/i })).toBeNull()
+})
+
+it('explains empty pending and history views without treating them as errors', async () => {
+  const api: ApiRequest = async <T,>() => ({ items: [], nextCursor: null }) as T
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <OrganizationAdministration api={api} subject="subject" organization={organization} users={users} roles={roles}
+      permissions={permissions} invitationsEnabled section="invitations" />
+  </MemoryRouter></QueryClientProvider>)
+  expect(await screen.findByRole('heading', { name: 'No pending invitations.' })).toBeTruthy()
+  expect(screen.getByText('Invitations awaiting a response will appear here.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'History' }))
+  expect(await screen.findByRole('heading', { name: 'No invitation history.' })).toBeTruthy()
+  expect(screen.getByText('Accepted, expired, and revoked invitations will appear here.')).toBeTruthy()
+  expect((await axe.run(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } })).violations).toEqual([])
 })
 
 it('requests pending invitations by default and switches to history', async () => {
   const api = setup()
   await screen.findByRole('button', { name: 'Revoke invited@example.test' })
-  expect(within(screen.getByRole('tabpanel', { name: 'Pending' })).getByText('Pending')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Pending' }).getAttribute('aria-pressed')).toBe('true')
+  expect(within(screen.getByText('invited@example.test').closest<HTMLElement>('.MuiPaper-root')!).getByText('Pending')).toBeTruthy()
   expect(screen.getByText(/Role: Member · Expires:/)).toBeTruthy()
   expect(api).toHaveBeenCalledWith('/invitations?pageSize=25&view=pending', expect.objectContaining({ tenantId: 'org', signal: expect.any(AbortSignal) }))
-  fireEvent.click(screen.getByRole('tab', { name: 'History' }))
+  fireEvent.click(screen.getByRole('button', { name: 'History' }))
+  expect(screen.getByRole('button', { name: 'History' }).getAttribute('aria-pressed')).toBe('true')
   await waitFor(() => expect(api).toHaveBeenCalledWith('/invitations?pageSize=25&view=history', expect.objectContaining({ tenantId: 'org', signal: expect.any(AbortSignal) })))
   expect(await screen.findByText('Accepted')).toBeTruthy()
   const accepted = screen.getByText('invited@example.test').closest<HTMLElement>('.MuiPaper-root')!
@@ -188,12 +447,16 @@ it('filters invitations on the server and resets paging when email or status cha
   </MemoryRouter></QueryClientProvider>)
   fireEvent.click(await screen.findByRole('button', { name: 'Next invitations' }))
   await waitFor(() => expect(mockApi).toHaveBeenCalledWith(expect.stringContaining('cursor=next'), expect.anything()))
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search invitations by email' }), { target: { value: 'ale' } })
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search invitations by email' }), { target: { value: 'alex' } })
+  const searchInput = screen.getByRole('textbox', { name: 'Search invitations by email' })
+  const searchField = searchInput.closest<HTMLElement>('.MuiFormControl-root')!
+  fireEvent.change(searchInput, { target: { value: 'ale' } })
+  fireEvent.change(searchInput, { target: { value: 'alex' } })
+  expect(within(searchField).getByRole('status').textContent).toBe('Loading invitations')
   expect(mockApi).not.toHaveBeenCalledWith(expect.stringContaining('email=ale'), expect.anything())
   await waitFor(() => expect(mockApi).toHaveBeenCalledWith('/invitations?pageSize=25&view=pending&email=alex', expect.anything()))
+  await waitFor(() => expect(within(searchField).getByRole('status').textContent).toBe(''))
   expect(screen.queryByRole('button', { name: 'Previous invitations' })).toBeNull()
-  fireEvent.click(screen.getByRole('tab', { name: 'History' }))
+  fireEvent.click(screen.getByRole('button', { name: 'History' }))
   await waitFor(() => expect(mockApi).toHaveBeenCalledWith('/invitations?pageSize=25&view=history&email=alex', expect.anything()))
   fireEvent.click(await screen.findByRole('button', { name: 'Next invitations' }))
   await waitFor(() => expect(mockApi).toHaveBeenCalledWith(expect.stringContaining('view=history&email=alex&cursor=next'), expect.anything()))
@@ -219,7 +482,7 @@ it('filters activity by type and local date boundaries, resetting pages and bloc
   fireEvent.click(await screen.findByRole('button', { name: 'Next activity' }))
   await waitFor(() => expect(mockApi).toHaveBeenCalledWith(expect.stringContaining('cursor=next'), expect.anything()))
   fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Event type' }))
-  fireEvent.click(screen.getByRole('option', { name: 'Member removed' }))
+  fireEvent.click(screen.getByRole('option', { name: 'Membership removed' }))
   await waitFor(() => expect(mockApi).toHaveBeenCalledWith('/audit-records?pageSize=25&sort=recent&action=membership.removed', expect.anything()))
   expect(screen.queryByRole('button', { name: 'Previous activity' })).toBeNull()
   fireEvent.change(screen.getByLabelText('From date'), { target: { value: '2026-03-08' } })
@@ -232,6 +495,8 @@ it('filters activity by type and local date boundaries, resetting pages and bloc
   expect((await axe.run(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } })).violations).toEqual([])
   fireEvent.change(screen.getByLabelText('To date'), { target: { value: '2026-03-07' } })
   expect(screen.getByText('Enter valid dates with the start on or before the end.')).toBeTruthy()
+  const note = screen.getByText('Email addresses shown are current and may have changed.')
+  expect(note.compareDocumentPosition(screen.getByRole('combobox', { name: 'Event type' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Next activity' })).toBeNull()
 })
 
@@ -250,9 +515,11 @@ it('confirms that resend replaces the link and uses a versioned idempotent reque
 
 it('warns about conditional permanent deletion before confirming an archive', async () => {
   const api = setup()
+  expect(await screen.findByText(/Disable access for members.*may be permanently deleted after 30 days/)).toBeTruthy()
   fireEvent.click(await screen.findByRole('button', { name: 'Archive organization' }))
   const dialog = screen.getByRole('dialog')
-  expect(within(dialog).getByText(/If automatic deletion is enabled.*permanent deletion after 30 days/)).toBeTruthy()
+  expect(within(dialog).getByText(/may be permanently deleted after 30 days/)).toBeTruthy()
+  expect(within(dialog).getByText('Organization name: Example')).toBeTruthy()
   expect(within(dialog).getByRole('button', { name: 'Archive organization' }).hasAttribute('disabled')).toBe(true)
   fireEvent.change(within(dialog).getByRole('textbox', { name: 'Type the organization name to confirm' }), { target: { value: 'Example' } })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Archive organization' }))
@@ -285,10 +552,10 @@ it('provides accessible labels for member and invitation action dialogs', async 
 
 it('does not request or show administration without the relevant grants', () => {
   const api = setup([])
-  expect(screen.queryByRole('heading', { name: 'Organization settings' })).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Organization details' })).toBeNull()
   expect(screen.queryByRole('heading', { name: 'Manage members' })).toBeNull()
   expect(screen.queryByRole('heading', { name: 'Invitations' })).toBeNull()
-  expect(screen.queryByRole('heading', { name: 'Audit history' })).toBeNull()
+  expect(screen.queryByRole('region', { name: 'Audit history' })).toBeNull()
   expect(screen.queryByRole('button', { name: /Remove alex/ })).toBeNull()
   expect(api).not.toHaveBeenCalled()
 })
@@ -356,7 +623,7 @@ it('only offers roles whose permissions the actor can delegate', async () => {
 it('explains a concurrent update instead of silently retrying', async () => {
   const api = setup(permissions, new ApiError(412, 'urn:identity:errors:precondition-failed', 'Resource version changed'))
   fireEvent.change(await screen.findByRole('textbox', { name: 'Organization name' }), { target: { value: 'New name' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save organization name' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save organization details' }))
   expect(await screen.findByText(/information has changed.*Refresh the page/)).toBeTruthy()
   expect(api.mock.calls.filter(([path, options]) => path === '/organizations/org' && options?.method === 'PATCH')).toHaveLength(1)
 })

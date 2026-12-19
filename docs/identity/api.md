@@ -22,15 +22,16 @@ rate-limited and may return `403` for an unverified identity or a restricted
 connection, `409` for an email conflict or pending attempt, and `503` when
 the identity provider is unavailable.
 
-When enabled, `GET /v1/me/display-name` and `PUT /v1/me/display-name`
-read and update the current account's Auth0-backed display name. PUT accepts
+`GET /v1/me/display-name` and `PUT /v1/me/display-name`
+read and update the current account's application-database display name. The
+initial value is the account's email address. PUT accepts
 `{"displayName":"Example name"}`, trims whitespace, and rejects empty names,
 control characters, and values longer than 100 UTF-16 code units. The target
 is derived from the bearer token; client-supplied identity fields are ignored.
 These operations require an active local account and are rate-limited.
-`GET /v1/capabilities` reports `displayName`; disabled or unavailable provider
-access returns `503`. Updates are last-write-wins across clients. A failed or
-interrupted request may have reached the provider; read again before retrying.
+`GET /v1/capabilities` reports `displayName`. Updates are last-write-wins
+across clients. A failed or interrupted request may have been saved; read again
+before retrying. The name is not synchronized to Auth0.
 
 | Header | When to supply it |
 |---|---|
@@ -58,27 +59,38 @@ $created = Invoke-RestMethod -Method Post -Uri "$baseUri/v1/onboarding/organizat
 
 The response includes `userId`, `organizationId`, and `membershipId`. Onboarding creates the user, trusted external-identity mapping, organization, owner membership, audit, and idempotency result atomically. The same key and request replay the result; changing the request with that key conflicts. A registered user creates organizations through `POST /v1/organizations`, not repeated onboarding with a new key. Any active registered user, including an existing member, can create an independent organization.
 
+Both creation routes accept an optional `description` of up to 1,000 UTF-16
+code units. Organization detail and current-user organization responses include
+it. On `PATCH /v1/organizations/{organizationId}`, an omitted or null
+`description` preserves the existing value; an empty or whitespace-only
+description clears it. The usual authorization and `If-Match` version apply.
+`GET /v1/capabilities` reports `organizationDescriptions` when the API supports
+the field.
+
 #### Recoverable organization creation
 
 The SPA uses authenticated `GET` and `POST /v1/organization-creation-attempt`
 and `DELETE /v1/organization-creation-attempt/{key}?completed={true|false}`.
 These routes require the same MFA policy and rate limit as creation. A `GET`
 returns `{ "attempt": null }` or the current attempt. `POST` accepts
-`organizationName` and returns the attempt plus `started`: if false, the
+`organizationName` and optional `description`, and returns the attempt plus `started`: if false, the
 caller must review the existing attempt rather than assume it started a new
-one. The attempt includes the name, key, initial-onboarding flag, expiry, and
+one. The attempt includes the name, description, key, initial-onboarding flag, expiry, and
 the organization ID after a successful commit.
 
-Submit the attempt's exact name and key to the indicated onboarding or
+Submit the attempt's exact name, description, and key to the indicated onboarding or
 additional-organization endpoint. Creation and its idempotency result commit
 atomically; the attempt and result are recoverable by the same issuer and
-subject from another device for 30 days. A completed attempt must be reviewed
-before closing with `completed=true`; use `completed=false` to cancel an
+subject from another device for 30 days. Close a completed attempt with
+`completed=true` before starting another. The SPA closes it only when another
+organization is submitted and displays the completed result with a confirmation
+requirement for a matching name. A concurrent attempt found during submission
+is shown before another attempt can be submitted. Use `completed=false` to cancel an
 unfinished attempt. A concurrent completion causes cancellation to return
 `409`, requiring a fresh read. Closing fences delayed submissions. After
 closure a new attempt may deliberately use the same name. The API retains
 attempt, closure, and result records, including the requested organization
-name, until they become eligible for cleanup after 30 days; account blocking
+name and description, until they become eligible for cleanup after 30 days; account blocking
 prevents further access but does not immediately erase these operational
 records. The worker's normal idempotency cleanup deletes expired records when
 it runs, so retention can exceed 30 days if cleanup is delayed.
@@ -157,10 +169,10 @@ An accepted invitation does not disclose its organization name or invited email.
 | Onboarding | `POST /v1/onboarding/organizations`; `GET/POST /v1/organization-creation-attempt`; `DELETE /v1/organization-creation-attempt/{key}` |
 | Current user | `GET /v1/me`, `POST /v1/me/registration`, `GET/PUT /v1/me/display-name`, `GET /v1/me/organizations`, `GET /v1/me/organizations/{organizationId}`, `GET /v1/me/archived-organizations`, optional `POST /v1/me/verification-handoff`, optional `DELETE /v1/me` |
 | Verification | Optional `POST /v1/verification-handoffs/resolve` |
-| Organizations | `POST /v1/organizations`; `GET/PATCH /v1/organizations/{organizationId}`; `POST .../{organizationId}/archive`; `POST .../{organizationId}/restore`; `POST .../{organizationId}/ownership-transfers` |
+| Organizations | `POST /v1/organizations`; `GET/PATCH /v1/organizations/{organizationId}`; `GET .../{organizationId}/member-count`; `POST .../{organizationId}/archive`; `POST .../{organizationId}/restore`; `POST .../{organizationId}/ownership-transfers` |
 | Catalog | `GET /v1/capabilities`, `GET /v1/roles`, `GET /v1/permissions` |
 | Users | `GET /v1/users`; `GET /v1/users/{userId}` |
-| Memberships | `GET /v1/memberships`; `PATCH/DELETE /v1/memberships/{membershipId}` |
+| Memberships | `GET /v1/memberships`; `PATCH/DELETE /v1/memberships/{membershipId}`; `DELETE /v1/memberships/{membershipId}/self` |
 | Invitations | `GET/POST /v1/invitations`; `POST /v1/invitations/{invitationId}/revoke`; `POST /v1/invitations/{invitationId}/resend`; `POST /v1/invitations/prepare`; `POST /v1/invitations/accept` |
 | Audit | `GET /v1/audit-records` |
 
@@ -177,7 +189,9 @@ API replicas. See the [managed verification guide](auth0.md#optional-managed-ver
 for configuration, limits, and delivery limitations. Treat the handoff and
 invitation as secrets; never log request bodies, email links, or provider tickets.
 
-Membership removal requires `user.delete`; other membership administration uses `membership.write`. The owner cannot be removed or assigned through ordinary role editing. Only the current owner may transfer ownership to an eligible active member. Removing the final membership leaves the account and external identity intact.
+Removing a member requires `user.delete` and the tenant's MFA rules; other membership administration uses `membership.write`. An Admin may remove their own membership using `DELETE /v1/memberships/{membershipId}`; the `/self` variant accepts only the caller's own Admin membership and has the same permission requirements. Members cannot remove themselves. The owner cannot leave, be removed, or be assigned through ordinary role editing; ownership must first be transferred to an eligible active member. Removing the final membership leaves the account and external identity intact.
+
+`GET /v1/organizations/{organizationId}/member-count` requires active tenant access and `organization.read` and returns only `memberCount`, the number of active memberships. Owners and Admins can read the directory; the Member role has neither `user.read` nor `membership.read`. Apply the directory restriction migration before relying on these permissions.
 
 For membership details for a visible set of users, `GET /v1/memberships` accepts
 up to 25 repeated `userId` parameters. This tenant-scoped lookup requires the
@@ -196,6 +210,28 @@ For activity history, `GET /v1/audit-records?sort=recent` returns the newest
 events first, with ID as a tie-breaker. Include `sort=recent` on subsequent
 pages; an unavailable or cross-organization continuation record is rejected.
 Omitting `sort` retains the existing ID ordering.
+
+Audit responses also include nullable `actorEmail` and `affectedEmail` display
+values. These are resolved from current records, not snapshots in the audit log,
+and may differ from the addresses at the time of the event. User emails require
+`user.read` and an active membership in the selected organization; resolving a
+membership target also requires `membership.read`. Invitation recipients require
+`invitation.read`. Unavailable, deleted, inaccessible, or unresolvable people
+remain null; the original actor and target identifiers are unchanged.
+The Activity view shows affected addresses under **For** in membership,
+invitation, and account-creation summaries, and under **To** for ownership
+transfers. The actor appears under **By**; unavailable addresses are shown as
+such. Technical details identify the actor under **By (user ID)** or
+**By (system)** and label the target by its type, such as **Membership ID**.
+The selected
+organization name and displayed email addresses are current values, not
+historical snapshots.
+
+An account and an organization membership are distinct. Standalone account
+registration has no organization; onboarding or accepting an invitation as a
+new user can create both an account and a membership. Accepting an invitation
+with an existing account creates a membership without creating another account.
+One workflow can therefore produce multiple audit events.
 Optionally filter recent activity using an exact `action` code, inclusive
 `from` instant and exclusive `until` instant. Instants must include a timezone;
 repeat all filters unchanged when paging.

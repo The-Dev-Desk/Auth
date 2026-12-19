@@ -275,11 +275,11 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
             (await Create(outsider, owner.OrganizationId, "person@example.invalid", RoleCodes.Member, expires, "outside", keys)).Status);
         await using var db = CreateContext();
         var ownerRole = await db.Roles.Where(x => x.Code == RoleCodes.Owner).Select(x => x.Id).SingleAsync();
-        var userRead = await db.Permissions.Where(x => x.Code == PermissionCodes.Tenant.UserRead).Select(x => x.Id).SingleAsync();
+        var organizationRead = await db.Permissions.Where(x => x.Code == PermissionCodes.Tenant.OrganizationRead).Select(x => x.Id).SingleAsync();
         await db.Database.ExecuteSqlRawAsync("DISABLE TRIGGER dbo.TR_RolePermissions_Protect ON dbo.RolePermissions");
         try
         {
-            await db.RolePermissions.Where(x => x.RoleId == ownerRole && x.PermissionId == userRead).ExecuteDeleteAsync();
+            await db.RolePermissions.Where(x => x.RoleId == ownerRole && x.PermissionId == organizationRead).ExecuteDeleteAsync();
             Assert.Equal(InvitationCreationStatus.Forbidden,
                 (await Create(profile, owner.OrganizationId, "person@example.invalid", RoleCodes.Member, expires, "escalation", keys)).Status);
             Assert.False(await db.Invitations.AnyAsync(x => x.OrganizationId == owner.OrganizationId));
@@ -288,7 +288,7 @@ public sealed class InvitationCreationTests(DatabaseFixture fixture) : IClassFix
         {
             try
             {
-                db.RolePermissions.Add(new RolePermission { RoleId = ownerRole, PermissionId = userRead });
+                db.RolePermissions.Add(new RolePermission { RoleId = ownerRole, PermissionId = organizationRead });
                 await db.SaveChangesAsync();
             }
             finally { await db.Database.ExecuteSqlRawAsync("ENABLE TRIGGER dbo.TR_RolePermissions_Protect ON dbo.RolePermissions"); }

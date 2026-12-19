@@ -43,3 +43,20 @@ it('allows the test runner to start without development certificates', () => {
   const result = config({ command: 'serve', mode: 'test', isSsrBuild: false, isPreview: false })
   expect(result.server?.https).toBeUndefined()
 })
+
+it('allows the configured local hostname for the hot-reload connection', () => {
+  vi.stubEnv('LOCAL_HTTPS_HOST', 'identity-dev.example.com')
+  const result = config({ command: 'serve', mode: 'test', isSsrBuild: false, isPreview: false })
+  expect(result.server).toMatchObject({
+    allowedHosts: ['identity-dev.example.com'],
+    hmr: { host: 'identity-dev.example.com' },
+  })
+})
+
+it.each(['.example.com', '*.example.com', 'example.com:5174', 'https://example.com'])(
+  'rejects a broad or invalid local hostname: %s', (hostname) => {
+    vi.stubEnv('LOCAL_HTTPS_HOST', hostname)
+    expect(() => config({ command: 'serve', mode: 'test', isSsrBuild: false, isPreview: false }))
+      .toThrow('LOCAL_HTTPS_HOST must be an exact DNS hostname.')
+  },
+)

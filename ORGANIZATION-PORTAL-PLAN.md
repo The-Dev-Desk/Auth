@@ -4,7 +4,7 @@
 
 **Status: implemented locally; not ready to deploy.** Standalone
 verified account registration, the Owner/Admin/Member role transition, the
-organization navigation, and opt-in Auth0-backed display-name settings have
+organization navigation, and database-backed display-name settings have
 been implemented locally. Release verification and provider validation remain
 unfinished. No live Auth0 settings or user databases have been changed as part
 of this work.
@@ -77,16 +77,17 @@ and blockers rather than claiming release readiness.
   and other sensitive operations also have explicit safeguards. Changing
   defaults requires a reviewed migration and updates to dependent behavior,
   not just changing a UI label.
-- One active organization opens directly; multiple active organizations use a
-  searchable Organizations chooser. Explicit invitation flows and authorized
+- Users start at a searchable Organizations list, even with one active
+  organization. Explicit invitation flows and authorized
   deep links take precedence. With no active organizations, the chooser offers
   creation and keeps archived-owner recovery discoverable.
-- The chooser provides distinct **Open** and permission-gated **Manage**
-  actions. The switcher links back to Organizations and offers creation; the
-  navigation is collapsible and the global account menu includes sign-out.
+- The list provides distinct **Open** and permission-gated **Manage** actions
+  and a creation action. The organization header links back to the list;
+  collapsible navigation is account-wide on the list and organization-specific
+  inside an organization. The global account menu includes sign-out.
   Accessibility and mobile behavior still require manual verification.
-- Include a user-controlled, global **Display name** in account settings,
-  stored in Auth0 rather than as an authoritative application database copy.
+- Include a user-controlled, global **Display name** in My profile,
+  stored in the application database and initialized to the account email.
   Offer it after authentication in the portal, including for invited users,
   rather than requiring it to register or accept an invitation. Image and
   theme settings remain future ideas.
@@ -107,26 +108,17 @@ available on the current Free plan. Do not upgrade or change Auth0
 configuration to work around this without confirming availability and impact.
 No signup-field configuration has been changed.
 
-The implemented portal profile flow uses a dedicated Auth0 `user_metadata`
-display-name attribute accessed through the server, rather than an
-upstream-synchronized root `name` or `nickname`. Its behavior and coexistence
-with existing profiles remain to be verified in the target tenant. Auth0
-documents that upstream identity providers can refresh root attributes on login,
-so do not silently change
-connection synchronization or assume root attributes are user-controlled.
-Display a safe, existing fallback when the user has not set a display name;
-an email address should not be exposed where the viewer is not authorized to
-see it. No provider-supplied fallback should be represented as a user-confirmed
-display name.
+The portal stores the display name in the application database, initially
+the account email, and does not synchronize it to Auth0. Display it in profile
+settings and beside the signed-in user's avatar, not in organization member
+views. An email address should not be exposed where the viewer is not
+authorized to see it.
 
 Only the authenticated account holder may update their own value: derive the
 target from the trusted identity, never from a client-supplied user ID. Apply
-reasonable length and whitespace validation, output-encode it as text, show
-provider failures explicitly, and avoid logging its value. Use least-privilege
-server-side Management API credentials; do not expose them to the SPA. Handle
-profile edits, concurrent updates, provider failures, and existing users
-without requiring an invitation or a new sign-in. Test social/enterprise
-provider behavior before claiming support; current enterprise SSO gates remain.
+reasonable length and whitespace validation, output-encode it as text, surface
+failures, and avoid logging its value. Handle profile edits, concurrent updates,
+and existing users without requiring an invitation or a new sign-in.
 
 References: [Auth0 signup and login prompt customization](https://auth0.com/docs/customize/login-pages/universal-login/customize-signup-and-login-prompts)
 and [identity-provider profile synchronization](https://auth0.com/docs/manage-users/user-accounts/user-profiles/configure-connection-sync-with-auth0).
@@ -137,7 +129,7 @@ and [identity-provider profile synchronization](https://auth0.com/docs/manage-us
   [architecture](ARCHITECTURE.md#organizations-membership-and-permissions);
   verify edge cases and tenant isolation in the target environment. Product
   permissions are separate and deferred.
-- The chooser, switcher creation shortcut, and global account menu are
+- The Organizations list, scoped navigation, and global account menu are
   implemented; verify their accessibility and real browser journeys. Billing,
   photo hosting, and theme persistence remain deferred.
 - Verify standalone account creation, recovery, invitation and deep-link
@@ -148,10 +140,8 @@ and [identity-provider profile synchronization](https://auth0.com/docs/manage-us
   empty and they are the only developer/tester, but verify each target and
   migration history before choosing a transition. Never reset a database,
   rewrite applied migrations, or discard audit data merely on that assumption.
-- Verify the selected Auth0 display-name attribute, effective Management API
-  permissions, and behavior across supported connections in a non-production
-  tenant before enabling profile updates. Photo hosting and theme persistence
-  remain separate decisions; do not promise they exist.
+- Verify database-backed display-name updates and upgrades in the target
+  environment. Photo hosting and theme persistence remain separate decisions.
 
 ## Implementation phases and checkpoints
 
@@ -181,10 +171,9 @@ and [identity-provider profile synchronization](https://auth0.com/docs/manage-us
   from only the current page. Preserve invitation and authorized deep-link
   destinations and existing administration, archive, and recovery flows.
 - [x] **4a. Global display name (local).** Implement the user-controlled
-  Auth0-backed profile flow described above, accessible without an
-  organization and after accepting an invitation. Reuse existing provider
-  integration and profile patterns; add server-side authorization,
-  validation, explicit errors, least-privilege configuration, and tests.
+  database-backed profile flow described above, accessible without an
+  organization and after accepting an invitation. Apply server-side authorization,
+  validation, explicit errors, restricted database access, and tests.
   Neither signup nor invitation acceptance depends on setting a name.
 - [ ] **5. Verification and documentation.** Complete the remaining acceptance and
   environment checks below; local implementation and technical documentation
@@ -236,8 +225,8 @@ and [identity-provider profile synchronization](https://auth0.com/docs/manage-us
   create duplicate local identities.
 - [ ] A user with no active organization sees the intended empty state and can
   create an organization or sign out; an owner of archived organizations can
-  find the authorized recovery path. A user with one active organization lands
-  in it; users with multiple can choose and switch across paged results.
+  find the authorized recovery path. Users can choose and switch organizations
+  across paged results, including when there is only one active organization.
 - [ ] New and existing users can review and accept a valid invitation only
   after trusted email verification and matching checks. Verify invalid,
   expired, revoked, replayed, concurrent, and mismatched-account cases.
@@ -255,7 +244,7 @@ and [identity-provider profile synchronization](https://auth0.com/docs/manage-us
   or multiple memberships. Existing/invited users retain control of their
   profile; missing or failed profile data does not break signup or invitation
   acceptance. Test unauthorized cross-user edits, invalid input, safe display,
-  provider failures, and supported identity-provider synchronization behavior.
+  database failures, and account deletion cleanup.
 - [ ] Run focused backend and frontend tests first, then the relevant broader
   suites, build, lint, formatting/documentation checks, and migration tests.
   Verify clean database provisioning and supported upgrades without destroying
@@ -280,6 +269,8 @@ and [identity-provider profile synchronization](https://auth0.com/docs/manage-us
   disabled until a separately reviewed client is configured and real provider
   behavior has been verified in a non-production tenant. No deployment was
   performed.
+- December 18, 2026: Replaced the Auth0-backed name with an application
+  database value defaulting to email; no Auth0 write credentials are required.
 - Removed obsolete role entries, cross-version lock and browser recovery
   compatibility, and the Auth0 verification-job endpoint. Managed verification
   resend remains available when enabled in both the API and SPA.

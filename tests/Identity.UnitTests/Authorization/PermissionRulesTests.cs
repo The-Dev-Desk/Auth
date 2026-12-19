@@ -15,11 +15,11 @@ public class PermissionRulesTests
         string[] admin = [.. read, "membership.write", "invitation.read", "invitation.write",
             "organization.write", "user.write", "user.delete", "audit.read"];
 
-        Assert.Equal(2, DefaultRolePermissions.Version);
+        Assert.Equal(3, DefaultRolePermissions.Version);
         Assert.Equal(3, DefaultRolePermissions.Catalog.Count);
         Assert.True(DefaultRolePermissions.Catalog[RoleCodes.Owner].SetEquals(admin));
         Assert.True(DefaultRolePermissions.Catalog[RoleCodes.Admin].SetEquals(admin));
-        Assert.True(DefaultRolePermissions.Catalog[RoleCodes.Member].SetEquals(read));
+        Assert.True(DefaultRolePermissions.Catalog[RoleCodes.Member].SetEquals(["organization.read"]));
     }
 
     /// <summary>Checks every declared tenant permission is granted by a default role.</summary>

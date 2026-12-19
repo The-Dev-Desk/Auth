@@ -54,10 +54,13 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
     /// <param name="mfaRequired">Whether tenant MFA is enforced, or null to use Development configuration.</param>
     /// <param name="enterpriseSsoEnabled">Whether invitation connection isolation is enabled.</param>
     /// <param name="ssoSetupProvider">Optional fake enabling SSO setup.</param>
+    /// <param name="readAnonymousLimit">Optional anonymous read permit limit.</param>
+    /// <param name="readAuthenticatedLimit">Optional authenticated read permit limit.</param>
     /// <returns>A factory for the configured in-process host.</returns>
     protected WebApplicationFactory<Program> CreateFactory(RSA key, FakeIdentityProvider identity, int anonymousLimit = 100, int authenticatedLimit = 100,
         string? connectionString = null, FakeInvitationKeys? invitationKeys = null, int mutationAnonymousLimit = 100, int mutationAuthenticatedLimit = 100,
-        bool? mfaRequired = true, bool enterpriseSsoEnabled = false, ISsoSetupProvider? ssoSetupProvider = null)
+        bool? mfaRequired = true, bool enterpriseSsoEnabled = false, ISsoSetupProvider? ssoSetupProvider = null,
+        int? readAnonymousLimit = null, int? readAuthenticatedLimit = null)
     {
         var signingKey = new RsaSecurityKey(key) { KeyId = "test-key" };
         var metadata = new OpenIdConnectConfiguration { Issuer = Issuer };
@@ -79,6 +82,8 @@ public abstract class HttpTestBase(DatabaseFixture fixture)
             builder.UseSetting("Iam:AuthenticatedPermitLimit", authenticatedLimit.ToString());
             builder.UseSetting("Iam:MutationAnonymousPermitLimit", mutationAnonymousLimit.ToString());
             builder.UseSetting("Iam:MutationAuthenticatedPermitLimit", mutationAuthenticatedLimit.ToString());
+            if (readAnonymousLimit is not null) builder.UseSetting("Iam:ReadAnonymousPermitLimit", readAnonymousLimit.ToString());
+            if (readAuthenticatedLimit is not null) builder.UseSetting("Iam:ReadAuthenticatedPermitLimit", readAuthenticatedLimit.ToString());
             builder.UseSetting("ConnectionStrings:Identity", connectionString ?? Fixture.ConnectionString);
             builder.UseSetting("Iam:InvitationsEnabled", "false");
             builder.UseSetting("Iam:ManagedVerificationEnabled", "false");

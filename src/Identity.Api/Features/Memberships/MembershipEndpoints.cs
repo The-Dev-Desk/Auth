@@ -23,7 +23,7 @@ internal static class MembershipEndpoints
     {
         app.MapGet("/v1/memberships", ListAsync)
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
-            .RequireRateLimiting(IamHosting.OnboardingRateLimit)
+            .RequireRateLimiting(IamHosting.ReadRateLimit)
             .AddEndpointFilter(new TenantAuthorizationFilter(PermissionCodes.Tenant.MembershipRead))
             .DescribeTenantHeader().DescribePagination().DescribeMembershipUserIds().Produces<PageResponse<MembershipResponse>>()
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
@@ -39,6 +39,12 @@ internal static class MembershipEndpoints
             .ProducesProblem(412).Produces(413).Produces(415).ProducesProblem(428).ProducesProblem(429);
         group.MapDelete("/{membershipId:guid}", RemoveAsync)
             .AddEndpointFilter(new TenantAuthorizationFilter(PermissionCodes.Tenant.UserDelete))
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)
+            .ProducesProblem(412).ProducesProblem(428).ProducesProblem(429);
+        group.MapDelete("/{membershipId:guid}/self", LeaveAsync)
+            .AddEndpointFilter(new TenantAuthorizationFilter(PermissionCodes.Tenant.UserDelete))
+            .WithSummary("Remove the caller's administrator membership")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)
             .ProducesProblem(412).ProducesProblem(428).ProducesProblem(429);
@@ -88,7 +94,15 @@ internal static class MembershipEndpoints
     }
 
     private static async Task<IResult> RemoveAsync(HttpContext context, Guid membershipId,
-        RemoveMembershipService service, CancellationToken cancellationToken)
+        RemoveMembershipService service, CancellationToken cancellationToken) =>
+        await RemoveCoreAsync(context, membershipId, service, false, cancellationToken);
+
+    private static async Task<IResult> LeaveAsync(HttpContext context, Guid membershipId,
+        RemoveMembershipService service, CancellationToken cancellationToken) =>
+        await RemoveCoreAsync(context, membershipId, service, true, cancellationToken);
+
+    private static async Task<IResult> RemoveCoreAsync(HttpContext context, Guid membershipId,
+        RemoveMembershipService service, bool selfOnly, CancellationToken cancellationToken)
     {
         if (!TryVersion(context, out var version, out var error))
             return error!;
@@ -96,8 +110,9 @@ internal static class MembershipEndpoints
         if (membershipId == Guid.Empty)
             return ApiProblems.Create(400, "invalid-membership", "Invalid membership");
 
-        var result = await service.RemoveAsync(new RemoveMembershipInput(Issuer(context), Subject(context), Tenant(context),
-            membershipId, version, Correlation(context)), cancellationToken);
+        var input = new RemoveMembershipInput(Issuer(context), Subject(context), Tenant(context),
+            membershipId, version, Correlation(context));
+        var result = selfOnly ? await service.LeaveAsync(input, cancellationToken) : await service.RemoveAsync(input, cancellationToken);
         return result switch
         {
             MembershipRemovalStatus.Removed => Results.NoContent(),

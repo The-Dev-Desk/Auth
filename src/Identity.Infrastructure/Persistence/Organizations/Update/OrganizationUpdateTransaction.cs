@@ -27,16 +27,18 @@ internal sealed class OrganizationUpdateTransaction(IdentityDbContext db, IDbCon
     public async Task<OrganizationUpdateState> ReadAsync(Guid organizationId, CancellationToken cancellationToken)
     {
         var organization = await db.Set<Organization>().AsNoTracking().SingleAsync(x => x.Id == organizationId, cancellationToken);
-        return new OrganizationUpdateState(organization.Id, organization.Name, organization.Status, organization.Version, organization.OwnerUserId);
+        return new OrganizationUpdateState(organization.Id, organization.Name, organization.Status, organization.Version, organization.OwnerUserId, organization.Description);
     }
 
     /// <inheritdoc />
     public async Task CompleteAsync(OrganizationUpdateState state, Guid actorUserId, string? name, bool archive,
-        long expectedVersion, string correlationId, CancellationToken cancellationToken)
+        long expectedVersion, string correlationId, CancellationToken cancellationToken, string? description = null)
     {
+        var newDescription = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        var updateDescription = description is not null;
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             EXEC dbo.usp_UpdateOrganization @OrganizationId={state.Id}, @ExpectedVersion={expectedVersion},
-                @Name={name}, @Archive={archive};
+                @Name={name}, @Archive={archive}, @Description={newDescription}, @UpdateDescription={updateDescription};
             """, cancellationToken);
         if (archive)
         {
@@ -47,8 +49,13 @@ internal sealed class OrganizationUpdateTransaction(IdentityDbContext db, IDbCon
         }
         db.Add(AuditRecords.ForUser(state.Id, actorUserId, archive ? "organization.archived" : "organization.updated",
             "organization", state.Id, timeProvider.GetUtcNow(), correlationId,
-            beforeJson: AuditRecords.Serialize(new { state.Name, state.Status }),
-            afterJson: AuditRecords.Serialize(new { Name = archive ? state.Name : name, Status = archive ? "archived" : state.Status })));
+            beforeJson: AuditRecords.Serialize(new { state.Name, state.Status, state.Description }),
+            afterJson: AuditRecords.Serialize(new
+            {
+                Name = archive ? state.Name : name,
+                Status = archive ? "archived" : state.Status,
+                Description = archive || !updateDescription ? state.Description : newDescription
+            })));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }

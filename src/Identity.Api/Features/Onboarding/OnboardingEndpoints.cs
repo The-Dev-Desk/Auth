@@ -6,6 +6,7 @@ using Identity.Application.Features.Onboarding;
 using Identity.Application.Features.Organizations.Create;
 using Identity.Application.Identity;
 using Identity.Contracts.V1.Onboarding;
+using Identity.Domain.Organizations;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -23,7 +24,7 @@ internal static class OnboardingEndpoints
             .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme })
             .RequireRateLimiting(IamHosting.OnboardingRateLimit)
             .AddEndpointFilter(new RequireTenantMfaFilter())
-            .WithMetadata(new RequestSizeLimitAttribute(4096))
+            .WithMetadata(new RequestSizeLimitAttribute(16384))
             .DescribeIdempotencyKey()
             .Produces<CreateOrganizationResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -48,6 +49,8 @@ internal static class OnboardingEndpoints
         {
             return ApiProblems.Create(400, "invalid-organization-name", "Invalid organization name");
         }
+        if (!OrganizationDescriptionRules.IsValid(request.Description))
+            return ApiProblems.Create(400, "invalid-organization-description", "Invalid organization description");
 
         var subject = context.User.FindFirst("sub")!.Value;
         var issuer = context.User.FindFirst("iss")?.Value;
@@ -59,7 +62,7 @@ internal static class OnboardingEndpoints
 
         try
         {
-            var result = await service.CreateOrganizationAsync(issuer, subject, request.OrganizationName, key!, correlationId, cancellationToken);
+            var result = await service.CreateOrganizationAsync(issuer, subject, request.OrganizationName, key!, correlationId, cancellationToken, request.Description);
             return Results.Json(result.ToResponse(), statusCode: StatusCodes.Status201Created);
         }
         catch (IdentityNotVerifiedException)

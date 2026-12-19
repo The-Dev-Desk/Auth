@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Identity.Application.Features.Onboarding;
 using Identity.Application.Features.Organizations.Create;
 using Identity.Infrastructure.Persistence.Database;
@@ -63,22 +64,33 @@ internal static class OrganizationCreationAttempts
     /// <param name="principal">The principal hash.</param>
     /// <param name="key">The submitted idempotency key.</param>
     /// <param name="name">The requested organization name.</param>
+    /// <param name="description">The requested organization description.</param>
     /// <param name="onboarding">Whether this is initial onboarding.</param>
     /// <param name="now">The current time.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The attempt expiry, or null for a direct idempotent request without an attempt.</returns>
     internal static async Task<DateTimeOffset?> ValidateAsync(IdentityDbContext db, byte[] principal, string key,
-        string name, bool onboarding, DateTimeOffset now, CancellationToken cancellationToken)
+        string name, string? description, bool onboarding, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (!key.StartsWith(Prefix, StringComparison.Ordinal))
             return null;
 
         var attempt = await FindAsync(db, principal, now, cancellationToken);
-        if (attempt is null || attempt.Key != key || attempt.Onboarding != onboarding || attempt.OrganizationName != name)
+        if (attempt is null || attempt.Key != key || attempt.Onboarding != onboarding ||
+            attempt.OrganizationName != name || attempt.Description != description)
             throw new OrganizationCreationAttemptException();
 
         return attempt.ExpiresAt;
     }
+
+    /// <summary>Hashes creation input while preserving hashes for legacy requests without a description.</summary>
+    /// <param name="name">The normalized organization name.</param>
+    /// <param name="description">The normalized description, if provided.</param>
+    /// <returns>The request hash.</returns>
+    internal static byte[] HashRequest(string name, string? description) =>
+        SHA256.HashData(description is null
+            ? Encoding.UTF8.GetBytes(name)
+            : Encoding.UTF8.GetBytes("\0" + JsonSerializer.Serialize(new[] { name, description })));
 
     /// <summary>Creates an immutable attempt record.</summary>
     /// <param name="principal">The principal hash.</param>

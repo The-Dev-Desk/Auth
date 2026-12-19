@@ -112,7 +112,7 @@ public sealed class DevelopmentAccountDeletionEndpointTests
         builder.Services.AddAuthorization();
         builder.Services.AddRateLimiter(options =>
         {
-            foreach (var name in new[] { IamHosting.OnboardingRateLimit, IamHosting.TenantMutationRateLimit })
+            foreach (var name in new[] { IamHosting.OnboardingRateLimit, IamHosting.TenantMutationRateLimit, IamHosting.ReadRateLimit })
                 options.AddFixedWindowLimiter(name, limiter =>
                 {
                     limiter.PermitLimit = 100;
@@ -167,6 +167,10 @@ public sealed class DevelopmentAccountDeletionEndpointTests
         /// <inheritdoc />
         public Task<CurrentUserDetails?> FindAsync(string issuer, string subject, CancellationToken cancellationToken) =>
             Task.FromResult<CurrentUserDetails?>(new(Guid.NewGuid(), "test@example.invalid", false));
+
+        /// <inheritdoc />
+        public Task<bool> UpdateDisplayNameAsync(string issuer, string subject, string displayName, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         /// <inheritdoc />
         public Task<CurrentUserOrganizationDetails?> FindOrganizationAsync(string issuer, string subject, Guid organizationId,

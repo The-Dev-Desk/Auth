@@ -16,16 +16,19 @@ public sealed class UpdateOrganizationService(IOrganizationUpdateStore store)
     /// <param name="expectedVersion">The expected organization version.</param>
     /// <param name="correlationId">The audit correlation identifier.</param>
     /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <param name="description">The new description, an empty string to clear it, or null to leave it unchanged.</param>
     /// <returns>The update result.</returns>
     public Task<OrganizationUpdateResult> RenameAsync(string issuer, string subject, Guid organizationId, string name,
-        long expectedVersion, string correlationId, CancellationToken cancellationToken = default)
+        long expectedVersion, string correlationId, CancellationToken cancellationToken = default, string? description = null)
     {
         if (!OrganizationNameRules.IsValid(name))
         {
             throw new ArgumentException("The organization name is invalid.", nameof(name));
         }
+        if (!OrganizationDescriptionRules.IsValid(description))
+            throw new ArgumentException("The organization description is invalid.", nameof(description));
 
-        return Update(issuer, subject, organizationId, name.Trim(), false, expectedVersion, correlationId, cancellationToken);
+        return Update(issuer, subject, organizationId, name.Trim(), false, expectedVersion, correlationId, cancellationToken, description);
     }
 
     /// <summary>Requests an organization archive.</summary>
@@ -41,7 +44,7 @@ public sealed class UpdateOrganizationService(IOrganizationUpdateStore store)
         Update(issuer, subject, organizationId, null, true, expectedVersion, correlationId, cancellationToken);
 
     private Task<OrganizationUpdateResult> Update(string issuer, string subject, Guid organizationId, string? name, bool archive,
-        long expectedVersion, string correlationId, CancellationToken cancellationToken)
+        long expectedVersion, string correlationId, CancellationToken cancellationToken, string? description = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(issuer);
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
@@ -55,11 +58,11 @@ public sealed class UpdateOrganizationService(IOrganizationUpdateStore store)
 
         RequestIdentifierValidation.ValidateCorrelationId(correlationId);
 
-        return UpdateValidatedAsync(issuer, subject, organizationId, name, archive, expectedVersion, correlationId, cancellationToken);
+        return UpdateValidatedAsync(issuer, subject, organizationId, name, archive, expectedVersion, correlationId, cancellationToken, description);
     }
 
     private async Task<OrganizationUpdateResult> UpdateValidatedAsync(string issuer, string subject, Guid organizationId, string? name,
-        bool archive, long expectedVersion, string correlationId, CancellationToken cancellationToken)
+        bool archive, long expectedVersion, string correlationId, CancellationToken cancellationToken, string? description)
     {
         await using var transaction = await store.BeginAsync(cancellationToken);
         var actor = await transaction.FindActorAsync(issuer, subject, organizationId, cancellationToken);
@@ -78,14 +81,16 @@ public sealed class UpdateOrganizationService(IOrganizationUpdateStore store)
         if (organization.Version != expectedVersion)
             return new(OrganizationUpdateStatus.PreconditionFailed);
 
-        if (!archive && organization.Name == name)
+        var targetDescription = description is null ? organization.Description :
+            string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        if (!archive && organization.Name == name && organization.Description == targetDescription)
             return new(OrganizationUpdateStatus.Unchanged, organization.Version);
 
         if (!archive && name is null)
             throw new InvalidOperationException("The organization name is missing.");
 
         var version = checked(organization.Version + 1);
-        await transaction.CompleteAsync(organization, actor.UserId, name, archive, expectedVersion, correlationId, cancellationToken);
+        await transaction.CompleteAsync(organization, actor.UserId, name, archive, expectedVersion, correlationId, cancellationToken, description);
         return new(OrganizationUpdateStatus.Updated, version);
     }
 }

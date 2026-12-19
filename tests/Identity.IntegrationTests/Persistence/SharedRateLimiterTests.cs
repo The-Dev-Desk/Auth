@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Database.Migrations;
 using Identity.Infrastructure.Persistence.Idempotency;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Testcontainers.MsSql;
@@ -71,6 +72,8 @@ public sealed class SharedRateLimitMigrationTests
         await db.Database.ExecuteSqlRawAsync("CREATE ROLE ApiRuntime;");
         foreach (var operation in new SharedRateLimits().UpOperations)
             await db.Database.ExecuteSqlRawAsync(Assert.IsType<SqlOperation>(operation).Sql);
+        foreach (var operation in new ReadRateLimitPolicy().UpOperations)
+            await db.Database.ExecuteSqlRawAsync(Assert.IsType<SqlOperation>(operation).Sql);
 
         var currentSecond = await db.Database.SqlQueryRaw<int>("SELECT DATEPART(second, SYSUTCDATETIME()) AS [Value]").SingleAsync();
         if (currentSecond >= 55) await Task.Delay(TimeSpan.FromSeconds(61 - currentSecond));
@@ -81,5 +84,12 @@ public sealed class SharedRateLimitMigrationTests
         var second = await limiter.TryAcquireAsync(1, fingerprint, source, null, 1, 1, 10, CancellationToken.None);
         Assert.True(first.Allowed);
         Assert.False(second.Allowed);
+        var read = await limiter.TryAcquireAsync(3, fingerprint, source, null, 1, 1, 10, CancellationToken.None);
+        Assert.True(read.Allowed);
+        foreach (var operation in new ReadRateLimitPolicy().DownOperations)
+            await db.Database.ExecuteSqlRawAsync(Assert.IsType<SqlOperation>(operation).Sql);
+        var error = await Assert.ThrowsAsync<SqlException>(() =>
+            limiter.TryAcquireAsync(3, fingerprint, source, null, 1, 1, 10, CancellationToken.None));
+        Assert.Equal(51200, error.Number);
     }
 }

@@ -28,7 +28,7 @@ export function isSessionError(error: unknown): boolean {
 }
 
 export type Page<T> = { items: T[]; nextCursor: string | null }
-export type Organization = { id: string; name: string; membershipId: string; role: string }
+export type Organization = { id: string; name: string; membershipId: string; role: string; description?: string | null; membershipVersion?: number | null }
 export type TenantUser = { id: string; email: string; status: string; version: number }
 export type Role = { id: string; code: string; permissions: string[] }
 
@@ -59,14 +59,17 @@ export function retryTime(response: Response): number | undefined {
 
 function policyGroup(path: string, method: string): string | undefined {
   const endpoint = path.split('?')[0]
+  if (method === 'GET' && (
+    endpoint === '/me' || endpoint === '/me/display-name' || endpoint === '/me/organizations' ||
+    endpoint.startsWith('/me/organizations/') || endpoint === '/me/archived-organizations' ||
+    endpoint === '/capabilities' || endpoint === '/invitations' || endpoint === '/users' ||
+    endpoint.startsWith('/users/') || endpoint === '/memberships' ||
+    endpoint === '/audit-records' || endpoint === '/roles' || endpoint === '/permissions' ||
+    /^\/organizations\/[^/]+(?:\/member-count)?$/.test(endpoint)
+  )) return 'read-policy'
   if (endpoint === '/me/display-name') return 'onboarding-policy'
   if (endpoint === '/invitations' || endpoint.startsWith('/invitations/')) return 'onboarding-policy'
   if (endpoint === '/organization-creation-attempt' || endpoint.startsWith('/organization-creation-attempt/')) return 'onboarding-policy'
-  if (method === 'GET' && (
-    endpoint === '/users' || endpoint.startsWith('/users/') || endpoint === '/memberships' ||
-    endpoint === '/audit-records' || endpoint === '/roles' || endpoint === '/permissions' ||
-    /^\/organizations\/[^/]+$/.test(endpoint)
-  )) return 'onboarding-policy'
   if (method === 'POST' && (endpoint === '/organizations' || endpoint === '/onboarding/organizations' || endpoint === '/me/registration')) return 'onboarding-policy'
   return undefined
 }

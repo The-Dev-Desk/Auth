@@ -31,7 +31,28 @@ function withCreationAttempts(api: ApiRequest, onboarding: boolean): ApiRequest 
   }
 }
 
-it('provides separate open and manage actions only for administrators', async () => {
+it('shows one retryable alert when both organization lists are rate limited', async () => {
+  const limited = new ApiError(429, 'urn:identity:errors:rate-limited', 'Too many requests')
+  let blocked = true
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path === '/me') return { id: 'user' } as T
+    if (path.startsWith('/me/organizations') || path.startsWith('/me/archived-organizations')) {
+      if (blocked) throw limited
+      return { items: [], nextCursor: null } as T
+    }
+    throw new Error(`Unexpected request: ${path}`)
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter><Organizations api={api} subject="user" emailVerified /></MemoryRouter></QueryClientProvider>)
+  await waitFor(() => expect(client.getQueryState(['archived-organizations', 'user', null])?.status).toBe('error'))
+  await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1))
+  blocked = false
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByText(/Create your first organization/)).toBeTruthy()
+  await waitFor(() => expect(client.getQueryState(['archived-organizations', 'user', null])?.status).toBe('success'))
+})
+
+it('opens organization workspaces for every role', async () => {
   const api: ApiRequest = async <T,>(path: string) => {
     if (path === '/me') return { id: 'user' } as T
     if (path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null } as T
@@ -45,9 +66,275 @@ it('provides separate open and manage actions only for administrators', async ()
   render(<QueryClientProvider client={client}><MemoryRouter><Organizations api={api} subject="user" emailVerified /></MemoryRouter></QueryClientProvider>)
 
   expect((await screen.findByRole('link', { name: 'Open First (Owner)' })).getAttribute('href')).toBe('/organizations/first')
-  expect(screen.getByRole('link', { name: 'Manage First' }).getAttribute('href')).toBe('/organizations/first/manage')
-  expect(screen.getByRole('link', { name: 'Manage Second' }).getAttribute('href')).toBe('/organizations/second/manage')
-  expect(screen.queryByRole('link', { name: 'Manage Third' })).toBeNull()
+  expect(screen.getByRole('link', { name: 'Open Second (Admin)' }).getAttribute('href')).toBe('/organizations/second')
+  expect(screen.getByRole('link', { name: 'Open Third (Member)' }).getAttribute('href')).toBe('/organizations/third')
+  const create = screen.getByRole('button', { name: 'Create organization' })
+  expect(create.classList.contains('MuiButton-outlined')).toBe(true)
+  expect(create.parentElement).toBe(screen.getByRole('heading', { name: 'Organizations' }).parentElement)
+  expect(within(screen.getByRole('link', { name: 'Open First (Owner)' })).getByText('Owner').closest('.MuiChip-outlined')).toBeTruthy()
+})
+
+it('sends and recovers the description from the saved creation attempt', async () => {
+  const calls = vi.fn()
+  const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => {
+    calls(path, options)
+    if (path === '/me') return { id: 'user' } as T
+    if (path === '/capabilities') return { organizationDescriptions: true } as T
+    if (path === '/organization-creation-attempt') return options?.method === 'POST'
+      ? { started: true, attempt: { key: 'attempt', organizationName: 'Example', description: 'Shared work', onboarding: false, organizationId: null } } as T
+      : { attempt: null } as T
+    if (path === '/organizations') return { organizationId: 'new-org' } as T
+    throw new Error(`Unexpected request: ${path}`)
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/create-organization']}>
+    <Routes><Route path="/create-organization" element={<Organizations api={api} subject="user" emailVerified createRequested />} />
+      <Route path="/organizations/:organizationId" element={<span>Opened</span>} /></Routes>
+  </MemoryRouter></QueryClientProvider>)
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Organization name' }), { target: { value: 'Example' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Description (optional)' }), { target: { value: ' Shared work ' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
+  expect(await screen.findByText('Opened')).toBeTruthy()
+  expect(calls).toHaveBeenCalledWith('/organization-creation-attempt', expect.objectContaining({
+    body: { organizationName: 'Example', description: 'Shared work' },
+  }))
+  expect(calls).toHaveBeenCalledWith('/organizations', expect.objectContaining({
+    body: { organizationName: 'Example', description: 'Shared work' }, idempotencyKey: 'attempt',
+  }))
+})
+
+it('opens a new creation form after a successful creation and closes the previous attempt on submission', async () => {
+  type Attempt = { key: string; organizationName: string; onboarding: boolean; expiresAt: string; organizationId: string | null }
+  let attempt: Attempt | null = null
+  let sequence = 0
+  const calls = vi.fn()
+  const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => {
+    calls(path, options)
+    if (path === '/me') return { id: 'user' } as T
+    if (path.startsWith('/me/organizations') || path.startsWith('/me/archived-organizations'))
+      return { items: [], nextCursor: null } as T
+    if (path === '/organization-creation-attempt') {
+      if (options?.method === 'POST') {
+        const body = options.body as { organizationName: string }
+        attempt = { key: `attempt-${++sequence}`, organizationName: body.organizationName, onboarding: false, expiresAt: '2099-01-01T00:00:00Z', organizationId: null }
+      }
+      return { attempt, started: true } as T
+    }
+    if (path === '/organization-creation-attempt/attempt-1?completed=true' && options?.method === 'DELETE') {
+      attempt = null
+      return undefined as T
+    }
+    if (path === '/organizations' && options?.method === 'POST' && attempt) {
+      attempt.organizationId = `org-${sequence}`
+      return { organizationId: attempt.organizationId } as T
+    }
+    throw new Error(`Unexpected request: ${path}`)
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/']}>
+    <Routes>
+      <Route path="/" element={<Organizations api={api} subject="user" emailVerified />} />
+      <Route path="/organizations/:organizationId" element={<Link to="/">Back to organizations</Link>} />
+    </Routes>
+  </MemoryRouter></QueryClientProvider>)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Create organization' }))
+  let dialog = await screen.findByRole('dialog')
+  fireEvent.change(await within(dialog).findByRole('textbox', { name: 'Organization name' }), { target: { value: 'First' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Create organization' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Back to organizations' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Create organization' }))
+  dialog = await screen.findByRole('dialog')
+  const name = await within(dialog).findByRole('textbox', { name: 'Organization name' })
+  expect(within(dialog).queryByText(/You recently created/)).toBeNull()
+  expect(calls).not.toHaveBeenCalledWith('/organization-creation-attempt/attempt-1?completed=true', expect.anything())
+  fireEvent.change(name, { target: { value: 'Second' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Create organization' }))
+  expect(await screen.findByRole('link', { name: 'Back to organizations' })).toBeTruthy()
+  expect(calls).toHaveBeenCalledWith('/organization-creation-attempt/attempt-1?completed=true', { method: 'DELETE' })
+  expect(calls).toHaveBeenCalledWith('/organizations', expect.objectContaining({
+    body: { organizationName: 'Second' }, idempotencyKey: 'attempt-2',
+  }))
+})
+
+it('requires confirmation before creating another organization with the completed name', async () => {
+  const calls = vi.fn()
+  const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => {
+    calls(path, options)
+    if (path === '/me') return { id: 'user' } as T
+    if (path === '/organization-creation-attempt' && options?.method !== 'POST') return { attempt: {
+      key: 'previous', organizationName: 'First Company', onboarding: false, organizationId: 'existing',
+    } } as T
+    if (path === '/organization-creation-attempt/previous?completed=true') return undefined as T
+    if (path === '/organization-creation-attempt' && options?.method === 'POST') return { started: true, attempt: {
+      key: 'new', organizationName: 'first   company', onboarding: false, organizationId: null,
+    } } as T
+    if (path === '/organizations') return { organizationId: 'new-org' } as T
+    throw new Error(`Unexpected request: ${path}`)
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/create-organization']}>
+    <Routes><Route path="/create-organization" element={<Organizations api={api} subject="user" emailVerified createRequested />} />
+      <Route path="/organizations/:organizationId" element={<span>Opened</span>} /></Routes>
+  </MemoryRouter></QueryClientProvider>)
+
+  const name = await screen.findByRole('textbox', { name: 'Organization name' })
+  fireEvent.change(name, { target: { value: 'first   company' } })
+  const submit = screen.getByRole('button', { name: 'Create organization' }) as HTMLButtonElement
+  expect(screen.getByText(/An organization named First Company was already created/)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Open organization' }).getAttribute('href')).toBe('/organizations/existing')
+  expect(submit.disabled).toBe(true)
+  expect(calls).not.toHaveBeenCalledWith('/organization-creation-attempt/previous?completed=true', expect.anything())
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Create a separate organization with this name' }))
+  expect(submit.disabled).toBe(false)
+  fireEvent.change(name, { target: { value: 'First Company' } })
+  expect(submit.disabled).toBe(true)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Create a separate organization with this name' }))
+  fireEvent.click(submit)
+  expect(await screen.findByText('Opened')).toBeTruthy()
+  expect(calls).toHaveBeenCalledWith('/organization-creation-attempt/previous?completed=true', { method: 'DELETE' })
+})
+
+it.each([500, 409])('preserves recovery and surfaces a %s error when closing a completed attempt fails', async (status) => {
+  const calls = vi.fn()
+  const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => {
+    calls(path, options)
+    if (path === '/me') return { id: 'user' } as T
+    if (path === '/organization-creation-attempt') return { attempt: {
+      key: 'previous', organizationName: 'First', onboarding: false, organizationId: 'existing',
+    } } as T
+    if (path === '/organization-creation-attempt/previous?completed=true')
+      throw new ApiError(status, 'test', 'Could not close previous setup')
+    throw new Error(`Unexpected request: ${path}`)
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <Organizations api={api} subject="user" emailVerified createRequested />
+  </MemoryRouter></QueryClientProvider>)
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Organization name' }), { target: { value: 'Second' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
+  expect(await screen.findByText('Could not close previous setup')).toBeTruthy()
+  expect(screen.queryByRole('link', { name: 'Open organization' })).toBeNull()
+  expect(client.getQueryData(['organization-creation-attempt', 'user'])).toEqual(expect.objectContaining({
+    attempt: expect.objectContaining({ key: 'previous', organizationId: 'existing' }),
+  }))
+  expect(calls).not.toHaveBeenCalledWith('/organization-creation-attempt', expect.objectContaining({ method: 'POST' }))
+  if (status === 409) expect(calls.mock.calls.filter(([path]) => path === '/organization-creation-attempt')).toHaveLength(2)
+})
+
+it('shows only the rate limit error when creating a different organization and allows retry', async () => {
+  let blocked = true
+  const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => {
+    if (path === '/me') return { id: 'user' } as T
+    if (path.startsWith('/me/organizations') || path.startsWith('/me/archived-organizations'))
+      return { items: [], nextCursor: null } as T
+    if (path === '/organization-creation-attempt') return options?.method === 'POST'
+      ? { started: true, attempt: { key: 'new', organizationName: 'Second', onboarding: false, organizationId: null } } as T
+      : { attempt: { key: 'previous', organizationName: 'First', onboarding: false, organizationId: 'existing' } } as T
+    if (path === '/organization-creation-attempt/previous?completed=true') {
+      if (blocked) throw new ApiError(429, 'urn:identity:errors:rate-limited', 'Too many requests')
+      return undefined as T
+    }
+    if (path === '/organizations') return { organizationId: 'new-org' } as T
+    throw new Error(`Unexpected request: ${path}`)
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/']}>
+    <Routes>
+      <Route path="/" element={<Organizations api={api} subject="user" emailVerified />} />
+      <Route path="/organizations/:organizationId" element={<span>Opened</span>} />
+    </Routes>
+  </MemoryRouter></QueryClientProvider>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Create organization' }))
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.change(await within(dialog).findByRole('textbox', { name: 'Organization name' }), { target: { value: 'Second' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Create organization' }))
+  expect(await within(dialog).findByText(/Too many requests/)).toBeTruthy()
+  expect(within(dialog).getAllByRole('alert')).toHaveLength(1)
+  expect(within(dialog).queryByText(/previous organization is still available/i)).toBeNull()
+  blocked = false
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Create organization' }))
+  expect(await screen.findByText('Opened')).toBeTruthy()
+})
+
+it('does not start a described organization on an older API', async () => {
+  const calls = vi.fn()
+  const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => {
+    calls(path, options)
+    if (path === '/me') return { id: 'user' } as T
+    if (path === '/capabilities') return {} as T
+    if (path === '/organization-creation-attempt') return { attempt: null } as T
+    throw new Error(`Unexpected request: ${path}`)
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter><Organizations api={api} subject="user" emailVerified createRequested /></MemoryRouter></QueryClientProvider>)
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Organization name' }), { target: { value: 'Example' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Description (optional)' }), { target: { value: 'Shared work' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
+  expect(await screen.findByText(/descriptions are not supported by this service yet/i)).toBeTruthy()
+  expect(calls).not.toHaveBeenCalledWith('/organization-creation-attempt', expect.objectContaining({ method: 'POST' }))
+})
+
+it('discards an attempt that did not retain the requested description', async () => {
+  const calls = vi.fn()
+  const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => {
+    calls(path, options)
+    if (path === '/me') return { id: 'user' } as T
+    if (path === '/capabilities') return { organizationDescriptions: true } as T
+    if (path === '/organization-creation-attempt') return options?.method === 'POST'
+      ? { started: true, attempt: { key: 'attempt', organizationName: 'Example', onboarding: false, organizationId: null } } as T
+      : { attempt: null } as T
+    if (path === '/organization-creation-attempt/attempt?completed=false') return undefined as T
+    throw new Error(`Unexpected request: ${path}`)
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter><Organizations api={api} subject="user" emailVerified createRequested /></MemoryRouter></QueryClientProvider>)
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Organization name' }), { target: { value: 'Example' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Description (optional)' }), { target: { value: 'Shared work' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
+  expect(await screen.findByText(/setup was discarded/i)).toBeTruthy()
+  expect(calls).toHaveBeenCalledWith('/organization-creation-attempt/attempt?completed=false', { method: 'DELETE' })
+  expect(calls).not.toHaveBeenCalledWith('/organizations', expect.anything())
+})
+
+it('shows descriptions in organization cards', async () => {
+  const api: ApiRequest = async <T,>(path: string) => {
+    if (path === '/me') return { id: 'user' } as T
+    if (path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null } as T
+    return { items: [{ id: 'one', name: 'First', description: 'Shared workspace', role: 'Member' }], nextCursor: null } as T
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter><Organizations api={api} subject="user" emailVerified /></MemoryRouter></QueryClientProvider>)
+  expect(await screen.findByText('Shared workspace')).toBeTruthy()
+})
+
+it('keeps recovery controls hidden while creation is pending and restores them after an error', async () => {
+  let rejectCreation: ((reason: Error) => void) | undefined
+  const api: ApiRequest = async <T,>(path: string, options?: Parameters<ApiRequest>[1]) => {
+    if (path === '/me') return { id: 'user' } as T
+    if (path.startsWith('/me/organizations') || path.startsWith('/me/archived-organizations'))
+      return { items: [], nextCursor: null } as T
+    if (path === '/organization-creation-attempt') return options?.method === 'POST'
+      ? { started: true, attempt: { key: 'attempt', organizationName: 'Example', onboarding: false, organizationId: null } } as T
+      : { attempt: null } as T
+    if (path === '/organizations' && options?.method === 'POST')
+      return await new Promise<T>((_resolve, reject) => { rejectCreation = reject })
+    throw new Error(`Unexpected request: ${path}`)
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <Organizations api={api} subject="user" emailVerified />
+  </MemoryRouter></QueryClientProvider>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Create organization' }))
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.change(await within(dialog).findByRole('textbox', { name: 'Organization name' }), { target: { value: 'Example' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Create organization' }))
+  await waitFor(() => expect(rejectCreation).toBeDefined())
+  expect(within(dialog).getByRole('status').textContent).toContain('Creating your organization')
+  expect(within(dialog).queryByRole('button', { name: 'Resume setup' })).toBeNull()
+  await act(async () => rejectCreation?.(new Error('Creation could not be confirmed')))
+  expect(await within(dialog).findByText('Creation could not be confirmed')).toBeTruthy()
+  expect(within(dialog).getByRole('button', { name: 'Resume setup' })).toBeTruthy()
 })
 
 it('lists owned archived organizations and restores the selected version', async () => {
@@ -129,6 +416,7 @@ it('searches and pages organizations on the server', async () => {
   const mockApi = vi.fn(async (path: string) => {
     if (path === '/me') return { id: 'user' }
     if (path.startsWith('/me/archived-organizations')) return { items: [], nextCursor: null }
+    if (path.includes('search=NoMatch')) return { items: [], nextCursor: null }
     if (path.includes('cursor=next')) return { items: [{ id: 'second', name: 'Second', role: 'Member' }], nextCursor: null }
     return { items: [{ id: 'first', name: 'First', role: 'Owner' }], nextCursor: 'next' }
   })
@@ -142,15 +430,22 @@ it('searches and pages organizations on the server', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Next organizations' }))
   expect(await screen.findByText('Second')).toBeTruthy()
   expect(screen.getByText('Member')).toBeTruthy()
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search organizations by name or ID' }), { target: { value: 'De' } })
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search organizations by name or ID' }), { target: { value: 'Desk' } })
+  const searchInput = screen.getByRole('textbox', { name: 'Search organizations by name or ID' })
+  const searchField = searchInput.closest<HTMLElement>('.MuiFormControl-root')!
+  fireEvent.change(searchInput, { target: { value: 'De' } })
+  fireEvent.change(searchInput, { target: { value: 'Desk' } })
+  expect(within(searchField).getByRole('status').textContent).toBe('Loading organizations')
   expect(screen.queryByText('Second')).toBeNull()
   expect(mockApi).not.toHaveBeenCalledWith('/me/organizations?pageSize=25&sort=name&search=De', expect.anything())
   await waitFor(() => expect(mockApi).toHaveBeenCalledWith('/me/organizations?pageSize=25&sort=name&search=Desk', expect.objectContaining({ signal: expect.any(AbortSignal) })))
+  await waitFor(() => expect(within(searchField).getByRole('status').textContent).toBe(''))
   expect(mockApi).not.toHaveBeenCalledWith(expect.stringContaining('search=Desk&cursor='), expect.anything())
   expect(screen.queryByRole('button', { name: 'Previous organizations' })).toBeNull()
   fireEvent.change(screen.getByRole('textbox', { name: 'Search organizations by name or ID' }), { target: { value: '' } })
   expect(await screen.findByText('First')).toBeTruthy()
+  fireEvent.change(searchInput, { target: { value: 'NoMatch' } })
+  expect(await screen.findByText('No organizations match your search.')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Create organization' }).classList.contains('MuiButton-outlined')).toBe(true)
 })
 
 it('shows full IDs when shortened IDs collide on the current page', async () => {
@@ -223,8 +518,8 @@ it('registers a verified user without creating an organization', async () => {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <MemoryRouter><Organizations api={api} subject="new-user" emailVerified /></MemoryRouter>
   </QueryClientProvider>)
-  expect(await screen.findByText(/You're not a member of any active organizations/)).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Create organization' })).toBeTruthy()
+  expect(await screen.findByText(/Create your first organization/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Create organization' }).classList.contains('MuiButton-contained')).toBe(true)
   expect(screen.queryByRole('textbox', { name: 'Search organizations by name or ID' })).toBeNull()
 })
 
@@ -293,7 +588,7 @@ it('refreshes the organization list after an existing user creates an organizati
     <Route path="/organizations/:id" element={<p>Organization created</p>} />
   </Routes></MemoryRouter></QueryClientProvider>)
 
-  expect(await screen.findByText(/You're not a member of any active organizations/)).toBeTruthy()
+  expect(await screen.findByText(/Create your first organization/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Create organization' }))
   fireEvent.change(await screen.findByRole('textbox', { name: /Organization name/ }), { target: { value: 'Example' } })
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create organization' }))

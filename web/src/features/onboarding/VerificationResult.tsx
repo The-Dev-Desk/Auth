@@ -1,4 +1,4 @@
-import { Alert, Box, Container, Link, Stack, Typography } from '@mui/material'
+import { Alert, Box, Button, Container, Link, Stack, Typography } from '@mui/material'
 import { useEffect } from 'react'
 import { brand } from '../../brand'
 import { getInvitation } from '../invitations/invitationToken'
@@ -43,8 +43,8 @@ export function VerificationResult({ search, redirect = redirectToApp }: {
             {success === 'false' && (
               <Alert severity="error">The verification link may have expired or already been used.</Alert>
             )}
-            <Typography>Check your account or request another verification email.</Typography>
-            <Link href={hasInvitation ? '/invitations/accept' : '/'}>Continue to the app</Link>
+            <Typography>Continue to {brand.name} and sign in if prompted to request another verification email.</Typography>
+            <Button variant="contained" href={hasInvitation ? '/invitations/accept' : '/'}>Continue to {brand.name}</Button>
           </Stack>
         </Box>
       </Container>

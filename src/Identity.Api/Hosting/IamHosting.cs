@@ -41,6 +41,9 @@ internal static class IamHosting
     /// <summary>The rate-limit policy name used by tenant mutation endpoints.</summary>
     public const string TenantMutationRateLimit = "iam-tenant-mutations";
 
+    /// <summary>The rate-limit policy name used by routine authenticated reads.</summary>
+    public const string ReadRateLimit = "iam-reads";
+
     /// <summary>Registers IAM services and authentication when IAM is enabled.</summary>
     /// <param name="builder">The application builder containing IAM configuration and services.</param>
     /// <returns><see langword="true"/> if IAM is enabled; otherwise, <see langword="false"/>.</returns>
@@ -75,15 +78,6 @@ internal static class IamHosting
         builder.Services.AddSingleton(settings);
         builder.Services.AddSingleton(mfa);
         builder.Services.AddSingleton<IIdentityProvider, Auth0IdentityProvider>();
-        if (builder.Configuration.GetValue<bool>("Iam:DisplayNameEnabled"))
-        {
-            var displayNameClientId = Required(builder.Configuration, "Iam:DisplayNameAuth0ClientId");
-            if (string.Equals(displayNameClientId, Required(builder.Configuration, "Iam:Auth0ClientId"), StringComparison.Ordinal))
-                throw new InvalidOperationException("Display-name management requires a separate Auth0 client.");
-            var displayNameSettings = new Auth0Settings(issuer, displayNameClientId,
-                Required(builder.Configuration, "Iam:DisplayNameAuth0ClientSecret"), builder.Configuration["Iam:Auth0ManagementIssuer"]);
-            builder.Services.AddSingleton<IDisplayNameProvider>(_ => new Auth0IdentityProvider(displayNameSettings));
-        }
         builder.Services.AddApiDatabase(connectionString);
         builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("database", timeout: TimeSpan.FromSeconds(4));
         builder.Services.AddScoped<OnboardingService>();
@@ -242,6 +236,8 @@ internal static class IamHosting
         var authenticatedLimit = Limit(builder.Configuration, "Iam:AuthenticatedPermitLimit", 20);
         var mutationAnonymousLimit = Limit(builder.Configuration, "Iam:MutationAnonymousPermitLimit", 10);
         var mutationAuthenticatedLimit = Limit(builder.Configuration, "Iam:MutationAuthenticatedPermitLimit", 20);
+        var readAnonymousLimit = Limit(builder.Configuration, "Iam:ReadAnonymousPermitLimit", 10);
+        var readAuthenticatedLimit = Limit(builder.Configuration, "Iam:ReadAuthenticatedPermitLimit", 120);
         if (builder.Configuration.GetValue("Iam:SharedRateLimitingEnabled", false))
         {
             byte[] key;
@@ -256,7 +252,7 @@ internal static class IamHosting
             if (key.Length != 32)
                 throw new InvalidOperationException("Iam:SharedRateLimitHashKey must be a base64-encoded 32-byte key.");
             builder.Services.AddSingleton(new SharedRateLimitSettings(key, anonymousLimit, authenticatedLimit,
-                mutationAnonymousLimit, mutationAuthenticatedLimit,
+                mutationAnonymousLimit, mutationAuthenticatedLimit, readAnonymousLimit, readAuthenticatedLimit,
                 Limit(builder.Configuration, "Iam:SharedGlobalPermitLimit", 1000)));
         }
         builder.Services.AddRateLimiter(options =>
@@ -265,6 +261,8 @@ internal static class IamHosting
                 CreateRateLimitPartition(context, OnboardingRateLimit, anonymousLimit, authenticatedLimit));
             options.AddPolicy(TenantMutationRateLimit, context =>
                 CreateRateLimitPartition(context, TenantMutationRateLimit, mutationAnonymousLimit, mutationAuthenticatedLimit));
+            options.AddPolicy(ReadRateLimit, context =>
+                CreateRateLimitPartition(context, ReadRateLimit, readAnonymousLimit, readAuthenticatedLimit));
             options.OnRejected = async (context, cancellationToken) =>
             {
                 context.HttpContext.Response.Headers.RetryAfter = "60";

@@ -6,6 +6,7 @@ using Identity.Application.Features.Organizations.TransferOwnership;
 using Identity.Application.Features.Organizations.Update;
 using Identity.Contracts.V1.Organizations;
 using Identity.Domain;
+using Identity.Domain.Organizations;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -32,7 +33,7 @@ internal static class OrganizationMutationEndpoints
             .ProducesProblem(412).Produces(413).Produces(415).ProducesProblem(428).ProducesProblem(429);
         group.MapPatch("/organizations/{organizationId:guid}", RenameOrganizationAsync)
             .AddEndpointFilter(new TenantAuthorizationFilter(PermissionCodes.Tenant.OrganizationWrite))
-            .WithMetadata(new RequestSizeLimitAttribute(4096))
+            .WithMetadata(new RequestSizeLimitAttribute(16384))
             .Produces<UpdateOrganizationResponse>().DescribeVersionResponse("200")
             .ProducesProblem(400).Produces(401).ProducesProblem(403).ProducesProblem(404)
             .ProducesProblem(412).Produces(413).Produces(415).ProducesProblem(428).ProducesProblem(429);
@@ -60,9 +61,11 @@ internal static class OrganizationMutationEndpoints
 
         if (!RequestValidation.IsValidOrganizationName(request.Name))
             return ApiProblems.Create(400, "invalid-organization-name", "Invalid organization name");
+        if (!OrganizationDescriptionRules.IsValid(request.Description))
+            return ApiProblems.Create(400, "invalid-organization-description", "Invalid organization description");
 
         return OrganizationResult(context, await service.RenameAsync(Issuer(context), Subject(context), organizationId,
-            request.Name, version, Correlation(context), cancellationToken));
+            request.Name, version, Correlation(context), cancellationToken, request.Description));
     }
 
     private static async Task<IResult> ArchiveOrganizationAsync(HttpContext context, Guid organizationId,

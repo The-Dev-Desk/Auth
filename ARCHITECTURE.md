@@ -41,9 +41,9 @@ The active fixed roles are `Owner`, `Admin`, and `Member`; there are no tenant-d
 |---|:---:|:---:|:---:|
 | `organization.read` | ✓ | ✓ | ✓ |
 | `organization.write` | ✓ | ✓ | |
-| `user.read` | ✓ | ✓ | ✓ |
+| `user.read` | ✓ | ✓ | |
 | `user.write`, `user.delete` | ✓ | ✓ | |
-| `membership.read` | ✓ | ✓ | ✓ |
+| `membership.read` | ✓ | ✓ | |
 | `membership.write` | ✓ | ✓ | |
 | `invitation.read`, `invitation.write` | ✓ | ✓ | |
 | `audit.read` | ✓ | ✓ | |
@@ -54,7 +54,7 @@ The active fixed roles are `Owner`, `Admin`, and `Member`; there are no tenant-d
 * Membership is unique per organization and user. The owner cannot be removed. Removing a user's final membership leaves their account and external identity intact; it does not delete the account. Archiving or disabling an organization preserves ownership, memberships and audit history while blocking ordinary tenant access.
 * Onboarding atomically creates the local user and external-identity mapping, organization, owner membership and audit record. Creating another organization similarly creates its owner membership. Retriable creation is idempotent; database and Auth0 operations cannot share a transaction, so handle failures and reconciliation explicitly.
 * An invitation specifies an organization, normalized email, non-owner role, expiry, state and single-use secret hash. Creating it does not create membership. Acceptance requires the secret and an authenticated, verified identity matching the invitation email; acceptance, membership creation and audit are atomic. Existing and new users may accept. Expiry, revocation and concurrent acceptance must be handled safely.
-* Optional display-name settings update only the authenticated account's dedicated Auth0 user metadata. The application stores no authoritative local name. Provider writes are last-write-wins and cannot be committed atomically with local data.
+* Display names belong to the application account, default to its email address, and can be changed only by the authenticated account holder. They are stored in the application database, not synchronized to Auth0, and cleared during account deletion.
 
 Enforce these invariants transactionally and with appropriate Azure SQL Database controls, including concurrent and direct-SQL paths accessible to runtime identities. Core mutations use stored procedures and a transaction-owned database-wide application lock; runtime roles cannot directly mutate protected core tables. Procedures reject snapshot-isolation transactions. Database administrators and migration credentials remain a separately controlled trust boundary.
 

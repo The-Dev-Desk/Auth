@@ -1,4 +1,5 @@
 using Identity.Application.Authorization;
+using Identity.Application.Features.Audit;
 using Identity.Domain;
 using Identity.Infrastructure.Persistence.Auditing;
 using Identity.Infrastructure.Persistence.Authorization;
@@ -18,6 +19,104 @@ namespace Identity.IntegrationTests.Persistence;
 [Collection(DatabaseCollection.Name)]
 public sealed class DatabaseReadStoreTests(DatabaseFixture fixture)
 {
+    /// <summary>Resolves only currently available people permitted for the requested organization.</summary>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    [Fact]
+    public async Task AuditPeopleRespectTenantScopeAndPermissions()
+    {
+        var ownerId = Guid.NewGuid();
+        var memberId = Guid.NewGuid();
+        var outsiderId = Guid.NewGuid();
+        var unavailableId = Guid.NewGuid();
+        var organizationId = Guid.NewGuid();
+        var otherOrganizationId = Guid.NewGuid();
+        var membershipId = Guid.NewGuid();
+        var otherMembershipId = Guid.NewGuid();
+        var invitationId = Guid.NewGuid();
+        var otherInvitationId = Guid.NewGuid();
+        await using var db = fixture.CreateContext();
+        db.AddRange(
+            new User { Id = ownerId, Status = "active", Email = "owner@example.invalid", NormalizedEmail = $"OWNER-{ownerId:N}@EXAMPLE.INVALID" },
+            new User { Id = memberId, Status = "active", Email = "member@example.invalid", NormalizedEmail = $"MEMBER-{memberId:N}@EXAMPLE.INVALID" },
+            new User { Id = outsiderId, Status = "active", Email = "outside@example.invalid", NormalizedEmail = $"OUTSIDE-{outsiderId:N}@EXAMPLE.INVALID" },
+            new User { Id = unavailableId, Status = "disabled", Email = "", NormalizedEmail = "" },
+            new Organization { Id = organizationId, Name = "First", Status = "active", OwnerUserId = ownerId },
+            new Organization { Id = otherOrganizationId, Name = "Second", Status = "active", OwnerUserId = outsiderId },
+            new Membership { Id = Guid.NewGuid(), OrganizationId = organizationId, UserId = ownerId, RoleCode = RoleCodes.Owner, IsActive = true },
+            new Membership { Id = membershipId, OrganizationId = organizationId, UserId = memberId, RoleCode = RoleCodes.Member, IsActive = true },
+            new Membership { Id = otherMembershipId, OrganizationId = otherOrganizationId, UserId = outsiderId, RoleCode = RoleCodes.Owner, IsActive = true },
+            new Membership { Id = Guid.NewGuid(), OrganizationId = organizationId, UserId = unavailableId, RoleCode = RoleCodes.Member, IsActive = false },
+            new Invitation { Id = invitationId, OrganizationId = organizationId, Email = "invite@example.invalid", NormalizedEmail = $"INVITE-{invitationId:N}@EXAMPLE.INVALID", RoleCode = RoleCodes.Member, CreatedByUserId = ownerId, TokenHash = new byte[32], Status = "pending", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) },
+            new Invitation { Id = otherInvitationId, OrganizationId = otherOrganizationId, Email = "private@example.invalid", NormalizedEmail = $"INVITE-{otherInvitationId:N}@EXAMPLE.INVALID", RoleCode = RoleCodes.Member, CreatedByUserId = outsiderId, TokenHash = new byte[32], Status = "pending", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
+        await db.SaveChangesAsync();
+        var transferId = Guid.NewGuid();
+        db.Add(new AuditRecord
+        {
+            Id = transferId,
+            OrganizationId = organizationId,
+            ActorType = "user",
+            ActorId = ownerId.ToString(),
+            Action = "organization.ownership_transferred",
+            TargetType = "organization",
+            TargetId = organizationId.ToString(),
+            AfterJson = $$"""{"ownerUserId":"{{memberId}}"}""",
+            OccurredAt = DateTimeOffset.UtcNow,
+            CorrelationId = "test",
+        });
+        await db.SaveChangesAsync();
+        var records = new[]
+        {
+            new AuditRecordDetails(Guid.NewGuid(), "user", ownerId.ToString(), "membership.created", "membership", membershipId.ToString(), DateTimeOffset.UtcNow, null, "test"),
+            new AuditRecordDetails(Guid.NewGuid(), "system", "worker", "invitation.expired", "invitation", invitationId.ToString(), DateTimeOffset.UtcNow, null, "test"),
+            new AuditRecordDetails(Guid.NewGuid(), "user", outsiderId.ToString(), "membership.created", "membership", otherMembershipId.ToString(), DateTimeOffset.UtcNow, null, "test"),
+            new AuditRecordDetails(Guid.NewGuid(), "user", ownerId.ToString(), "invitation.created", "invitation", otherInvitationId.ToString(), DateTimeOffset.UtcNow, null, "test"),
+            new AuditRecordDetails(transferId, "user", ownerId.ToString(), "organization.ownership_transferred", "organization", organizationId.ToString(), DateTimeOffset.UtcNow, null, "test"),
+            new AuditRecordDetails(Guid.NewGuid(), "user", unavailableId.ToString(), "user.changed", "user", unavailableId.ToString(), DateTimeOffset.UtcNow, null, "test"),
+            new AuditRecordDetails(Guid.NewGuid(), "user", "not-a-guid", "membership.removed", "membership", "not-a-guid", DateTimeOffset.UtcNow, null, "test"),
+        };
+        var reader = new AuditReader(db);
+        var resolved = await reader.ResolvePeopleAsync(organizationId, records, true, true, true, CancellationToken.None);
+        Assert.Equal("owner@example.invalid", resolved[0].ActorEmail);
+        Assert.Equal("member@example.invalid", resolved[0].AffectedEmail);
+        Assert.Null(resolved[1].ActorEmail);
+        Assert.Equal("invite@example.invalid", resolved[1].AffectedEmail);
+        Assert.Null(resolved[2].ActorEmail);
+        Assert.Null(resolved[2].AffectedEmail);
+        Assert.Null(resolved[3].AffectedEmail);
+        Assert.Equal("member@example.invalid", resolved[4].AffectedEmail);
+        Assert.Null(resolved[5].ActorEmail);
+        Assert.Null(resolved[5].AffectedEmail);
+        Assert.Null(resolved[6].ActorEmail);
+        Assert.Null(resolved[6].AffectedEmail);
+
+        var restricted = await reader.ResolvePeopleAsync(organizationId, records, true, false, false, CancellationToken.None);
+        Assert.Equal("owner@example.invalid", restricted[0].ActorEmail);
+        Assert.Null(restricted[0].AffectedEmail);
+        Assert.Null(restricted[1].AffectedEmail);
+        var invitationsOnly = await reader.ResolvePeopleAsync(organizationId, records, false, false, true, CancellationToken.None);
+        Assert.Null(invitationsOnly[0].ActorEmail);
+        Assert.Equal("invite@example.invalid", invitationsOnly[1].AffectedEmail);
+        Assert.Null(invitationsOnly[3].AffectedEmail);
+        var denied = await reader.ResolvePeopleAsync(organizationId, records, false, false, false, CancellationToken.None);
+        Assert.All(denied, record => { Assert.Null(record.ActorEmail); Assert.Null(record.AffectedEmail); });
+
+        await db.Database.OpenConnectionAsync();
+        await db.Database.ExecuteSqlRawAsync("EXECUTE AS USER = 'identity_api_test'");
+        try
+        {
+            var runtime = await reader.ResolvePeopleAsync(organizationId, records, true, true, true, CancellationToken.None);
+            Assert.Equal("owner@example.invalid", runtime[0].ActorEmail);
+            Assert.Equal("member@example.invalid", runtime[0].AffectedEmail);
+            Assert.Equal("invite@example.invalid", runtime[1].AffectedEmail);
+            Assert.Equal("member@example.invalid", runtime[4].AffectedEmail);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync("REVERT");
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
     /// <summary>Verifies database-backed catalog, user, tenant, membership, invitation, and audit reads with paging and isolation.</summary>
     /// <returns>A task representing the asynchronous operation.</returns>
     [Fact]

@@ -12,6 +12,9 @@ public sealed class User
     /// <summary>Gets or sets the user's email address.</summary>
     public string Email { get; set; } = null!;
 
+    /// <summary>Gets or sets the user's chosen display name.</summary>
+    public string? DisplayName { get; set; }
+
     /// <summary>Gets or sets the normalized email address.</summary>
     public string NormalizedEmail { get; set; } = null!;
 

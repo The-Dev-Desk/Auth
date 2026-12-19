@@ -63,7 +63,7 @@ internal sealed class OrganizationUpdateFake : IOrganizationUpdateStore, IOrgani
 
     /// <inheritdoc />
     public Task CompleteAsync(OrganizationUpdateState state, Guid actorUserId, string? name, bool archive,
-        long expectedVersion, string correlationId, CancellationToken cancellationToken)
+        long expectedVersion, string correlationId, CancellationToken cancellationToken, string? description = null)
     {
         Calls.Add("complete");
         Tokens.Add(cancellationToken);

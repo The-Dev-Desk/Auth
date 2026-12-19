@@ -10,5 +10,8 @@ namespace Identity.Application.Features.Audit;
 /// <param name="OccurredAt">The time when the action occurred.</param>
 /// <param name="Reason">The recorded reason, if one was supplied.</param>
 /// <param name="CorrelationId">The audit correlation identifier.</param>
+/// <param name="ActorEmail">The actor's current email when available and authorized.</param>
+/// <param name="AffectedEmail">The affected person's current email when available and authorized.</param>
 public sealed record AuditRecordDetails(Guid Id, string ActorType, string ActorId, string Action,
-    string TargetType, string TargetId, DateTimeOffset OccurredAt, string? Reason, string CorrelationId);
+    string TargetType, string TargetId, DateTimeOffset OccurredAt, string? Reason, string CorrelationId,
+    string? ActorEmail = null, string? AffectedEmail = null);

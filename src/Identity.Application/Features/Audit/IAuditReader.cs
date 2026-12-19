@@ -24,4 +24,15 @@ public interface IAuditReader
     /// <returns>A page of audit records, or null if the continuation record is not in this organization.</returns>
     Task<TenantPage<AuditRecordDetails>?> RecentAsync(Guid organizationId, Guid? after, int pageSize, string? action,
         DateTimeOffset? from, DateTimeOffset? until, CancellationToken cancellationToken);
+
+    /// <summary>Resolves currently available people for a previously read audit page.</summary>
+    /// <param name="organizationId">The organization to query.</param>
+    /// <param name="records">The authorized audit records to enrich.</param>
+    /// <param name="includeUsers">Whether the viewer may read organization users.</param>
+    /// <param name="includeMemberships">Whether the viewer may read memberships.</param>
+    /// <param name="includeInvitations">Whether the viewer may read invitations.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>The records with currently available authorized email addresses.</returns>
+    Task<IReadOnlyList<AuditRecordDetails>> ResolvePeopleAsync(Guid organizationId, IReadOnlyList<AuditRecordDetails> records,
+        bool includeUsers, bool includeMemberships, bool includeInvitations, CancellationToken cancellationToken);
 }

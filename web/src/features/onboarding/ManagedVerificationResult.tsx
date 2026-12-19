@@ -1,24 +1,35 @@
-import { Alert, Box, Container, Link, Stack, Typography } from '@mui/material'
+import { Alert, Box, Button, Container, Stack, Typography } from '@mui/material'
 import { useEffect, useRef, useState } from 'react'
+import { brand } from '../../brand'
 import { TransitionLoading } from '../../shared/TransitionLoading'
 import { completeHandoff, getHandoffCredential } from './verificationHandoff'
 
-export function ManagedVerificationResult({ search, redirect = (url) => window.location.replace(url) }: {
+const redirectTo = (url: string) => window.location.replace(url)
+
+export function ManagedVerificationResult({ search, redirect = redirectTo }: {
   search: string; redirect?: (url: string) => void
 }) {
-  const [failed, setFailed] = useState(false)
-  const started = useRef(false)
+  const [failure, setFailure] = useState<'invalid' | 'unavailable' | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const started = useRef(-1)
   useEffect(() => {
-    if (started.current) return
-    started.current = true
+    if (started.current === attempt) return
+    started.current = attempt
     void (async () => {
       try {
         const credential = getHandoffCredential()
-        if (!credential) throw new Error('Missing handoff')
+        if (!credential) {
+          setFailure('invalid')
+          return
+        }
         const response = await fetch('/v1/verification-handoffs/resolve', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ credential }), cache: 'no-store', credentials: 'omit', redirect: 'error',
         })
+        if (response.status === 404) {
+          setFailure('invalid')
+          return
+        }
         if (!response.ok) throw new Error('Handoff unavailable')
         const result: unknown = await response.json()
         if (!result || typeof result !== 'object' || !('verified' in result)) throw new Error('Invalid handoff response')
@@ -36,19 +47,36 @@ export function ManagedVerificationResult({ search, redirect = (url) => window.l
           redirect(ticket.href)
           return
         }
-        throw new Error('Verification incomplete')
+        if (result.verified === false && new URLSearchParams(search).has('handoff')) {
+          setFailure('invalid')
+          return
+        }
+        throw new Error('Invalid handoff response')
       } catch {
-        setFailed(true)
+        setFailure('unavailable')
       }
     })()
-  }, [redirect, search])
+  }, [attempt, redirect, search])
 
-  if (!failed) return <TransitionLoading label="Checking your verification link" />
-  return <Box sx={{ minHeight: '100vh', py: 6 }}><Container maxWidth="sm">
-    <Stack component="main" spacing={2}>
-      <Typography component="h1" variant="h4">Unable to continue verification</Typography>
-      <Alert severity="warning">This link may have expired, or verification could not be completed. Return to the app to request another email.</Alert>
-      <Link href="/">Continue to the app</Link>
-    </Stack>
+  if (!failure) return <TransitionLoading label="Checking your verification link" />
+  return <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', py: { xs: 6, sm: 9 } }}><Container maxWidth="sm">
+    <Box component="main" sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2, p: { xs: 3, sm: 5 } }}>
+      <Stack spacing={3} sx={{ alignItems: 'flex-start' }}>
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+          <Box component="img" src={brand.markUrl} alt="" sx={{ width: 36, height: 36 }} />
+          <Typography variant="h6">{brand.name}</Typography>
+        </Stack>
+        <Typography component="h1" variant="h4">We couldn’t verify your email</Typography>
+        {failure === 'unavailable' ? <>
+          <Alert severity="warning">We’re having trouble checking your verification link. Please try again in a moment.</Alert>
+          <Button variant="contained" onClick={() => { setFailure(null); setAttempt((value) => value + 1) }}>Try again</Button>
+          <Button href="/">Continue to {brand.name}</Button>
+        </> : <>
+          <Alert severity="warning">This link may have expired or can no longer be used.</Alert>
+          <Typography>Continue to {brand.name} and sign in if prompted to request another verification email. If you need help, contact support.</Typography>
+          <Button variant="contained" href="/">Continue to {brand.name}</Button>
+        </>}
+      </Stack>
+    </Box>
   </Container></Box>
 }

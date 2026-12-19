@@ -11,5 +11,5 @@ internal static class AuditResponseMapping
     /// <returns>The corresponding response contract.</returns>
     internal static AuditRecordResponse ToResponse(this AuditRecordDetails value) =>
         new(value.Id, value.ActorType, value.ActorId, value.Action, value.TargetType, value.TargetId,
-            value.OccurredAt, value.Reason, value.CorrelationId);
+            value.OccurredAt, value.Reason, value.CorrelationId, value.ActorEmail, value.AffectedEmail);
 }

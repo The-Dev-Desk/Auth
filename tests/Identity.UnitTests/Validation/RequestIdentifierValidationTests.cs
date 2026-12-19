@@ -139,9 +139,9 @@ public sealed class RequestIdentifierValidationTests
         Task<IInvitationRevocationTransaction> IInvitationRevocationStore.BeginAsync(CancellationToken cancellationToken) => throw Reached();
         Task<IMembershipMutationTransaction> IMembershipMutationStore.BeginAsync(CancellationToken cancellationToken) => throw Reached();
         /// <inheritdoc />
-        public Task<OnboardingResult> CreateAsync(IdentityProfile profile, string organizationName, string idempotencyKey, string correlationId, CancellationToken cancellationToken) => throw Reached();
+        public Task<OnboardingResult> CreateAsync(IdentityProfile profile, string organizationName, string idempotencyKey, string correlationId, CancellationToken cancellationToken, string? description = null) => throw Reached();
         /// <inheritdoc />
-        public Task<OrganizationCreationResult> CreateAsync(string issuer, string subject, string name, string idempotencyKey, string correlationId, CancellationToken cancellationToken) => throw Reached();
+        public Task<OrganizationCreationResult> CreateAsync(string issuer, string subject, string name, string idempotencyKey, string correlationId, CancellationToken cancellationToken, string? description = null) => throw Reached();
         /// <inheritdoc />
         public Task<IOwnershipTransferTransaction> BeginAsync(CancellationToken cancellationToken) => throw Reached();
         Task<IOrganizationUpdateTransaction> IOrganizationUpdateStore.BeginAsync(CancellationToken cancellationToken) => throw Reached();

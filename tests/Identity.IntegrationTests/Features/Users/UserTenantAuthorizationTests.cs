@@ -63,7 +63,8 @@ public sealed class UserTenantAuthorizationTests(DatabaseFixture fixture)
             IsActive = true
         });
         await db.SaveChangesAsync();
-        Assert.Equal(TenantAuthorizationDecision.Granted, await Check(firstProfile, second.OrganizationId, PermissionCodes.Tenant.UserRead));
+        Assert.Equal(TenantAuthorizationDecision.Forbidden, await Check(firstProfile, second.OrganizationId, PermissionCodes.Tenant.UserRead));
+        Assert.Equal(TenantAuthorizationDecision.Forbidden, await Check(firstProfile, second.OrganizationId, PermissionCodes.Tenant.MembershipRead));
         Assert.Equal(TenantAuthorizationDecision.Forbidden, await Check(firstProfile, second.OrganizationId, PermissionCodes.Tenant.UserWrite));
 
         await db.Memberships.Where(x => x.Id == membershipId).ExecuteUpdateAsync(set => set.SetProperty(x => x.IsActive, false));

@@ -50,7 +50,7 @@ it('shows a failure without displaying the provider message', () => {
 
   expect(screen.getByRole('heading', { name: 'Email verification was not completed' })).toBeTruthy()
   expect(screen.getByText(/request another verification email/i)).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Continue to the app' }).getAttribute('href')).toBe('/')
+  expect(screen.getByRole('link', { name: /Continue to / }).getAttribute('href')).toBe('/')
   expect(screen.queryByText(/private-provider-message/)).toBeNull()
   expect(redirect).not.toHaveBeenCalled()
 })
@@ -58,7 +58,7 @@ it('shows a failure without displaying the provider message', () => {
 it('keeps the invitation available when verification fails', () => {
   sessionStorage.setItem('identity.invitation', 'secret')
   render(<VerificationResult search="?success=false" />)
-  expect(screen.getByRole('link', { name: 'Continue to the app' }).getAttribute('href')).toBe('/invitations/accept')
+  expect(screen.getByRole('link', { name: /Continue to / }).getAttribute('href')).toBe('/invitations/accept')
   expect(sessionStorage.getItem('identity.invitation')).toBe('secret')
   sessionStorage.removeItem('identity.invitation')
 })

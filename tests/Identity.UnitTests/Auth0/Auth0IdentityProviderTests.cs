@@ -13,67 +13,6 @@ public sealed class Auth0IdentityProviderTests
 {
     private const string Issuer = "https://identity.example.invalid/";
 
-    /// <summary>Reads and updates only the dedicated user metadata field for the authenticated subject.</summary>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    [Fact]
-    public async Task DisplayNameUsesOnlyDedicatedMetadataAndTrustedSubject()
-    {
-        var handler = new Handler(async request =>
-        {
-            if (request.RequestUri!.AbsolutePath == "/oauth/token")
-                return Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""");
-            Assert.Equal("/api/v2/users/auth0%7Csubject", request.RequestUri.AbsolutePath);
-            Assert.True(request.Options.TryGetValue(Auth0IdentityProvider.SensitiveRequestKey, out var sensitive) && sensitive);
-            if (request.Method == HttpMethod.Get)
-            {
-                Assert.Equal("?fields=user_id,user_metadata&include_fields=true", request.RequestUri.Query);
-                return Json(HttpStatusCode.OK, """{"user_id":"auth0|subject","user_metadata":{"identity_display_name":"Initial","other":"retained"}}""");
-            }
-            Assert.Equal(HttpMethod.Patch, request.Method);
-            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
-            Assert.Single(body.RootElement.EnumerateObject());
-            var metadata = body.RootElement.GetProperty("user_metadata");
-            Assert.Single(metadata.EnumerateObject());
-            Assert.Equal("Updated", metadata.GetProperty("identity_display_name").GetString());
-            return Json(HttpStatusCode.OK, """{"user_id":"auth0|subject","user_metadata":{"identity_display_name":"Updated","other":"retained"}}""");
-        });
-        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
-        Assert.Equal("Initial", await provider.GetDisplayNameAsync(Issuer, "auth0|subject", CancellationToken.None));
-        await provider.SetDisplayNameAsync(Issuer, "auth0|subject", "Updated", CancellationToken.None);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetDisplayNameAsync(Issuer, "../other", CancellationToken.None));
-    }
-
-    /// <summary>Preserves the distinction between an unset display name and an invalid provider response.</summary>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    [Fact]
-    public async Task DisplayNameReadAllowsMissingMetadata()
-    {
-        var handler = new Handler(request => Task.FromResult(request.RequestUri!.AbsolutePath == "/oauth/token"
-            ? Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""")
-            : Json(HttpStatusCode.OK, """{"user_id":"auth0|subject"}""")));
-        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
-        Assert.Null(await provider.GetDisplayNameAsync(Issuer, "auth0|subject", CancellationToken.None));
-    }
-
-    /// <summary>Surfaces provider failures and unconfirmed writes without exposing provider response details.</summary>
-    /// <param name="status">The simulated provider response status.</param>
-    /// <param name="body">The simulated provider response body.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    [Theory]
-    [InlineData(HttpStatusCode.Forbidden, "private provider detail")]
-    [InlineData(HttpStatusCode.OK, """{"user_id":"different","user_metadata":{"identity_display_name":"Updated"}}""")]
-    [InlineData(HttpStatusCode.OK, """{"user_id":"auth0|subject","user_metadata":{"identity_display_name":"Other"}}""")]
-    public async Task DisplayNameUpdateRequiresProviderConfirmation(HttpStatusCode status, string body)
-    {
-        var handler = new Handler(request => Task.FromResult(request.RequestUri!.AbsolutePath == "/oauth/token"
-            ? Json(HttpStatusCode.OK, """{"access_token":"test-token","token_type":"Bearer"}""")
-            : Json(status, body)));
-        using var provider = new Auth0IdentityProvider(new Auth0Settings(Issuer, "client", "test-secret"), handler);
-        var error = await Assert.ThrowsAsync<IdentityProviderUnavailableException>(
-            () => provider.SetDisplayNameAsync(Issuer, "auth0|subject", "Updated", CancellationToken.None));
-        Assert.DoesNotContain("private", error.Message);
-    }
-
     /// <summary>Checks that account detection is scoped to the configured connection.</summary>
     /// <param name="users">The provider's users-by-email response JSON.</param>
     /// <param name="expected">The expected invitation account status.</param>

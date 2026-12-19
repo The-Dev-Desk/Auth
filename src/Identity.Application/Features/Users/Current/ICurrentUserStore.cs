@@ -12,6 +12,14 @@ public interface ICurrentUserStore
     /// <returns>The user, or <see langword="null"/> if inaccessible.</returns>
     Task<CurrentUserDetails?> FindAsync(string issuer, string subject, CancellationToken cancellationToken);
 
+    /// <summary>Updates the display name for the active account linked to an identity.</summary>
+    /// <param name="issuer">The identity provider issuer.</param>
+    /// <param name="subject">The provider-issued subject.</param>
+    /// <param name="displayName">The validated display name.</param>
+    /// <param name="cancellationToken">A token for cancelling the operation.</param>
+    /// <returns>Whether an active account was updated.</returns>
+    Task<bool> UpdateDisplayNameAsync(string issuer, string subject, string displayName, CancellationToken cancellationToken);
+
     /// <summary>Finds one active organization accessible to the current user.</summary>
     /// <param name="issuer">The identity provider issuer.</param>
     /// <param name="subject">The provider-issued subject.</param>
