@@ -34,6 +34,44 @@ Two optional development hosts are provided. Both use a SQL Server container, no
 
 For an existing development setup, the old `Auth` configuration keys and `AUTH_MIGRATION_*` variables have no automatic fallback: use the `Identity` keys and `IDENTITY_MIGRATION_*` variables documented below. Changing the database or Compose project name does not migrate existing data. Verify the target database and volume and preserve migration history and catalog seed IDs before changing them.
 
+## Local blob storage emulator
+
+Start the standalone Azurite Blob service without starting SQL Server:
+
+```powershell
+docker compose -f compose.storage.yml up -d
+docker compose -f compose.storage.yml ps
+```
+
+The emulator listens only on `127.0.0.1:10000` by default. Set
+`AZURITE_BLOB_PORT` before starting it to use another local port. Its data is
+kept in a Docker volume; `docker compose -f compose.storage.yml stop` stops it
+without deleting that data. Use the emulator's well-known development account
+only locally, never for Azure resources or real credentials.
+
+For the API image feature, use the default port and create a private container
+named `images` using Azure Storage Explorer's local emulator connection, or
+use Azure CLI with the emulator's published development-only account key:
+
+```powershell
+$emulatorKey = docker exec identity-storage-azurite-1 node -e "const c=require('/opt/azurite/dist/src/common/utils/constants.js'); console.log(Buffer.isBuffer(c.EMULATOR_ACCOUNT_KEY) ? c.EMULATOR_ACCOUNT_KEY.toString('base64') : c.EMULATOR_ACCOUNT_KEY)"
+az storage container create --name images --account-name devstoreaccount1 --account-key $emulatorKey --blob-endpoint 'http://127.0.0.1:10000/devstoreaccount1' --public-access off
+Remove-Variable emulatorKey
+dotnet user-secrets set 'Images:Enabled' 'true' --project .\src\Identity.Api\Identity.Api.csproj
+dotnet user-secrets set 'Images:UseAzurite' 'true' --project .\src\Identity.Api\Identity.Api.csproj
+```
+
+Apply the image-slot database migration before enabling the API. IAM must also
+be enabled. The API fails startup if the container is public or required SQL
+procedure permissions are missing. The built-in Azurite client uses port
+10000; a custom compose port is not supported by this application setting.
+When using enrolled development deletion or purge, configure the same
+`Images:Enabled` and `Images:UseAzurite` settings for the worker and keep the
+worker's account/organization deletion connections configured. Start recovery
+under its exclusive host lock before the API. Disabling image settings on the
+worker while image rows exist prevents safe deletion; SQL barriers fail closed.
+See [image storage operations](operations.md#profile-and-organization-images).
+
 ## SQL Database setup
 
 ### 1. Start a development SQL Server

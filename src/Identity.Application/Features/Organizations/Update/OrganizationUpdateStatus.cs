@@ -16,5 +16,8 @@ public enum OrganizationUpdateStatus
     Forbidden,
 
     /// <summary>The expected version does not match.</summary>
-    PreconditionFailed
+    PreconditionFailed,
+
+    /// <summary>The archived organization has a deletion in progress.</summary>
+    PurgeInProgress
 }

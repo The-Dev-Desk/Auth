@@ -10,6 +10,7 @@ import { ApiError, type ApiRequest, type Organization, type Page, type Role } fr
 import { ErrorAlert } from '../../shared/ErrorAlert'
 import { avatarColor } from '../../shared/avatarColor'
 import { organizationInitials } from '../../shared/avatarInitials'
+import { usePrivateImage } from '../../shared/usePrivateImage'
 import { formatOrganizationId } from './formatOrganizationId'
 import { activeOrganizationSection, sectionLabels } from './organizationSections'
 import { SearchIndicator } from './SearchIndicator'
@@ -27,6 +28,7 @@ export function OrganizationBreadcrumbs({ api, subject, organizationId }: {
     queryKey: ['organizations', subject, 'selected', organizationId],
     queryFn: () => api<Organization>(`/me/organizations/${organizationId}`),
   })
+  const logoImage = usePrivateImage(api, organization.data && !organization.error ? subject : undefined, organizationId)
   const roles = useQuery({
     queryKey: ['roles', subject, organizationId],
     queryFn: () => api<Role[]>('/roles', { tenantId: organizationId }),
@@ -59,8 +61,8 @@ export function OrganizationBreadcrumbs({ api, subject, organizationId }: {
     display: 'flex', alignItems: 'center', gap: 1.5, color: 'text.primary', textDecoration: 'none', borderRadius: 1, p: 0.5,
     '&:hover': { bgcolor: 'action.hover' }, '&:focus-visible': { outline: '3px solid', outlineColor: 'primary.main', outlineOffset: 2 },
   }}>
-    <Box component="img" src={brand.markUrl} alt="" sx={{ display: 'block', width: 36, height: 36, flexShrink: 0 }} />
-    <Typography component="span" sx={{ display: { xs: 'none', sm: 'block' }, fontSize: '1.25rem', fontWeight: 700, letterSpacing: '-0.035em', whiteSpace: 'nowrap' }}>{brand.name}</Typography>
+    <Box component="img" src={logoImage.url ?? brand.markUrl} alt="" sx={{ display: 'block', width: 36, height: 36, objectFit: 'contain', flexShrink: 0 }} />
+    {!logoImage.url && <Typography component="span" sx={{ display: { xs: 'none', sm: 'block' }, fontSize: '1.25rem', fontWeight: 700, letterSpacing: '-0.035em', whiteSpace: 'nowrap' }}>{brand.name}</Typography>}
   </Box>
 
   if (!organization.data || organization.error) return logo

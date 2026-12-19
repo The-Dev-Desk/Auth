@@ -1,5 +1,7 @@
+using Azure.Storage.Blobs;
 using Identity.Application.Features.Users.Deletion;
 using Identity.Application.Identity;
+using Identity.Infrastructure.Images;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Operations;
 using Microsoft.Data.SqlClient;
@@ -90,14 +92,15 @@ public static class DevelopmentAccountDeletionRegistration
     /// <param name="services">The service collection to configure.</param>
     /// <param name="environment">The host environment, which must be Development.</param>
     /// <param name="connections">The dedicated database and journal settings.</param>
+    /// <param name="imageContainer">The image container when image storage is enabled.</param>
     /// <returns>The service collection.</returns>
     public static IServiceCollection AddDevelopmentAccountDeletionPersistence(this IServiceCollection services,
-        IHostEnvironment environment, DevelopmentAccountDeletionConnections connections)
+        IHostEnvironment environment, DevelopmentAccountDeletionConnections connections, BlobContainerClient? imageContainer = null)
     {
         Validate(services, environment, connections);
         services.AddScoped<DevelopmentAccountDeletionRuntime>(provider => new DevelopmentAccountDeletionRuntime(
             connections, provider.GetRequiredService<IDevelopmentAccountDeletionGate>(),
-            provider.GetRequiredService<IIdentityDeletionProvider>()));
+            provider.GetRequiredService<IIdentityDeletionProvider>(), imageContainer));
         services.AddScoped<IDevelopmentAccountDeletionQueue>(provider => provider.GetRequiredService<DevelopmentAccountDeletionRuntime>());
         services.AddScoped<IDevelopmentAccountDeletionRecovery>(provider => provider.GetRequiredService<DevelopmentAccountDeletionRuntime>());
         return services;
@@ -128,14 +131,18 @@ internal sealed class DevelopmentAccountDeletionRuntime : IDevelopmentAccountDel
     /// <param name="connections">The dedicated database and journal settings.</param>
     /// <param name="gate">The deletion and recovery guard.</param>
     /// <param name="provider">The identity deletion provider, when available.</param>
+    /// <param name="imageContainer">The image container when image storage is enabled.</param>
     public DevelopmentAccountDeletionRuntime(DevelopmentAccountDeletionConnections connections,
-        IDevelopmentAccountDeletionGate gate, IIdentityDeletionProvider? provider)
+        IDevelopmentAccountDeletionGate gate, IIdentityDeletionProvider? provider, BlobContainerClient? imageContainer = null)
     {
         this.gate = gate;
         mutation = Context(connections.Mutation);
         accountRecovery = Context(connections.AccountRecovery);
         organizationRecovery = Context(connections.OrganizationRecovery);
-        coordinator = new AccountDeletionCoordinator(mutation, accountRecovery, organizationRecovery, provider, connections.JournalPath);
+        var imageCleanup = imageContainer is null ? null :
+            new ImagePurge(new SqlImagePurgeStore(mutation, ImageOwnerKind.User), new ImageBlobStore(imageContainer));
+        coordinator = new AccountDeletionCoordinator(mutation, accountRecovery, organizationRecovery, provider, connections.JournalPath,
+            imageCleanup);
     }
 
     /// <inheritdoc />

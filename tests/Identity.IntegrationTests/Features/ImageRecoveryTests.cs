@@ -1,0 +1,294 @@
+using System.Data;
+using Azure;
+using Azure.Storage.Blobs;
+using Identity.Application.Features.Users.Deletion;
+using Identity.Application.Identity;
+using Identity.Infrastructure.Images;
+using Identity.Infrastructure.Persistence.Database;
+using Identity.Infrastructure.Persistence.Entities;
+using Identity.Infrastructure.Persistence.Identifiers;
+using Identity.Infrastructure.Persistence.Operations;
+using Identity.Infrastructure.Persistence.Organizations.Deletion;
+using Identity.Infrastructure.Persistence.Users.Deletion;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Testcontainers.Azurite;
+using Xunit;
+
+namespace Identity.IntegrationTests.Features;
+
+/// <summary>Exercises image recovery across SQL Server and Azurite.</summary>
+/// <param name="fixture">The SQL Server test fixture.</param>
+[Collection(DatabaseCollection.Name)]
+public sealed class ImageRecoveryTests(DatabaseFixture fixture)
+{
+    /// <summary>A failure after the blob write leaves the staged operation retryable.</summary>
+    [Fact]
+    public async Task ReplaysAWriteAfterFinalizationFailure()
+    {
+        await using var azurite = new AzuriteBuilder(
+            "mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec").Build();
+        await azurite.StartAsync();
+        var container = new BlobContainerClient(azurite.GetConnectionString(), "images");
+        await container.CreateAsync();
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            InitialCatalog = $"IdentityImageRecovery_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var db = new IdentityDbContext(options);
+        var journalPath = Path.Combine(Path.GetTempPath(), $"identity-image-journal-{Guid.NewGuid():N}");
+        try
+        {
+            await db.Database.MigrateAsync();
+            var user = Guid.NewGuid();
+            const string issuer = "https://issuer.example.invalid/";
+            const string subject = "image-recovery";
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"EXEC dbo.usp_CreateStandaloneUser @UserId={user}, @Email={"image@example.invalid"}, @NormalizedEmail={"IMAGE@EXAMPLE.INVALID"}");
+            db.ExternalIdentities.Add(new ExternalIdentity { Id = Guid.NewGuid(), UserId = user, Issuer = issuer, Subject = subject });
+            await db.SaveChangesAsync();
+            var operation = new ImageOperation(ImageOwnerKind.User, user, Guid.NewGuid());
+            byte[] content = [1, 2, 3];
+            await db.Database.OpenConnectionAsync();
+            await using (var command = (SqlCommand)db.Database.GetDbConnection().CreateCommand())
+            {
+                command.CommandType = CommandType.StoredProcedure;
+                command.CommandText = "dbo.usp_StageUserImage";
+                command.Parameters.Add("@Issuer", SqlDbType.VarBinary, 513).Value = OrdinalString.Encode(issuer);
+                command.Parameters.Add("@Subject", SqlDbType.VarBinary, 513).Value = OrdinalString.Encode(subject);
+                command.Parameters.Add("@OperationId", SqlDbType.UniqueIdentifier).Value = operation.OperationId;
+                command.Parameters.Add("@Content", SqlDbType.VarBinary, -1).Value = content;
+                command.Parameters.Add("@CorrelationId", SqlDbType.NVarChar, 64).Value = "image-test";
+                Assert.Equal(2, (int)(await command.ExecuteScalarAsync())!);
+            }
+            await db.Database.CloseConnectionAsync();
+
+            var pending = new SqlImagePendingStore(db);
+            var blobs = new ImageBlobStore(container);
+            var failing = new ImageRecovery(new FailingCompletion(pending), blobs);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => failing.ApplyAsync(operation, CancellationToken.None));
+            Assert.Equal(content, await pending.ReadAsync(operation, CancellationToken.None));
+            var retry = new ImageRecovery(pending, blobs);
+            Assert.True(await retry.ApplyAsync(operation, CancellationToken.None));
+            Assert.Null(await pending.ReadAsync(operation, CancellationToken.None));
+            var blob = container.GetBlobClient($"users/{user:N}");
+            Assert.Equal(content, (await blob.DownloadContentAsync()).Value.Content.ToArray());
+            var imageReader = new ImageReader(new SqlImageAccessStore(db), blobs);
+            var image = await imageReader.ReadAsync(issuer, subject, ImageOwnerKind.User, null, CancellationToken.None);
+            Assert.Equal(ImageAccessStatus.Available, image.Status);
+            Assert.Equal(content, image.Content);
+            Assert.Equal(1, await db.AuditRecords.CountAsync(x => x.Action == "user.photo_updated"));
+
+            var deletion = Guid.NewGuid();
+            var purgeStore = new SqlImagePurgeStore(db, ImageOwnerKind.User);
+            var purge = new ImagePurge(purgeStore, blobs);
+            Assert.False(await purge.ClearAsync(user, deletion, CancellationToken.None));
+            Assert.Equal(content, (await blob.DownloadContentAsync()).Value.Content.ToArray());
+            var issuerBytes = OrdinalString.Encode(issuer);
+            var subjectBytes = OrdinalString.Encode(subject);
+            var journal = new LocalDeletionJournal(journalPath);
+            journal.Initialize();
+            journal.Begin(deletion, "user", user);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_PrepareAccountDeletionForUser @Issuer={issuerBytes}, @Subject={subjectBytes},
+                    @ExpectedUserId={user}, @OperationId={deletion}, @CorrelationId={"image-test"};
+                """);
+            image = await imageReader.ReadAsync(issuer, subject, ImageOwnerKind.User, null, CancellationToken.None);
+            Assert.Equal(ImageAccessStatus.Inaccessible, image.Status);
+            Assert.Null(image.Content);
+            Assert.False(await purge.ClearAsync(user, Guid.NewGuid(), CancellationToken.None));
+            var unconfiguredProvider = new SuccessfulDeletionProvider();
+            var unconfigured = new AccountDeletionCoordinator(db, db, db, unconfiguredProvider, journalPath);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                unconfigured.RetryAsync(deletion, user, "image-test", CancellationToken.None));
+            Assert.Equal(0, unconfiguredProvider.Calls);
+            var failingPurge = new ImagePurge(new FailingPurgeCompletion(purgeStore), blobs);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => failingPurge.ClearAsync(user, deletion, CancellationToken.None));
+            Assert.Empty((await blob.DownloadContentAsync()).Value.Content.ToArray());
+            var connections = new DevelopmentAccountDeletionConnections(connection.ConnectionString, connection.ConnectionString,
+                connection.ConnectionString, journalPath);
+            var provider = new SuccessfulDeletionProvider();
+            await using var runtime = new DevelopmentAccountDeletionRuntime(connections, new RecoveryGate(),
+                provider, container);
+            await using (var held = await blobs.AcquireAsync(ImageOwnerKind.User, user, CancellationToken.None))
+            {
+                var blocked = await runtime.ProcessBatchAsync(null, 10, TimeSpan.FromSeconds(30), CancellationToken.None);
+                Assert.Equal(1, blocked.Failed);
+                Assert.Equal(0, provider.Calls);
+            }
+            var result = await runtime.ProcessBatchAsync(null, 10, TimeSpan.FromSeconds(30), CancellationToken.None);
+            Assert.Equal(0, result.Failed);
+            Assert.Equal(1, result.Attempted);
+            Assert.Equal(1, provider.Calls);
+            Assert.Equal("committed", Assert.Single(journal.Read()).Phase);
+            Assert.Equal(0, await db.Database.SqlQueryRaw<int>(
+                "SELECT COUNT(*) AS [Value] FROM dbo.UserImageSlots").SingleAsync());
+        }
+        finally
+        {
+            await db.Database.EnsureDeletedAsync();
+            File.Delete(journalPath);
+            File.Delete(journalPath + ".lock");
+        }
+    }
+
+    /// <summary>A reserved purge can retry after clearing the blob but before SQL cleanup.</summary>
+    [Fact]
+    public async Task ReplaysOrganizationCleanupAfterFinalizationFailure()
+    {
+        await using var azurite = new AzuriteBuilder(
+            "mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec").Build();
+        await azurite.StartAsync();
+        var container = new BlobContainerClient(azurite.GetConnectionString(), "images");
+        await container.CreateAsync();
+        var connection = new SqlConnectionStringBuilder(fixture.ConnectionString)
+        {
+            InitialCatalog = $"IdentityImagePurge_{Guid.NewGuid():N}"
+        };
+        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseSqlServer(connection.ConnectionString, sql => sql.MigrationsHistoryTable(IdentityDbContext.MigrationsHistoryTable))
+            .Options;
+        await using var db = new IdentityDbContext(options);
+        var root = Path.Combine(Path.GetTempPath(), $"identity-image-recovery-{Guid.NewGuid():N}");
+        try
+        {
+            await db.Database.MigrateAsync();
+            DevelopmentDeletionEnrollment.Initialize(root, true);
+            using (var sharedEnrollment = DevelopmentDeletionEnrollment.OpenHost(root, true))
+            {
+                var sharedRuntime = new DevelopmentDeletionRuntime(connection.ConnectionString, connection.ConnectionString,
+                    connection.ConnectionString, sharedEnrollment);
+                await Assert.ThrowsAsync<InvalidOperationException>(() => sharedRuntime.RecoverOrganizationImagesAsync(
+                    connection.ConnectionString, container, TimeProvider.System, CancellationToken.None));
+            }
+            using var enrollment = DevelopmentDeletionEnrollment.OpenExclusiveHost(root, true);
+            var runtime = new DevelopmentDeletionRuntime(connection.ConnectionString, connection.ConnectionString,
+                connection.ConnectionString, enrollment);
+            await runtime.RecoverOrganizationImagesAsync(null, container, TimeProvider.System, CancellationToken.None);
+            var journalPath = enrollment.JournalPath;
+            var user = Guid.NewGuid();
+            var organization = Guid.NewGuid();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateStandaloneUser @UserId={user}, @Email={"image@example.invalid"},
+                    @NormalizedEmail={"IMAGE@EXAMPLE.INVALID"};
+                EXEC dbo.usp_CreateOrganization @UserId={user}, @OrganizationId={organization},
+                    @OrganizationName={"Purge test"}, @MembershipId={Guid.NewGuid()};
+                INSERT dbo.OrganizationImageSlots (OrganizationId, HasImage) VALUES ({organization}, 1);
+                """);
+            var version = await db.Organizations.Where(x => x.Id == organization).Select(x => x.Version).SingleAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_UpdateOrganization @OrganizationId={organization}, @ExpectedVersion={version},
+                    @Name={"Purge test"}, @Archive={true}, @Description={null}, @UpdateDescription={false};
+                UPDATE dbo.Organizations SET ArchivedAt = DATEADD(day, -31, SYSUTCDATETIME()) WHERE Id = {organization};
+                """);
+            var operation = Guid.NewGuid();
+            var journal = new LocalDeletionJournal(journalPath);
+            journal.Begin(operation, "organization", organization);
+            var store = new SqlImagePurgeStore(db, ImageOwnerKind.Organization);
+            var blobs = new ImageBlobStore(container);
+            await using (var lease = await blobs.AcquireAsync(ImageOwnerKind.Organization, organization, CancellationToken.None))
+            {
+                Assert.True(await store.ReserveOrganizationAsync(organization, version + 1, operation, DateTimeOffset.UtcNow, CancellationToken.None));
+                await lease.ReplaceAsync([1, 2, 3], CancellationToken.None);
+                var competing = new ImagePurge(store, blobs);
+                var busy = await Assert.ThrowsAsync<RequestFailedException>(() =>
+                    competing.ClearAsync(organization, operation, CancellationToken.None));
+                Assert.True(busy.Status is 409 or 412);
+            }
+            var purge = new ImagePurge(store, blobs);
+            Assert.False(await purge.ClearAsync(organization, Guid.NewGuid(), CancellationToken.None));
+            var blob = container.GetBlobClient($"organizations/{organization:N}");
+            Assert.Equal(new byte[] { 1, 2, 3 }, (await blob.DownloadContentAsync()).Value.Content.ToArray());
+            var failing = new ImagePurge(new FailingPurgeCompletion(store), blobs);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => failing.ClearAsync(organization, operation, CancellationToken.None));
+            Assert.Empty((await blob.DownloadContentAsync()).Value.Content.ToArray());
+            Assert.True(await store.IsReservedAsync(organization, operation, CancellationToken.None));
+            Assert.Equal(1, await db.Database.SqlQueryRaw<int>(
+                "SELECT COUNT(*) AS [Value] FROM dbo.OrganizationImageSlots").SingleAsync());
+            var coordinator = new OrganizationDeletionCoordinator(db, TimeProvider.System, journalPath, db,
+                new OrganizationImagePurge(store, blobs));
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                coordinator.ResumeImagePurgeAsync(operation, Guid.NewGuid(), version + 1, CancellationToken.None));
+            await Assert.ThrowsAsync<SqlException>(() =>
+                coordinator.ResumeImagePurgeAsync(operation, organization, version + 2, CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                runtime.RecoverOrganizationImagesAsync(null, container, TimeProvider.System, CancellationToken.None));
+            await runtime.RecoverOrganizationImagesAsync(connection.ConnectionString, container, TimeProvider.System, CancellationToken.None);
+            await runtime.EnsureSafeAsync(CancellationToken.None);
+            Assert.Equal("committed", Assert.Single(journal.Read()).Phase);
+            Assert.Equal(0, await db.Database.SqlQueryRaw<int>(
+                "SELECT COUNT(*) AS [Value] FROM dbo.OrganizationImageSlots").SingleAsync());
+            Assert.False(await store.IsReservedAsync(organization, operation, CancellationToken.None));
+
+            var otherOrganization = Guid.NewGuid();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_CreateOrganization @UserId={user}, @OrganizationId={otherOrganization},
+                    @OrganizationName={"Coordinator test"}, @MembershipId={Guid.NewGuid()};
+                INSERT dbo.OrganizationImageSlots (OrganizationId, HasImage) VALUES ({otherOrganization}, 1);
+                """);
+            var otherVersion = await db.Organizations.Where(x => x.Id == otherOrganization).Select(x => x.Version).SingleAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_UpdateOrganization @OrganizationId={otherOrganization}, @ExpectedVersion={otherVersion},
+                    @Name={"Coordinator test"}, @Archive={true}, @Description={null}, @UpdateDescription={false};
+                UPDATE dbo.Organizations SET ArchivedAt = DATEADD(day, -31, SYSUTCDATETIME()) WHERE Id = {otherOrganization};
+                """);
+            await using (var lease = await blobs.AcquireAsync(ImageOwnerKind.Organization, otherOrganization, CancellationToken.None))
+                await lease.ReplaceAsync([4, 5, 6], CancellationToken.None);
+            Assert.Equal(1, await runtime.PurgeBatchAsync(connection.ConnectionString, 10, TimeProvider.System,
+                CancellationToken.None, container));
+            Assert.All(journal.Read(), entry => Assert.Equal("committed", entry.Phase));
+            Assert.Empty((await container.GetBlobClient($"organizations/{otherOrganization:N}").DownloadContentAsync()).Value.Content.ToArray());
+            Assert.False(await db.Organizations.AnyAsync(x => x.Id == otherOrganization));
+        }
+        finally
+        {
+            await db.Database.EnsureDeletedAsync();
+            File.Delete(Path.Combine(root, "journal.v1.lock"));
+            File.Delete(Path.Combine(root, "journal.v1"));
+            File.Delete(Path.Combine(root, "enrollment.v1"));
+            File.Delete(Path.Combine(root, "enrollment.lock"));
+            if (Directory.Exists(root)) Directory.Delete(root);
+        }
+    }
+
+    private sealed class FailingCompletion(IImagePendingStore inner) : IImagePendingStore
+    {
+        public Task<byte[]?> ReadAsync(ImageOperation operation, CancellationToken cancellationToken) =>
+            inner.ReadAsync(operation, cancellationToken);
+
+        public Task<bool> CompleteAsync(ImageOperation operation, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Simulated interruption after blob write.");
+    }
+
+    private sealed class FailingPurgeCompletion(IImagePurgeStore inner) : IImagePurgeStore
+    {
+        public ImageOwnerKind Kind => inner.Kind;
+
+        public Task<bool> IsReservedAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken) =>
+            inner.IsReservedAsync(organizationId, operationId, cancellationToken);
+
+        public Task CompleteAsync(Guid organizationId, Guid operationId, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Simulated interruption after clearing the blob.");
+    }
+
+    private sealed class SuccessfulDeletionProvider : IIdentityDeletionProvider
+    {
+        public int Calls { get; private set; }
+        public Task DeleteIdentityAsync(string issuer, string subject, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecoveryGate : IDevelopmentAccountDeletionGate
+    {
+        public bool IsGuardActive => true;
+        public bool IsRetryWorkerActive => true;
+        public bool CanRunRecovery => true;
+        public CancellationToken RevocationToken => CancellationToken.None;
+    }
+}

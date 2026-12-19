@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Azure;
 using Identity.Application.Identity;
 
 namespace Identity.Infrastructure.Persistence.Users.Deletion;
@@ -49,6 +50,10 @@ internal sealed class AccountDeletionRecoveryProcessor(AccountDeletionCoordinato
                 failed++;
             }
             catch (DbException)
+            {
+                failed++;
+            }
+            catch (RequestFailedException)
             {
                 failed++;
             }

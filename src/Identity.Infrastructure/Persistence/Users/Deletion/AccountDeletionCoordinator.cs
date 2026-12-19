@@ -4,6 +4,7 @@ using System.Transactions;
 using Identity.Application.Features.Users.Deletion;
 using Identity.Application.Identity;
 using Identity.Application.Validation;
+using Identity.Infrastructure.Images;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Operations;
 using Identity.Infrastructure.Persistence.Organizations.Deletion;
@@ -19,12 +20,14 @@ namespace Identity.Infrastructure.Persistence.Users.Deletion;
 /// <param name="organizationReadDb">An independent context authorized for organization deletion verification.</param>
 /// <param name="provider">The provider adapter, which treats missing identities as deleted.</param>
 /// <param name="journalPath">The canonical, initialized journal path outside database backups.</param>
+/// <param name="imageCleanup">The image cleanup operation when image storage is enabled.</param>
 internal sealed class AccountDeletionCoordinator(
     IdentityDbContext mutationDb,
     IdentityDbContext accountReadDb,
     IdentityDbContext organizationReadDb,
     IIdentityDeletionProvider? provider,
-    string journalPath)
+    string journalPath,
+    ImagePurge? imageCleanup = null)
 {
     private readonly LocalDeletionJournal journal = new(journalPath);
     private readonly AccountDeletionStore mutation = new(mutationDb);
@@ -101,6 +104,11 @@ internal sealed class AccountDeletionCoordinator(
         {
             if (provider is null)
                 throw new InvalidOperationException("The identity deletion provider is unavailable.");
+            if (imageCleanup is not null && !await imageCleanup.ClearAsync(userId, operationId, cancellationToken))
+                throw new InvalidOperationException("The account image cleanup request is unavailable.");
+            if (imageCleanup is null && await new SqlImagePurgeStore(mutationDb, ImageOwnerKind.User)
+                .HasUserSlotAsync(userId, operationId, cancellationToken))
+                throw new InvalidOperationException("Account image cleanup must be configured before provider deletion.");
             foreach (var identity in request.Identities)
             {
                 try

@@ -1,3 +1,4 @@
+using Azure.Storage.Blobs;
 using Identity.Infrastructure.Persistence.Operations;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -10,9 +11,10 @@ namespace Identity.Worker;
 /// <param name="batchSize">The maximum number of organizations per batch.</param>
 /// <param name="interval">The delay between purge batches.</param>
 /// <param name="logger">The worker logger.</param>
+/// <param name="imageContainer">The image container when image storage is enabled.</param>
 internal sealed class DevelopmentOrganizationPurgeWorker(
     DevelopmentDeletionRuntime runtime, string mutationConnection, int batchSize, TimeSpan interval,
-    ILogger<DevelopmentOrganizationPurgeWorker> logger) : BackgroundService
+    ILogger<DevelopmentOrganizationPurgeWorker> logger, BlobContainerClient? imageContainer = null) : BackgroundService
 {
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -28,7 +30,7 @@ internal sealed class DevelopmentOrganizationPurgeWorker(
 
     private async Task RunBatchAsync(CancellationToken stoppingToken)
     {
-        var deleted = await runtime.PurgeBatchAsync(mutationConnection, batchSize, TimeProvider.System, stoppingToken);
+        var deleted = await runtime.PurgeBatchAsync(mutationConnection, batchSize, TimeProvider.System, stoppingToken, imageContainer);
         if (deleted > 0)
             logger.LogInformation("Purged {Count} eligible archived organizations.", deleted);
     }

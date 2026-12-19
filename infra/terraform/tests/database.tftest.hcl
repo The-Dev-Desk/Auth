@@ -36,6 +36,18 @@ mock_provider "azurerm" {
       login_server = "example.azurecr.io"
     }
   }
+  mock_resource "azurerm_storage_account" {
+    override_during = plan
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/example/providers/Microsoft.Storage/storageAccounts/exampleimages"
+    }
+  }
+  mock_resource "azurerm_storage_container" {
+    override_during = plan
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/example/providers/Microsoft.Storage/storageAccounts/exampleimages/blobServices/default/containers/images"
+    }
+  }
 }
 mock_provider "azapi" {}
 
@@ -89,6 +101,64 @@ run "development_database_uses_free_limit" {
       length(azurerm_private_endpoint.production) == 0
     )
     error_message = "Development must restrict SQL and vault access to configured networks and require Entra-only SQL authentication."
+  }
+}
+
+run "image_storage_is_private_and_scoped" {
+  command = plan
+
+  variables {
+    environment           = "development"
+    image_storage_enabled = true
+  }
+
+  assert {
+    condition = (
+      azurerm_storage_account.images[0].https_traffic_only_enabled &&
+      azurerm_storage_account.images[0].min_tls_version == "TLS1_2" &&
+      !azurerm_storage_account.images[0].allow_nested_items_to_be_public &&
+      !azurerm_storage_account.images[0].shared_access_key_enabled &&
+      azurerm_storage_container.images[0].container_access_type == "private" &&
+      azurerm_role_assignment.image_storage_api[0].scope == azurerm_storage_container.images[0].id &&
+      azurerm_role_assignment.image_storage_api[0].role_definition_name == "Storage Blob Data Contributor"
+    )
+    error_message = "Image storage must require TLS and Entra authentication, disallow public blobs, and scope the API role to its container."
+  }
+}
+
+run "production_image_storage_requires_blob_dns" {
+  command = plan
+
+  variables {
+    environment           = "production"
+    image_storage_enabled = true
+  }
+
+  expect_failures = [azurerm_private_endpoint.production]
+}
+
+run "production_image_storage_uses_private_endpoint" {
+  command = plan
+
+  variables {
+    environment           = "production"
+    image_storage_enabled = true
+    private_dns_zone_ids = {
+      sql      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/example/providers/Microsoft.Network/privateDnsZones/privatelink.database.windows.net"
+      vault    = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/example/providers/Microsoft.Network/privateDnsZones/privatelink.vaultcore.azure.net"
+      registry = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/example/providers/Microsoft.Network/privateDnsZones/privatelink.azurecr.io"
+      blob     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/example/providers/Microsoft.Network/privateDnsZones/privatelink.blob.core.windows.net"
+    }
+  }
+
+  assert {
+    condition = (
+      !azurerm_storage_account.images[0].public_network_access_enabled &&
+      length(azurerm_private_endpoint.production["blob"].private_service_connection[0].subresource_names) == 1 &&
+      contains(azurerm_private_endpoint.production["blob"].private_service_connection[0].subresource_names, "blob") &&
+      contains(azurerm_private_endpoint.production["blob"].private_dns_zone_group[0].private_dns_zone_ids, var.private_dns_zone_ids.blob)
+    )
+    error_message = "Production image storage must use the blob private endpoint and linked private DNS."
   }
 }
 
@@ -224,7 +294,9 @@ run "enabled_iam_uses_versioned_secrets_and_management_probes" {
   command = plan
 
   variables {
-    environment = "development"
+    environment           = "development"
+    image_storage_enabled = true
+    image_uploads_enabled = true
     app_images = {
       api       = "ghcr.io/example/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       web       = "ghcr.io/example/web@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -261,6 +333,8 @@ run "enabled_iam_uses_versioned_secrets_and_management_probes" {
       endswith(azurerm_role_assignment.api_secrets["auth0"].scope, "/secrets/auth0-client") &&
       one([for value in azurerm_container_app.api[0].template[0].container[0].env : value.value if value.name == "Iam__Auth0ManagementIssuer"]) == "https://tenant.example.invalid/" &&
       one([for value in azurerm_container_app.api[0].template[0].container[0].env : value.value if value.name == "Iam__Auth0InvitationConnection"]) == "example-users" &&
+      one([for value in azurerm_container_app.api[0].template[0].container[0].env : value.value if value.name == "Images__Enabled"]) == "true" &&
+      one([for value in azurerm_container_app.api[0].template[0].container[0].env : value.value if value.name == "Images__ServiceUri"]) == "https://${azurerm_storage_account.images[0].name}.blob.core.windows.net/" &&
       azurerm_container_app.api[0].template[0].container[0].liveness_probe[0].port == 8081 &&
       azurerm_container_app.api[0].template[0].container[0].readiness_probe[0].port == 8081
     )

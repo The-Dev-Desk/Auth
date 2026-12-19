@@ -7,6 +7,7 @@ using Identity.Infrastructure.Persistence.Authorization;
 using Identity.Infrastructure.Persistence.Concurrency;
 using Identity.Infrastructure.Persistence.Database;
 using Identity.Infrastructure.Persistence.Entities;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Identity.Infrastructure.Persistence.Organizations.Recovery;
@@ -75,9 +76,16 @@ internal sealed class OrganizationRecoveryStore(IdentityDbContext db, TimeProvid
             return new(OrganizationUpdateStatus.PreconditionFailed);
 
         var version = checked(state.Version + 1);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            EXEC dbo.usp_RestoreOrganization @OrganizationId={organizationId}, @OwnerUserId={actorId.Value}, @ExpectedVersion={expectedVersion};
-            """, cancellationToken);
+        try
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.usp_RestoreOrganization @OrganizationId={organizationId}, @OwnerUserId={actorId.Value}, @ExpectedVersion={expectedVersion};
+                """, cancellationToken);
+        }
+        catch (SqlException exception) when (exception.Number == 51306)
+        {
+            return new(OrganizationUpdateStatus.PurgeInProgress);
+        }
         db.Add(AuditRecords.ForUser(organizationId, actorId.Value, "organization.restored", "organization", organizationId,
             timeProvider.GetUtcNow(), correlationId,
             beforeJson: AuditRecords.Serialize(new { state.Name, Status = "archived" }),

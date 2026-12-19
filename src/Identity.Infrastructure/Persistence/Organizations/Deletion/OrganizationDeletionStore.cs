@@ -55,6 +55,28 @@ internal sealed class OrganizationDeletionStore(IdentityDbContext db, TimeProvid
         }
     }
 
+    /// <summary>Reads image purge reservations for journal completeness checks.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The reserved operation, organization, and current version.</returns>
+    public async Task<IReadOnlyList<(Guid OperationId, Guid OrganizationId, long Version)>> ListImagePurgeIntentsAsync(CancellationToken cancellationToken)
+    {
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await using var command = new SqlCommand("dbo.usp_ListOrganizationImagePurgeIntents",
+                (SqlConnection)db.Database.GetDbConnection()) { CommandType = CommandType.StoredProcedure };
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            var intents = new List<(Guid, Guid, long)>();
+            while (await reader.ReadAsync(cancellationToken))
+                intents.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetInt64(2)));
+            return intents;
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
     private async Task<int> ExecuteAsync(Guid organizationId, long expectedVersion, Guid operationId, bool verify, CancellationToken cancellationToken)
     {
         await db.Database.OpenConnectionAsync(cancellationToken);

@@ -25,6 +25,7 @@ import { ApiError, createApi } from '../shared/api'
 import { avatarColor } from '../shared/avatarColor'
 import { userInitials } from '../shared/avatarInitials'
 import { TransitionLoading } from '../shared/TransitionLoading'
+import { usePrivateImage } from '../shared/usePrivateImage'
 import { notifySessionSwitch, watchSessionSwitch } from '../shared/sessionSwitch'
 import { clearVerifiedHandoff, getVerifiedHandoff, type VerifiedHandoff } from '../features/onboarding/verificationHandoff'
 import { AppearanceProvider } from './AppearanceProvider'
@@ -116,6 +117,8 @@ function AppContent() {
   const displayNameQuery = useDisplayName(api, user?.sub,
     isAuthenticated && !signedOutElsewhere && !verificationHandoff &&
     (!!organizationRoute || !!profileState?.data))
+  const photo = usePrivateImage(api, isAuthenticated && !signedOutElsewhere && !verificationHandoff &&
+    (!!organizationRoute || !!profileState?.data) ? user?.sub : undefined)
 
   const restartSignup = location.pathname === '/' && new URLSearchParams(location.search).get('signup') === 'restart'
   useEffect(() => {
@@ -281,7 +284,7 @@ function AppContent() {
                   onClick={(event) => setAccountMenu(event.currentTarget)} sx={{ borderRadius: 1, ml: 0.5, gap: 1 }}>
                   {avatarName && <Typography variant="body2" sx={{ fontSize: '0.875rem', maxWidth: { xs: organizationRoute ? 64 : 120, sm: 240 }, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{avatarName}</Typography>}
                   {' '}
-                  <Avatar aria-hidden="true" sx={{ width: 32, height: 32, bgcolor: avatarColor(user?.sub), color: '#fff', fontSize: 14 }}>
+                  <Avatar aria-hidden="true" src={photo.url} sx={{ width: 32, height: 32, bgcolor: avatarColor(user?.sub), color: '#fff', fontSize: 14 }}>
                     {avatarInitials || <AccountCircleOutlined />}
                   </Avatar>
                 </IconButton>
@@ -290,7 +293,7 @@ function AppContent() {
                   slotProps={{ list: { 'aria-labelledby': 'account-menu-trigger' }, paper: { sx: { minWidth: 260, maxWidth: 'calc(100vw - 32px)' } } }}>
                   <Box component="li" role="presentation" sx={{ px: 2, py: 1.5 }}>
                     <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
-                      <Avatar aria-hidden="true" sx={{ width: 40, height: 40, bgcolor: avatarColor(user?.sub), color: '#fff', fontSize: 18 }}>
+                      <Avatar aria-hidden="true" src={photo.url} sx={{ width: 40, height: 40, bgcolor: avatarColor(user?.sub), color: '#fff', fontSize: 18 }}>
                         {avatarInitials || <AccountCircleOutlined />}
                       </Avatar>
                       <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
@@ -384,7 +387,7 @@ function AppContent() {
           </Box>
           <DialogContent sx={{ px: 3, pb: 1 }}>
             <Stack spacing={2}>
-              <PhotoPreview subject={user.sub} name={avatarName} />
+              <PhotoPreview api={api} subject={user.sub} name={avatarName} />
               <Divider />
               <DisplayNameSettings api={api} subject={user.sub} />
               <Divider />

@@ -139,6 +139,58 @@ least-privilege short-lived credentials, protected state, a reviewed saved plan,
 and a separately verified private-network runner and image publication path.
 Never run untrusted public pull requests on a privileged self-hosted runner.
 
+### Profile and organization images
+
+Image operations are opt-in. Before setting `Images:Enabled=true`, deploy a
+compatible API, apply the image-slot migration using the controlled process,
+and provision a private `images` container. Configure `Images:ServiceUri` as
+the HTTPS Blob service origin and `Images:ManagedIdentityClientId` as the API's
+user-assigned identity client ID (omit the latter only for a system-assigned
+identity). Grant that identity Blob Data Contributor at container scope.
+Require TLS and Entra authentication; disable anonymous access and shared keys.
+The development Terraform option `image_uploads_enabled` supplies these API
+settings when storage and IAM are enabled. Verify the identity can actually
+read, write and lease blobs from the deployed API network before enabling
+traffic; a role assignment or successful ARM deployment alone is not proof.
+The API checks container privacy and SQL execution permissions, then creates,
+leases and deletes an empty uniquely named probe blob at startup. Its deleted
+probe may be retained by blob soft-delete policy.
+
+Uploads are normalized before transactional SQL staging. A recovery host
+replays pending writes with a blob lease; a pending slot is not readable.
+Monitor image recovery errors and 503 responses, and do not disable recovery
+while image operations remain pending. The development deletion worker must
+use the same image container as the API: account deletion and eligible
+organization purge fence concurrent writers, clear the blob and remove the SQL
+slot before completion. If a separate worker uses managed identity, configure
+its own client ID and grant it container-scoped access; the API identity's
+assignment does not grant access to the worker. Terraform configures the API
+identity only because the Azure worker does not run the local deletion workflow.
+Image cleanup is part of the existing **local, enrolled Development-only**
+deletion workflow; production-safe account and organization deletion is not
+implemented. Do not claim production deletion or compliance readiness based on
+this feature.
+
+The local external deletion journal protects against exposing a restored
+database inconsistent with recorded deletions. Stop all enrolled hosts before
+recovery; startup can replay organization purges only when a matching SQL
+reservation and journal intent prove the operation. An intent without a
+reservation is ambiguous and fails closed: do not cancel it or expose the
+database without an operator-led investigation and verified recovery evidence.
+Apply the existing [deletion recovery procedure](#opt-in-local-development-deletion-and-purge).
+SQL backups can contain pending image bytes; blob soft delete retains previous
+content for seven days in the provided infrastructure. Neither removal nor
+overwrite guarantees immediate physical erasure. Set and document retention,
+access, costs and legal requirements for SQL backups, blob soft deletion and
+emulator volumes.
+
+SQL restore and blob state are not an atomic backup. A database restore can
+make slot state disagree with a later blob version; the journal alone does not
+reconstruct arbitrary image versions. Keep services stopped, evaluate both
+stores and deletion evidence, and reconcile or restore a tested consistent
+image set before serving traffic. Establish and test a production restore and
+erasure procedure before production use.
+
 ### Credential rotation and expiry
 
 Maintain an environment-specific inventory for each credential in use. Record

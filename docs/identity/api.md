@@ -168,6 +168,7 @@ An accepted invitation does not disclose its organization name or invited email.
 |---|---|
 | Onboarding | `POST /v1/onboarding/organizations`; `GET/POST /v1/organization-creation-attempt`; `DELETE /v1/organization-creation-attempt/{key}` |
 | Current user | `GET /v1/me`, `POST /v1/me/registration`, `GET/PUT /v1/me/display-name`, `GET /v1/me/organizations`, `GET /v1/me/organizations/{organizationId}`, `GET /v1/me/archived-organizations`, optional `POST /v1/me/verification-handoff`, optional `DELETE /v1/me` |
+| Images | Optional `GET/PUT/DELETE /v1/me/photo` and `/v1/organizations/{organizationId}/logo` |
 | Verification | Optional `POST /v1/verification-handoffs/resolve` |
 | Organizations | `POST /v1/organizations`; `GET/PATCH /v1/organizations/{organizationId}`; `GET .../{organizationId}/member-count`; `POST .../{organizationId}/archive`; `POST .../{organizationId}/restore`; `POST .../{organizationId}/ownership-transfers` |
 | Catalog | `GET /v1/capabilities`, `GET /v1/roles`, `GET /v1/permissions` |
@@ -177,9 +178,24 @@ An accepted invitation does not disclose its organization name or invited email.
 | Audit | `GET /v1/audit-records` |
 
 `GET /v1/capabilities` reports whether invitation routes, display-name
-settings, and `managedVerification` are enabled and whether the guarded account and organization deletion
+settings, `images`, and `managedVerification` are enabled and whether the guarded account and organization deletion
 workflows are currently available. Display-name capability is configuration,
 not proof that provider access works.
+
+When `images` is enabled, uploads use a raw `image/jpeg`, `image/png`, or
+`image/webp` request body, limited to 5,000,000 bytes and 4096 pixels per side.
+Images are validated, stripped of metadata and normalized to PNG, bounded to
+512 pixels for photos and 1024 pixels for logos. Multi-frame images are
+rejected. GET returns private PNG bytes with `Cache-Control: no-store`; a 404
+means absent or inaccessible. Use bearer-authenticated requests, not blob URLs.
+Logo reads require active tenant access and `organization.read`; changes require
+`organization.write`, tenant MFA, `X-Tenant-Id`, and a current `If-Match`
+version. A successful PUT or DELETE returns 202 after durable staging, with the
+new organization version in the JSON body and ETag for logo changes. Reads may
+return 503 with `Retry-After` while processing is pending. The 30-second upload
+timeout can return 408; an accepted operation may still be recovered if the
+client disconnects after staging. Do not retry blindly after an ambiguous
+response; refresh image state and the organization version first.
 When managed verification is enabled, `POST /v1/me/verification-handoff` sends
 to the authenticated provider identity and optionally associates a matching
 invitation. `POST /v1/verification-handoffs/resolve` accepts the opaque

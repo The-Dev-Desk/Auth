@@ -10,6 +10,7 @@ import { pendingRequest } from '../../shared/idempotency'
 import { delegableRoles } from './delegableRoles'
 import { RoleBadge } from './RoleBadge'
 import { CopyableId } from './OrganizationId'
+import { OrganizationLogoSettings } from './OrganizationLogoSettings'
 import { SsoSetup } from './SsoSetup'
 import { SearchIndicator } from './SearchIndicator'
 import { usePagedSearch } from './usePagedSearch'
@@ -31,6 +32,8 @@ const mobileDialogSx = {
 const auditActionLabels: Record<string, string> = {
   'organization.created': 'Organization created',
   'organization.updated': 'Organization updated',
+  'organization.logo_updated': 'Organization logo updated',
+  'organization.logo_removed': 'Organization logo removed',
   'organization.archived': 'Organization archived',
   'organization.restored': 'Organization restored',
   'organization.ownership_transferred': 'Ownership transferred',
@@ -242,6 +245,8 @@ function OrganizationSettings({ api, subject, organization, permissions, ssoSetu
                 }} slotProps={{ htmlInput: { maxLength: 1000 } }} />
               <Button type="submit" variant="contained" sx={{ alignSelf: 'flex-start' }} disabled={action.isPending || !name.trim() || nameVersion === null}>Save organization details</Button>
             </Stack>
+            <Divider flexItem />
+            <OrganizationLogoSettings api={api} subject={subject} organizationId={organization.id} version={detail.data.version} />
             {ssoSetupEnabled && <SsoSetup api={api} subject={subject} organizationId={organization.id} />}
             {organization.role === 'Owner' && (
               <>

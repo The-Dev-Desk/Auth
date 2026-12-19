@@ -1,6 +1,7 @@
 using Identity.Api.Features.Audit;
 using Identity.Api.Features.Catalog;
 using Identity.Api.Features.Invitations;
+using Identity.Api.Features.Images;
 using Identity.Api.Features.Memberships;
 using Identity.Api.Features.Onboarding;
 using Identity.Api.Features.Organizations;
@@ -50,6 +51,8 @@ public class Program
         var trustedProxiesEnabled = builder.ConfigureTrustedProxies();
         var corsEnabled = builder.ConfigureIamCors();
         var iamEnabled = builder.AddIam();
+        if (builder.Configuration.GetValue<bool>("Images:Enabled") && !iamEnabled)
+            throw new InvalidOperationException("Image storage requires IAM.");
         var accountDeletionEnabled = DevelopmentAccountDeletionApiHosting.Configure(builder, enrollment, deletionRuntime, iamEnabled);
         var managementPort = ProductionHealthHosting.GetManagementPort(builder, iamEnabled);
 
@@ -109,6 +112,8 @@ public class Program
                 app.UseMiddleware<EnterpriseIdentityGuardMiddleware>();
             app.MapOnboarding();
             app.MapCurrentUser();
+            if (builder.Configuration.GetValue<bool>("Images:Enabled"))
+                app.MapImages();
             if (builder.Configuration.GetValue<bool>("Iam:ManagedVerificationEnabled"))
                 app.MapVerificationHandoffs();
             app.MapOrganizations();

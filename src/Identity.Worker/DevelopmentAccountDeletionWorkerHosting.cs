@@ -1,3 +1,4 @@
+using Azure.Storage.Blobs;
 using Identity.Application.Features.Users.Deletion;
 using Identity.Application.Identity;
 using Identity.Auth0;
@@ -18,9 +19,10 @@ internal static class DevelopmentAccountDeletionWorkerHosting
     /// <param name="enrollment">The current deletion enrollment.</param>
     /// <param name="runtime">The verified deletion runtime, if available.</param>
     /// <param name="cancellationToken">A token for cancelling configuration.</param>
+    /// <param name="imageContainer">The image container when image storage is enabled.</param>
     /// <returns>Whether the worker was configured.</returns>
     internal static async Task<bool> ConfigureAsync(HostApplicationBuilder builder, DevelopmentDeletionEnrollment enrollment,
-        DevelopmentDeletionRuntime? runtime, CancellationToken cancellationToken)
+        DevelopmentDeletionRuntime? runtime, CancellationToken cancellationToken, BlobContainerClient? imageContainer = null)
     {
         if (!builder.Configuration.GetValue<bool>("Worker:AccountDeletionEnabled"))
             return false;
@@ -39,7 +41,7 @@ internal static class DevelopmentAccountDeletionWorkerHosting
         Auth0IdentityProvider? deletionProvider = null;
         builder.Services.AddSingleton<IDevelopmentAccountDeletionGate>(_ => gate);
         builder.Services.AddSingleton<IIdentityDeletionProvider>(_ => deletionProvider = new Auth0IdentityProvider(settings));
-        builder.Services.AddDevelopmentAccountDeletionPersistence(builder.Environment, connections);
+        builder.Services.AddDevelopmentAccountDeletionPersistence(builder.Environment, connections, imageContainer);
         builder.Services.AddHostedService(provider =>
         {
             var actual = provider.GetRequiredService<IIdentityDeletionProvider>();
